@@ -1,18 +1,39 @@
 import { DriveError, type Drive } from "../core/context.js";
 import { releaseObjects } from "../storage/release.js";
 import { multipartGone } from "../storage/objects.js";
-import type { UploadRow } from "./record.js";
+import type { Guard } from "../core/journal.js";
+import { claimStranded, lostClaim, ownsClaim, type UploadClaim } from "./claims.js";
+import { waitingForCheck, type UploadRow } from "./record.js";
 
-export async function abort(d: Drive, u: UploadRow, from: "open" | "completing" = "open", revision?: number): Promise<void> {
-  // Gate every statement on the same state in one transaction. A competing
-  // cancellation or a retried request can give back this reservation only once.
-  const where =
-    "id=? AND status=? AND token_hash=?" +
-    (revision !== undefined ? " AND parts_revision=?" : "") +
-    (from === "completing" && revision !== undefined ? " AND scan_wait=1" : "");
-  const match = [u.id, from, u.token_hash, ...(revision !== undefined ? [revision] : [])];
+/** User cancellations apply to an open transfer or a specific revision
+ * waiting on the signed-in uploader. Active completions require a claim. */
+export function abort(d: Drive, u: UploadRow, revision?: number) {
+  const held = revision !== undefined && waitingForCheck(u);
+  const guard: Guard = {
+    when: "id=? AND status=? AND token_hash=?" + (revision !== undefined ? " AND parts_revision=?" : "") + (held ? " AND scan_wait=1" : ""),
+    args: [u.id, held ? "completing" : "open", u.token_hash, ...(revision !== undefined ? [revision] : [])],
+  };
+  return release(d, u, guard, held, revision === undefined ? undefined : new DriveError("conflict", "This transfer has changed"));
+}
+
+type OnRelease = (condition: Guard) => D1PreparedStatement[];
+
+export function abortClaim(d: Drive, claim: UploadClaim, record?: OnRelease) {
+  return release(d, claim, ownsClaim(claim), true, lostClaim(), record);
+}
+
+/** A revocation may interrupt a stale completion only after acquiring it. */
+export async function abortRevoked(d: Drive, u: UploadRow) {
+  if (u.status === "open") return abort(d, u);
+  const claim = await claimStranded(d, u);
+  if (claim) await abortClaim(d, claim);
+}
+
+async function release(d: Drive, u: UploadRow, guard: Guard, sealed: boolean, conflict?: DriveError, record?: OnRelease): Promise<void> {
+  // The same predicate protects the release, cleanup, audit and transition.
+  const { when: where, args: match } = guard;
   const expected = "EXISTS (SELECT 1 FROM upload WHERE " + where + ")";
-  const remove = u.parts === 1 || from === "completing";
+  const remove = u.parts === 1 || sealed;
   const writes = [
     d.db
       .prepare(`UPDATE org_usage SET reserved_bytes=max(0,reserved_bytes-?) WHERE org_id=? AND ${expected}`)
@@ -38,10 +59,11 @@ export async function abort(d: Drive, u: UploadRow, from: "open" | "completing" 
         )
         .bind(...match),
     );
+  if (record) writes.push(...record({ when: expected, args: match }));
   writes.push(d.db.prepare("UPDATE upload SET status='aborted' WHERE " + where).bind(...match));
   const result = await d.db.batch(writes);
   if (!result.at(-1)?.meta.changes) {
-    if (revision !== undefined) throw new DriveError("conflict", "This transfer has changed");
+    if (conflict) throw conflict;
     return;
   }
   if (u.store_upload_id) await releaseMultipart(d, u);
@@ -58,17 +80,3 @@ export async function releaseMultipart(d: Drive, u: UploadRow) {
   }
   await d.db.prepare("UPDATE upload SET store_upload_id=NULL WHERE id=? AND status='aborted'").bind(u.id).run();
 }
-
-/** Claim a completion nobody has answered for five minutes, so only one caller recovers it. */
-export async function claimStranded(d: Drive, u: UploadRow): Promise<boolean> {
-  const now = d.now();
-  const won = await d.db
-    .prepare(
-      "UPDATE upload SET completing_at = ?,scan_wait=CASE WHEN scan_wait=1 THEN 2 ELSE scan_wait END WHERE id = ? AND status = 'completing' AND completing_at <= ?",
-    )
-    .bind(now, u.id, now - STRANDED_MS)
-    .run();
-  return won.meta.changes > 0;
-}
-
-export const STRANDED_MS = 5 * 60_000;

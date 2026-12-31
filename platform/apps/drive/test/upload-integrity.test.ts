@@ -175,4 +175,16 @@ describe("Multipart completion evidence", () => {
     expect(raw.prepare("SELECT status FROM upload").get()).toEqual({ status: "completed" });
     expect(usageRow()).toMatchObject({ reserved_bytes: 0, used_bytes: DRIVE_PART_BYTES + 4 });
   });
+
+  it("returns the reservation after expiry when R2 still reports no completed object", async () => {
+    const { blobs, d, raw, clock, usageRow, finish } = await multi();
+    vi.spyOn(blobs, "completeMultipart").mockRejectedValue(new Error("R2 temporarily unavailable"));
+    await expect(finish()).rejects.toMatchObject({ code: "unavailable" });
+    raw.prepare("UPDATE upload SET expires_at=?").run(clock.t);
+    clock.t += later;
+    await expect(sweep(d)).rejects.toThrow();
+    expect(raw.prepare("SELECT status FROM upload").get()).toEqual({ status: "aborted" });
+    expect(usageRow()).toMatchObject({ reserved_bytes: 0, used_bytes: 0 });
+    expect(blobs.pending.size).toBe(0);
+  });
 });

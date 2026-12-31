@@ -8,7 +8,8 @@ import { iso } from "../core/journal.js";
 import { spaceOf } from "../core/rows.js";
 import { recoveryAudience } from "../drop.js";
 import { checkSize } from "../storage/capacity.js";
-import { abort, STRANDED_MS } from "./abort.js";
+import { abort } from "./abort.js";
+import { STRANDED_MS } from "./claims.js";
 import { mayFinish } from "./complete.js";
 import { uploadFor } from "./parts.js";
 import { heldCheck, nextCheck, waitingForCheck, type UploadRow } from "./record.js";
@@ -191,5 +192,5 @@ export async function resumeTransfer(d: Drive, p: Principal, input: ResumeTransf
 
 export async function discardTransfer(d: Drive, p: Principal, id: string, revision: number) {
   const u = await recoverable(d, p, id, revision);
-  await abort(d, u, waitingForCheck(u) ? "completing" : "open", revision);
+  await abort(d, u, revision);
 }

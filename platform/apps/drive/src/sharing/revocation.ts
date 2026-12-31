@@ -2,7 +2,7 @@ import { outboundTraceparent } from "@admetos/sdk/trace";
 import type { Drive } from "../core/context.js";
 import type { Actor } from "../core/identity.js";
 import { auditStmt } from "../core/journal.js";
-import { abort, claimStranded } from "../uploads/abort.js";
+import { abortRevoked } from "../uploads/abort.js";
 import type { UploadRow } from "../uploads/record.js";
 
 /**
@@ -78,8 +78,7 @@ export async function afterTrash(d: Drive, orgId: string, actor: Actor): Promise
     .bind(orgId)
     .all<UploadRow>();
   for (const u of results) {
-    if (u.status === "open") await abort(d, u);
-    else if (await claimStranded(d, u)) await abort(d, u, "completing");
+    await abortRevoked(d, u);
   }
   await endTrashedEditLinks(d, orgId, actor);
 }
@@ -91,8 +90,7 @@ export async function abortRequestUploads(d: Drive, shareIds: string[]): Promise
       .bind(id)
       .all<UploadRow>();
     for (const u of results) {
-      if (u.status === "open") await abort(d, u);
-      else if (await claimStranded(d, u)) await abort(d, u, "completing");
+      await abortRevoked(d, u);
     }
   }
 }

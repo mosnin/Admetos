@@ -21,7 +21,8 @@ import { indexSaved } from "../storage/previews.js";
 import { releaseObjects } from "../storage/release.js";
 import { readText } from "../storage/text.js";
 import { publishSync } from "../sync.js";
-import { abort } from "./abort.js";
+import { abort, abortClaim } from "./abort.js";
+import { claimOpen, holdClaim, manifest, publicationGuard, type Part, type UploadClaim } from "./claims.js";
 import { publishCopy } from "./copy-proof.js";
 import { sha256Bytes, unhex, uploadFor } from "./parts.js";
 import { heldCheck, PendingScan, waitingForCheck, type UploadRow } from "./record.js";
@@ -57,12 +58,8 @@ export async function finishOpen(
   via: "api" | "web" = "api",
 ): Promise<DriveFile> {
   if (u.status !== "open" || u.expires_at <= d.now()) throw new DriveError("upload_closed", "This upload is closed");
-  const { results: parts } = await d.db
-    .prepare("SELECT n, etag, bytes, sha256 FROM upload_part WHERE upload_id = ? AND writing IS NULL ORDER BY n")
-    .bind(u.id)
-    .all<{ n: number; etag: string; bytes: number; sha256: string }>();
-  if (parts.length !== u.parts || parts.reduce((s, x) => s + x.bytes, 0) !== u.bytes)
-    throw new DriveError("invalid", `Send all ${u.parts} parts first`);
+  const parts = await manifest(d, u);
+  if (!parts) throw new DriveError("invalid", `Send all ${u.parts} parts first`);
   // Access is asked again as it is now, before the claim: an upload whose uploader may no longer write there
   // is ended, its space given back and its bytes deleted.
   if (!(await mayFinish(d, u))) {
@@ -71,12 +68,7 @@ export async function finishOpen(
       ? new DriveError("not_found", "No such upload")
       : new DriveError("forbidden", "You may no longer add this file there");
   }
-  const won = await d.db
-    .prepare("UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ? AND status = 'open' AND parts_revision = ?")
-    .bind(d.now(), u.id, u.parts_revision)
-    .run();
-  if (!won.meta.changes) throw new DriveError("conflict", "This upload is being completed");
-  return finish(d, u, parts, blocked, via);
+  return finish(d, await claimOpen(d, u), parts, blocked, via);
 }
 
 /**
@@ -132,8 +124,8 @@ export async function mayFinish(d: Drive, u: UploadRow): Promise<boolean> {
 
 export async function finish(
   d: Drive,
-  u: UploadRow,
-  parts: { n: number; etag: string; sha256: string }[],
+  u: UploadClaim,
+  parts: Part[],
   blocked: "reject" | "retain",
   via: "api" | "web" | "recovery" = "api",
 ): Promise<DriveFile> {
@@ -153,7 +145,7 @@ export async function finish(
         u.product_review ||
         !(await d.db.prepare("SELECT 1 FROM files_accept_encrypted WHERE org_id=?").bind(u.org_id).first())))
   ) {
-    await abort(d, u, "completing");
+    await abortClaim(d, u);
     throw new DriveError("forbidden", "Check encrypted uploads under Devices and transfers");
   }
   const text = await readText(d, u.object_key, mediaType, u.bytes);
@@ -178,26 +170,16 @@ export async function finish(
   } catch {
     const web = required && !external && u.web_resume === 1 && !!u.start_key && u.by_type === "user" && !u.replace_file_id;
     if (web || (external && !u.replace_file_id && !u.product_review && !u.account_copy)) {
-      await d.db.batch([
-        d.db
-          .prepare(
-            `UPDATE upload SET scan_wait=1, scan_attempts=scan_attempts+1, requires_engine=?,completing_at=?,parts_revision=parts_revision+?
-          WHERE id=? AND status='completing'`,
-          )
-          .bind(required ? 1 : 0, d.now(), web ? 1 : 0, u.id),
-        auditStmt(d, u.org_id, { type: "system", id: DRIVE_APP }, "upload.held", u.folder_id ?? u.file_id, {
-          attempt: u.scan_attempts + 1,
-        }),
-      ]);
+      await holdClaim(d, u, required, web);
       if (web) throw new PendingScan("inspection_held", "Review the safety check in Storage");
       throw new PendingScan("unavailable", "The submission is awaiting inspection");
     }
-    await abort(d, u, "completing");
+    await abortClaim(d, u);
     throw new DriveError("unavailable", "File inspection could not be completed");
   }
   // A grant or upload-only link can expire while a managed scanner streams.
   if (!(await mayFinish(d, u))) {
-    await abort(d, u, "completing");
+    await abortClaim(d, u);
     throw new DriveError("forbidden", "Access changed while the upload was being checked");
   }
   const excerpt = text === null || verdict !== "clean" ? null : text.slice(0, 500);
@@ -208,26 +190,32 @@ export async function finish(
   // uploads have no quarantine UI: release their space immediately. Requests
   // retain their original, content-free receipt and moderation contract.
   if (verdict === "blocked" && (blocked === "reject" || replacing || !!u.product_review || !!u.account_copy)) {
-    await abort(d, u, "completing");
-    await d.db.batch([
-      auditStmt(d, u.org_id, by, "upload.blocked", u.file_id, { version: u.version_id, space: u.space_kind, ref: u.space_ref }),
-      eventStmt(d, u.org_id, DRIVE_EVENT_TYPES.fileBlocked, driveUrn("file", u.file_id), {
-        org: u.org_id,
-        fileId: u.file_id,
-        space: u.space_kind,
-        by: evActor(by),
-        versionId: u.version_id,
-      }),
+    await abortClaim(d, u, (guard) => [
+      auditStmt(d, u.org_id, by, "upload.blocked", u.file_id, { version: u.version_id, space: u.space_kind, ref: u.space_ref }, guard),
+      eventStmt(
+        d,
+        u.org_id,
+        DRIVE_EVENT_TYPES.fileBlocked,
+        driveUrn("file", u.file_id),
+        {
+          org: u.org_id,
+          fileId: u.file_id,
+          space: u.space_kind,
+          by: evActor(by),
+          versionId: u.version_id,
+        },
+        guard,
+      ),
     ]);
     throw new DriveError("blocked", "The file was blocked by the scan");
   }
   const key = u.object_key;
-  const stmts: D1PreparedStatement[] = [d.db.prepare("INSERT INTO file_upload_guard(id) VALUES (?)").bind(u.id)];
+  const stmts: D1PreparedStatement[] = [publicationGuard(d, u)];
   if (u.account_copy) {
     try {
       stmts.push(...(await publishCopy(d, u, sha256)));
     } catch (e) {
-      await abort(d, u, "completing");
+      await abortClaim(d, u);
       throw e;
     }
   }
@@ -235,7 +223,7 @@ export async function finish(
     try {
       stmts.push(...(await publishDrop(d, u)));
     } catch (e) {
-      await abort(d, u, "completing");
+      await abortClaim(d, u);
       throw e;
     }
   } else if (
@@ -256,7 +244,7 @@ export async function finish(
     try {
       stmts.push(...(await publishExcerpts(d, u)));
     } catch (e) {
-      await abort(d, u, "completing");
+      await abortClaim(d, u);
       throw e;
     }
   }
@@ -264,7 +252,7 @@ export async function finish(
     try {
       stmts.push(...(await publishSync(d, u, sha256)));
     } catch (e) {
-      await abort(d, u, "completing");
+      await abortClaim(d, u);
       throw e;
     }
   }
@@ -272,7 +260,7 @@ export async function finish(
     try {
       stmts.push(...(await publishProduct(d, { ...u, product_review: u.product_review }, sha256, mediaType)));
     } catch (e) {
-      await abort(d, u, "completing");
+      await abortClaim(d, u);
       throw e;
     }
   }
@@ -410,19 +398,19 @@ export async function finish(
     shared = reuse >= 0 && !!published[reuse]?.meta.changes;
   } catch (err) {
     if (String(err).includes("files_encrypted_disabled")) {
-      await abort(d, u, "completing");
+      await abortClaim(d, u);
       throw new DriveError("forbidden", "Encrypted uploads are disabled in this workspace");
     }
     if (String(err).includes("files_content_locked")) {
-      await abort(d, u, "completing");
+      await abortClaim(d, u);
       lockConflict(err);
     }
     if (String(err).includes("upload_target_unavailable") || String(err).includes("files_product_changed")) {
-      await abort(d, u, "completing");
+      await abortClaim(d, u);
       throw new DriveError("conflict", "The destination is no longer available");
     }
     if (!u.base_version_id || !String(err).includes("stale_file_version")) throw err;
-    await abort(d, u, "completing");
+    await abortClaim(d, u);
     throw new DriveError("conflict", "This file changed while you were editing it");
   }
   if (shared) await releaseObjects(d, [key]).catch(() => undefined);

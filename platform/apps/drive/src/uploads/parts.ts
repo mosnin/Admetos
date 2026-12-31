@@ -1,9 +1,9 @@
-import { DRIVE_PART_BYTES } from "@admetos/contracts";
 import { DriveError, type Drive } from "../core/context.js";
 import { iso } from "../core/journal.js";
 import { objectKey } from "../storage/keys.js";
 import { releaseObjects } from "../storage/release.js";
-import { abort, STRANDED_MS } from "./abort.js";
+import { abort } from "./abort.js";
+import { partLength, STRANDED_MS } from "./claims.js";
 import { heldCheck, waitingForCheck, type UploadRow } from "./record.js";
 import { constantTimeEqual, newId, sha256Hex } from "../util.js";
 
@@ -108,7 +108,7 @@ export async function storePart(d: Drive, u: UploadRow, n: number, bytes: Uint8A
   const id = u.id;
   if (u.status !== "open" || u.expires_at <= d.now()) throw new DriveError("upload_closed", "This upload is closed");
   if (!Number.isInteger(n) || n < 1 || n > u.parts) throw new DriveError("invalid", `Parts are numbered 1 to ${u.parts}`);
-  const want = n < u.parts ? DRIVE_PART_BYTES : u.bytes - DRIVE_PART_BYTES * (u.parts - 1);
+  const want = partLength(u, n);
   if (bytes.length !== want) throw new DriveError("invalid", `Part ${n} must be exactly ${want} bytes`);
   const { claim, key } = await claimPart(d, u, n);
   try {
@@ -162,6 +162,6 @@ export async function statusOf(d: Drive, u: UploadRow): Promise<{ status: string
 
 export async function abortUpload(d: Drive, id: string, token: string): Promise<void> {
   const u = await uploadFor(d, id, token);
-  if (waitingForCheck(u)) await abort(d, u, "completing", u.parts_revision);
+  if (waitingForCheck(u)) await abort(d, u, u.parts_revision);
   else await abort(d, u);
 }

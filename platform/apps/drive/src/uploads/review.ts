@@ -7,7 +7,8 @@ import { auditStmt, iso } from "../core/journal.js";
 import type { FileRow } from "../core/rows.js";
 import { throttle } from "../core/throttle.js";
 import { purgeFile } from "../items/trash.js";
-import { abort } from "./abort.js";
+import { abortClaim } from "./abort.js";
+import { manifest, type UploadClaim } from "./claims.js";
 import { finish, mayFinish } from "./complete.js";
 import { heldCheck, nextCheck, waitingForCheck, type UploadRow } from "./record.js";
 import { heldWeb, recoverable, transferDestination } from "./recovery.js";
@@ -32,17 +33,11 @@ export async function retryUploadCheck(d: Drive, p: Principal, input: Pick<Resum
     WHERE id=? AND org_id=? AND by_id=? AND parts_revision=? AND expires_at>? AND ${heldWeb} RETURNING *`,
     )
     .bind(d.now(), p.role, target.stamp, await sha256Hex(randomText(40)), u.id, p.orgId, p.userId, u.parts_revision, d.now())
-    .first<UploadRow>();
+    .first<UploadClaim>();
   if (!claimed) throw new DriveError("conflict", "The upload changed during review");
-  const { results } = await d.db
-    .prepare(
-      `SELECT n,etag,bytes,sha256 FROM upload_part
-    WHERE upload_id=? AND writing IS NULL ORDER BY n`,
-    )
-    .bind(u.id)
-    .all<{ n: number; etag: string; bytes: number; sha256: string }>();
-  if (results.length !== u.parts || results.reduce((n, part) => n + part.bytes, 0) !== u.bytes || !(await mayFinish(d, claimed))) {
-    await abort(d, claimed, "completing");
+  const results = await manifest(d, claimed);
+  if (!results || !(await mayFinish(d, claimed))) {
+    await abortClaim(d, claimed);
     throw new DriveError("conflict", "The upload or destination is no longer available");
   }
   const file = await finish(d, claimed, results, "reject");
@@ -97,20 +92,20 @@ export async function inspectUpload(d: Drive, p: Principal, id: string, action: 
     .first<UploadRow>();
   if (!u || !u.folder_id) throw new DriveError("not_found", "No such submission");
   await folderFor(d, p, u.folder_id, MANAGER);
-  const won = await d.db
-    .prepare("UPDATE upload SET scan_wait=2,completing_at=? WHERE id=? AND scan_wait=1 AND status='completing'")
-    .bind(d.now(), id)
-    .run();
-  if (!won.meta.changes) throw new DriveError("conflict", "Already being reviewed");
-  if (action === "discard" || u.expires_at <= d.now() || !(await mayFinish(d, u))) {
-    await abort(d, u, "completing");
-    await auditStmt(d, p.orgId, actorOf(p), "upload.discarded", u.folder_id).run();
+  const claim = await d.db
+    .prepare(
+      `UPDATE upload SET scan_wait=2,completing_at=? WHERE id=? AND scan_wait=1 AND status='completing'
+      AND completing_at IS ? AND scan_attempts=? AND parts_revision=? RETURNING *`,
+    )
+    .bind(d.now(), id, u.completing_at, u.scan_attempts, u.parts_revision)
+    .first<UploadClaim>();
+  if (!claim) throw new DriveError("conflict", "Already being reviewed");
+  const parts = action === "retry" ? await manifest(d, claim) : null;
+  const folderId = u.folder_id;
+  if (!parts || claim.expires_at <= d.now() || !(await mayFinish(d, claim))) {
+    await abortClaim(d, claim, (guard) => [auditStmt(d, p.orgId, actorOf(p), "upload.discarded", folderId, {}, guard)]);
     return null;
   }
-  const { results } = await d.db
-    .prepare("SELECT n,etag,sha256 FROM upload_part WHERE upload_id=? ORDER BY n")
-    .bind(id)
-    .all<{ n: number; etag: string; sha256: string }>();
-  await finish(d, u, results, "retain");
+  await finish(d, claim, parts, "retain");
   return null;
 }

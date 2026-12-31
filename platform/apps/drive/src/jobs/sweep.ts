@@ -16,7 +16,8 @@ import { endTrashedEditLinks } from "../sharing/revocation.js";
 import { utcDay } from "../storage/capacity.js";
 import { indexSaved, makePreviews, queueEarlierCovers } from "../storage/previews.js";
 import { continueSections } from "../text-sections.js";
-import { abort, claimStranded, releaseMultipart, STRANDED_MS } from "../uploads/abort.js";
+import { abort, abortClaim, releaseMultipart } from "../uploads/abort.js";
+import { claimStranded, manifest, ownsClaim, STRANDED_MS } from "../uploads/claims.js";
 import { finish, mayFinish } from "../uploads/complete.js";
 import { PendingScan, type UploadRow } from "../uploads/record.js";
 import { heldWeb } from "../uploads/recovery.js";
@@ -169,16 +170,17 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     )
     .bind(now - STRANDED_MS, now)
     .all<UploadRow>();
-  for (const u of stuck) {
-    if (!(await claimStranded(d, u))) continue;
-    const { results: parts } = await d.db
-      .prepare("SELECT n, etag, sha256 FROM upload_part WHERE upload_id = ? ORDER BY n")
-      .bind(u.id)
-      .all<{ n: number; etag: string; sha256: string }>();
-    if ((await fileRow(d, u.file_id))?.version_id === u.version_id)
-      await d.db.prepare("UPDATE upload SET status = 'completed' WHERE id = ?").bind(u.id).run();
-    // Finished only while its uploader may still write there (a file request's, while its request stands), as on completion; otherwise it gives back what it held.
-    else if ((u.scan_wait && u.expires_at <= now) || !(await mayFinish(d, u))) await abort(d, u, "completing");
+  for (const candidate of stuck) {
+    const u = await claimStranded(d, candidate);
+    if (!u) continue;
+    const parts = await manifest(d, u);
+    if ((await fileRow(d, u.file_id))?.version_id === u.version_id) {
+      const guard = ownsClaim(u);
+      await d.db
+        .prepare(`UPDATE upload SET status = 'completed' WHERE ${guard.when}`)
+        .bind(...guard.args)
+        .run();
+    } else if (!parts || (u.scan_wait && u.expires_at <= now) || !(await mayFinish(d, u))) await abortClaim(d, u);
     else {
       try {
         await finish(d, u, parts, u.by_type === "link" ? "retain" : "reject", "recovery");
