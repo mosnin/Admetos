@@ -45,7 +45,6 @@ export default function Workbook(props: EditorProps) {
   });
   return start ? <WorkbookView {...props} start={start} /> : <InvalidSource close={props.onClose} />;
 }
-type Pos = { r: number; c: number };
 const limit = (v: number, n: number) => Math.max(0, Math.min(v, n - 1));
 const first = { r: 0, c: 0 };
 const ROWS = 60,

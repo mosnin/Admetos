@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Button, Input, Select } from "../../../components/ui";
 import {
-  address,
   columnTitle,
   dataRows,
   series,

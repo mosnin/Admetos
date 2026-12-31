@@ -1,4 +1,4 @@
-import { useState, type ReactNode, useEffect } from "react";
+import { useState, type ReactNode } from "react";
 import type { DriveAt } from "../../client/port";
 import type { DriveItem, DriveSpaceChoice, DriveUsageView } from "../../client/types";
 import { Modal } from "../../components/ui";

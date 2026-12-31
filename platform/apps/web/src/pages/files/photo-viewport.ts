@@ -91,7 +91,7 @@ export function usePhotoViewport(image: Box, pause: () => void, step: (delta: 1 
     onLostPointerCapture(e: PointerEvent<HTMLDivElement>) {
       if (touches.current.delete(e.pointerId)) begin(false);
     },
-    onPointerCancel(e: PointerEvent<HTMLDivElement>) {
+    onPointerCancel(_e: PointerEvent<HTMLDivElement>) {
       touches.current.clear();
       gesture.current = null;
     },
