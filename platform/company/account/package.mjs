@@ -12,7 +12,6 @@ const bundle = await build({
   entryPoints: ["account/view.tsx"],
   bundle: true,
   write: false,
-  alias: { react: resolve("node_modules/react"), "react-dom": resolve("node_modules/react-dom") },
   target: ["safari16", "chrome110"],
   jsx: "automatic",
   minify: true,
@@ -37,14 +36,13 @@ function include(name, body) {
   assets[name] = [type, gzipSync(body, { level: 9 }).toString("base64")];
 }
 for (const name of [
-  "Bklit-LICENSE.txt",
-  "Inter-LICENSE.txt",
+  "Bencho-MIT.txt",
+  "fonts/Inter-LICENSE.txt",
+  "fonts/inter-latin-opsz.woff2",
+  "apollo.css",
   "admetos.png",
-  "chart.css",
   "cloudflare.svg",
   "company.css",
-  "theme.css",
-  ...[...read("preview/theme.css","utf8").matchAll(/url\(\x27\.\/([\w.-]+\.woff2)\x27\)/g)].map(m=>m[1]),
   "company.js",
   "discord.svg",
   "dropbox.svg",

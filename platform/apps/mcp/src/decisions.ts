@@ -298,14 +298,17 @@ export function loggedWaitpoints(inner: Waitpoints, decisions: DecisionLog): Wai
   return {
     put: (call: HeldCall) => inner.put(call),
     get: (handle) => inner.get(handle),
+    claimReport: (handle, now) => inner.claimReport(handle, now),
+    acknowledgeReport: (handle, attempt) => inner.acknowledgeReport(handle, attempt),
     async claim(handle, now) {
       const c = await inner.claim(handle, now);
       if (c) decisions.moved(handle, "running");
       return c;
     },
-    async release(handle) {
-      await inner.release(handle);
-      decisions.moved(handle, "held");
+    async release(handle, since) {
+      const released = await inner.release(handle, since);
+      if (released) decisions.moved(handle, "held");
+      return released;
     },
     async finish(handle, from, end) {
       const r = await inner.finish(handle, from, end);

@@ -1,6 +1,6 @@
 # TLA+ models
 
-Five models where at-least-once delivery, concurrency and reordering decide
+Nine models where at-least-once delivery, concurrency and reordering decide
 whether the ecosystem is correct. Each one is modelled small enough for TLC to
 search every interleaving, and `run.sh` checks every model in a few minutes,
 offline once the jar is cached. CI runs it as the `models` job in
@@ -254,3 +254,160 @@ Keep each model faithful to the code it names. When a change to that code
 alters the protocol, update the model, run `run.sh`, and update this table in
 the same change. A new invariant needs a reachability predicate beside it if
 the case it guards could otherwise go unexercised.
+
+## One SDK record commit
+
+Run `bash specs/tla/run.sh SdkCommit`. This models the boundary in
+[`records.ts`](../../packages/sdk/src/records.ts), one record, one caller,
+two keys, at most two admitted requests and two commits. Each request
+captures its expected version and grant at admission. Withdraw and grant
+again or split a cell and merge it back between any steps. A reply can
+remain unknown, even after both writes. Confirmation reads durable evidence.
+
+| Omitted condition | Expected counterexample |
+| --- | --- |
+| Match the original grant at commit | A proposal made before withdrawal commits after an equivalent regrant. |
+| Check the record version atomically | Two different keys both advance from version zero. |
+| Reserve an operation key once | The key names a different expected version after its first success. |
+| Resolve a stable home independently of the cut | Work in the split cut writes at a different owner. |
+| Write the event together with the record and receipt | A committed version lacks its outbox row. |
+
+The four reachability checks require a race, an old proposal after regrant,
+a confirmed pre-split proposal at the merged cut and two commits without
+any confirmation. TLC enumerates the small transition system under the
+assumption that one local transaction serializes the guards and writes.
+It does not check SQL, signature validation, fleet-wide propagation of a
+withdrawal or eventual event delivery. See [the SDK study](../../docs/sdk/v1/)
+for the corresponding implementation checks.
+
+## One alarm per active owner
+
+Run `bash specs/tla/run.sh SdkWake`. Two producers can each commit once, one
+for an event and one for erasure. An alarm handles one item per invocation.
+A claim can outlive a stopped publisher. The model splits the queue read
+from the asynchronous timer write and lets the host deliver or a producer
+commit between them. A single interruption can abandon volatile operations.
+The store, confirmed alarm and any already delivered invocation survive.
+The other producer can still start later.
+
+TLC checks 1,031 reachable states for typing, a confirmed alarm or runtime
+delivery for all outstanding work, and preservation of an earlier alarm
+when a producer starts. A second run checks eventual quiescence over the
+same states. That run assumes weak fairness for progress and lease expiry
+and strong fairness for producer turns. There are finitely many submissions,
+a stop is optional and can happen only once, and an attempt that reaches
+acknowledgement succeeds. A rank represents an earlier or later timer.
+There is no upper bound on elapsed time.
+
+| Removed condition | Failure required by the runner |
+|---|---|
+| Install a guard before entering producer code | A commit has no wake. |
+| Preserve a wake while another producer is active | An early alarm returns empty before a later commit. |
+| Serialize each timer read and its adjustment | An old deletion forgets a newer writer. |
+| Observe erasure alongside publication | Pending erasure can become invisible. |
+| Keep a nearer alarm on producer entry | An earlier deadline is delayed. |
+| Keep a delivery obligation through interruption | The owner can be left with outstanding work and no wake. |
+
+Five reachability checks exercise a writer during publication, a firing
+during settlement, an interrupted lease, an early handler return and a
+stop with both jobs outstanding. The model checks the protocol under the
+stated assumptions. It cannot establish them for a host. In particular
+platform retries can run out. See the [operations guide](../../docs/sdk/v1/operations.md)
+for repair, the executable SQLite stops and the local Workers check.
+
+## Moving a writer to two independent files
+
+Run `bash specs/tla/run.sh SdkTransfer`. A parent and two independent
+destinations make local durable decisions. Two attempts can name the same
+parent and review. Each attempt has its own pair of files. A canceled
+attempt can still have outstanding replies from either side. One product
+edit can change an image without changing its length, including between
+attempts. The model distinguishes pre-copy, partial, different and exact
+images. It treats one complete image readback as a single observation.
+A restart can forget the sender's observed receipts and both destinations'
+reads of the decision. The seals, decision and actual live writers persist.
+
+TLC explored 2,698 states. A stopped image stays stable, release requires
+both exact images for the current attempt, retirement is permanent, and
+only the pair named by that retirement can serve. A second search checked
+that both eventually serve **after retirement**, assuming weak fairness
+for reading the source and strong fairness for opening each destination.
+If a host can always fail between observing the decision and opening the
+file, the second assumption fails. No progress is promised through a
+permanent partition, no timer opens a file, and the protocol can remain
+stopped before a decision.
+
+| Deliberate change | Required counterexample |
+|---|---|
+| Accept a cached write while stopped | The stopped image changes. |
+| Retire after one promise | A destination can be missing. |
+| Accept the wrong content at the same count | A committed image differs. |
+| Commit a previous attempt under a later stop | Release names the canceled pair. |
+| Compare only the parent on activation | Old and new files can serve one side. |
+| Open a sealed destination before commitment | Cancellation can produce two writers. |
+| Reopen the source after a timeout | Retirement is reversible. |
+
+Five reachability checks require a wrong image while the other side is
+sealed, a change between attempts, old receipts at a new stop, partial
+service after commitment and recovery of both sides after losing an
+observation. The checks assume unique trusted files, durable local commits,
+truthful authenticated reads and no out-of-band mutation. The executable
+[transfer tests](../../docs/sdk/v1/transfer.md) exercise row ordering,
+binary content, page checkpoints, stop and release with the SQLite adapters.
+
+## Confirming a completed call at Govern
+
+[HeldReport](HeldReport.tla) starts with one approved call. A terminal write
+records a single outcome and leases delivery to Govern. A second reader can
+return when that lease expires. A late acknowledgement can then race another
+attempt. A plain GET stutters on this state. A failed outcome may represent a
+write that reached the product.
+
+The model checks the first three attempts, two recovery readers and arbitrary
+loss before and after Govern commits. A reader represents a caller resuming
+an approval or the object's existing retention alarm. The alarm checks and
+claims within a single transaction. Allowing it a stale read here gives it
+the same disadvantage as an explicit caller. One threshold represents one
+elapsed backoff. The model omits clock durations, expiry and the later retry
+ceiling. There is no eventual delivery claim if the service stays offline.
+
+| Removed condition | Invariant that must fail |
+| --- | --- |
+| Persist the report with the terminal decision | `ConfirmedOrPending` |
+| Accept an acknowledgement only for the current attempt | `CurrentAck` |
+| Reissue only the report | `SingleEffect` |
+| Recheck the lease at the durable claim | `OnePerThreshold` |
+
+Six additional checks require recovery after loss on either side of delivery,
+a stale acknowledgement, a lost claim race, two concurrent sends and failure
+after an effect. The model assumes Govern accepts identical repeats for a
+handle. The gateway, service adapter and SQLite Durable Object tests exercise
+the corresponding transitions. See `apps/mcp/test/gateway.test.ts` and
+`e2e/test/sdk-report.test.ts`.
+
+## Undo after an approval
+
+[JournalApproval](JournalApproval.tla) models a direct undo, two independently
+approved requests for that same inverse, one concurrent edit and up to three
+claim generations. Every principal may be eligible. A direct claim must still
+find an unreserved journal. A held claim must match the one linked approval.
+The object versions the claim even if two starts share a wall clock tick.
+A release is legal only on evidence of no effect. A stopped owner can leave
+the outcome uncertain and is never an excuse to start a new inverse.
+
+| Removed condition | Invariant that must fail |
+| --- | --- |
+| Reserve only the expected journal state | `OneRoute` |
+| Check which approved handle the journal selected | `NoOrphan` |
+| Fence a delayed duplicate release by claim generation | `AtMostOne` |
+| Enforce the version read before dispatch | `CurrentRecord` |
+
+The reachability checks require both routes, two eligible approvals, a late
+release, a repaired conditional conflict and an ambiguous completion. Only
+the conditional profile is modelled. It assumes the product checks the ETag
+and writes in one atomic step. Without production support for that operation
+an observation cannot close the gap before the inverse. The storage and SDK
+tests in `apps/mcp/test/undo.test.ts` exercise the two entry points and the
+handoff from waitpoint to journal. This model abstracts that handoff into a
+single terminal state. It makes no assertion that both systems become
+available or finish reconciling.

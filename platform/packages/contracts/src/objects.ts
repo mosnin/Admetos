@@ -1,6 +1,9 @@
-import { z } from "zod";
+import * as z from "zod";
 import { Slug } from "./ids.js";
+import { expandObjectTemplate, ObjectTemplate } from "./manifest-url.js";
 import { TeamIds } from "./teams.js";
+import { OBJECT_URN_PATTERN, parseUrn, type ParsedUrn } from "./placement.js";
+export { OBJECT_URN_PATTERN, parseUrn, type ParsedUrn };
 
 /**
  * The shared model: what every app's records are, underneath the app's own
@@ -40,31 +43,43 @@ export const ObjectKind = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "lowercase 
 /** The app's own id for a record. URN-safe characters only. */
 export const ObjectLocalId = z.string().regex(/^[A-Za-z0-9._~-]{1,128}$/);
 
-/**
- * `urn:admetos:<app>:<kind>:<id>`: the one name for a record, everywhere.
- * Five segments, so it never collides with an audience (`urn:admetos:app:<id>`,
- * four segments).
- */
-export const OBJECT_URN_PATTERN = /^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$/;
 export const ObjectUrn = z.string().max(256).regex(OBJECT_URN_PATTERN, "urn:admetos:<app>:<kind>:<id>");
 export type ObjectUrn = z.infer<typeof ObjectUrn>;
 
-export interface ParsedUrn {
-  app: string;
-  kind: string;
-  id: string;
+/**
+ * Shared bounds for Graph v1 and the gateway's admetos_brief tool.
+ * JSON lengths use UTF-16 code units. graphBytes is the byte ceiling for
+ * each Graph response consumed by the gateway, before assembling a brief.
+ */
+export const GRAPH_LIMITS = Object.freeze({
+  identityNames: 32,
+  nodeEvents: 10,
+  openClaims: 10,
+  walkDepth: 3,
+  walkNodes: 200,
+  stepEdges: 500,
+  briefDepth: 2,
+  briefNodes: 60,
+  briefChars: 16_000,
+  graphBytes: 1024 * 1024,
+} as const);
+
+/** Sort previously validated same_as names as Graph and the agent registry do (ADR 0055 and 0067).
+ * This determines a display identity only. Never use it to select a record to mutate.
+ */
+export function compareGraphNames(left: string, right: string): number {
+  const rank = (urn: string) => {
+    const app = parseUrn(urn)?.app;
+    return app === "govern" ? 0 : app === "agents" ? 1 : 2;
+  };
+  return rank(left) - rank(right) || (left < right ? -1 : left > right ? 1 : 0);
 }
 
 export function formatUrn(app: string, kind: string, id: string): ObjectUrn {
-  const urn = `urn:admetos:${app}:${kind}:${id}`;
-  if (!OBJECT_URN_PATTERN.test(urn) || !Slug.safeParse(app).success) throw new Error(`cannot form an object urn from ${app}/${kind}/${id}`);
-  return urn;
-}
-
-export function parseUrn(urn: string): ParsedUrn | null {
-  const m = OBJECT_URN_PATTERN.exec(urn);
-  if (!m || !Slug.safeParse(m[1]).success) return null;
-  return { app: m[1]!, kind: m[2]!, id: m[3]! };
+  if (!Slug.safeParse(app).success || !ObjectKind.safeParse(kind).success || !ObjectLocalId.safeParse(id).success) {
+    throw new TypeError("Expected a valid app id, record kind and local id");
+  }
+  return `urn:admetos:${app}:${kind}:${id}`;
 }
 
 /**
@@ -213,11 +228,7 @@ export type ObjectCard = z.infer<typeof ObjectCard>;
 export const ObjectDeclaration = z.object({
   kind: ObjectKind,
   is: UniversalKind,
-  url: z
-    .string()
-    .url()
-    .max(300)
-    .refine((u) => u.startsWith("https://") && u.split("{id}").length === 2, "https template with exactly one {id}"),
+  url: ObjectTemplate,
   description: z.string().max(200).optional(),
 });
 export type ObjectDeclaration = z.infer<typeof ObjectDeclaration>;
@@ -262,12 +273,12 @@ export const EventObjectData = z.object({
 });
 export type EventObjectData = z.infer<typeof EventObjectData>;
 
-/** The URL a person opens for a record, from its app's declaration. Null when the app does not declare the kind. */
+/** Resolve an owning app's declaration. Return null for unknown kinds or a URL that loses the id. */
 export function objectUrl(urn: string, objects: readonly ObjectDeclaration[]): string | null {
   const p = parseUrn(urn);
   if (!p) return null;
   const decl = objects.find((o) => o.kind === p.kind);
-  return decl ? decl.url.replace("{id}", encodeURIComponent(p.id)) : null;
+  return decl ? expandObjectTemplate(decl.url, p.id) : null;
 }
 
 /** The universal kind an app's noun maps to, from its declaration. */

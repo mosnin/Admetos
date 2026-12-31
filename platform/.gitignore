@@ -16,3 +16,7 @@ apps/accounts/public/assets/feedback.css
 
 # Local, environment-specific Wrangler bindings for Admetos Files.
 apps/*/wrangler.files.*.local.toml
+
+# Local Apollo build intermediates
+/apps/web/src/apollo/
+/company/src/apollo/

@@ -1,0 +1,28 @@
+<h1>Source files</h1>
+<p class="lead">The offline HTML edition includes 174 native files, related design decisions and comparison tools. Paths start at <code>platform/</code>, apart from the font license.</p>
+<div class="interactive">
+ <label for="file-filter">Filter paths</label>
+ <input type="search" id="file-filter" maxlength="160" autocomplete="off" spellcheck="false" placeholder="Try job-desk or Cargo.toml">
+ <label id="file-count" for="file-pick">File</label><select id="file-pick"></select>
+ <div id="source"></div>
+</div>
+<h2 id="reading-order">Trace a call in source</h2>
+<p>Start in <code>platform/rust/</code>. The paths below link to the same files in the HTML edition and the matching source kit.</p>
+<div class="table-wrap" tabindex="0"><table>
+ <thead><tr><th scope="col">Path</th><th scope="col">Question to ask</th></tr></thead>
+ <tbody>
+  <tr><td><a href="#files/rust/starter/src/lib.rs">starter/src/lib.rs</a></td><td>What is trusted at startup?</td></tr>
+  <tr><td><a href="#files/rust/sdk/src/status/contract.rs">sdk/src/status/contract.rs</a></td><td>Which declaration is pinned?</td></tr>
+  <tr><td><a href="#files/rust/sdk/src/status/service.rs">sdk/src/status/service.rs</a></td><td>Where do the two entry points join?</td></tr>
+  <tr><td><a href="#files/rust/sdk/src/auth/window.rs">sdk/src/auth/window.rs</a></td><td>How long can this caller remain current?</td></tr>
+  <tr><td><a href="#files/rust/sdk/src/admission/ledger.rs">sdk/src/admission/ledger.rs</a></td><td>What is charged and refunded under the lock?</td></tr>
+  <tr><td><a href="#files/rust/sdk/src/mcp/http.rs">sdk/src/mcp/http.rs</a></td><td>How does a bounded POST select one operation?</td></tr>
+  <tr><td><a href="#files/rust/sdk/src/status/adapter.rs">sdk/src/status/adapter.rs</a></td><td>What can a tool argument change?</td></tr>
+  <tr><td><a href="#files/rust/sdk/src/status/owner.rs">sdk/src/status/owner.rs</a></td><td>Which fields can escape the transaction?</td></tr>
+  <tr><td><a href="#files/rust/sdk/src/access.rs">sdk/src/access.rs</a></td><td>How is live permission checked?</td></tr>
+  <tr><td><a href="#files/rust/sdk/examples/assigned-read.rs">sdk/examples/assigned-read.rs</a></td><td>What happens on withdrawal?</td></tr>
+  <tr><td><a href="#files/rust/sdk/examples/job/assigned.rs">sdk/examples/job/assigned.rs</a></td><td>How are cancellation and key retirement tested?</td></tr>
+  <tr><td><a href="#files/rust/checks/observations.py">checks/observations.py</a></td><td>What outcomes does the independent check require?</td></tr>
+ </tbody>
+</table></div>
+<p class="fine">Open the matching source ZIP to build and review a complete tree. Each SHA-256 in the HTML edition identifies the file bytes embedded in this edition. Authenticate the release independently before using them.</p>

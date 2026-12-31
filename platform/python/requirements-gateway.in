@@ -1,0 +1,4 @@
+# Regenerate from platform/python after reviewing changes to requirements-ci.txt.
+# uv pip compile --generate-hashes --no-annotate --no-header --universal --python-version 3.11 --only-binary :all: --no-strip-extras -c requirements-ci.txt -o requirements-gateway.txt requirements-gateway.in
+httpx==0.28.1
+PyJWT[crypto]==2.15.1

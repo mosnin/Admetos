@@ -2,7 +2,7 @@ import { InlineAction } from "../../apps/web/src/components/actions";
 import { type ReactNode, useEffect, useRef } from "react";
 import {
   Activity, ArrowDownRight, AtSign, AudioLines, ChartBars, Check, ChevronDown,
-  ChevronRight, Clock, CreditCard, Dialog, FolderOpen, Grid2x2, House, Layers2, PanelLeft,
+  ChevronRight, Clock, CreditCard, Dialog, FolderOpen, Grid2x2, House, Key, Layers2, PanelLeft,
   Pause, Play, Plus, Power, RefreshCw, Search, ShieldCheck, SquareCheck, User, Users, WorkspacePlug, X,
 } from "../../apps/web/.apollo/build/controls";
 
@@ -11,7 +11,7 @@ const glyphs = {
   at: AtSign, refresh: RefreshCw, volume: AudioLines, overview: House, eval: ShieldCheck,
   more: PanelLeft, activity: ChartBars, home: Grid2x2, team: Users, integrations: WorkspacePlug,
   usage: CreditCard, search: Search, down: ChevronDown, x: X, compare: Activity, layers: Layers2,
-  check: Check, choice: SquareCheck, time: Clock, account: User, files: FolderOpen,
+  check: Check, choice: SquareCheck, time: Clock, account: User, files: FolderOpen, key: Key,
 } as const;
 
 export function Icon({ name }: { name: keyof typeof glyphs }) {

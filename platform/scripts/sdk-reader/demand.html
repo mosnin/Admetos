@@ -1,0 +1,28 @@
+<figure class="screen survey" data-squircle id="demand-lab" aria-label="Try a fresh gate assignment">
+  <div class="demand-inputs">
+    <label>Concurrent work
+      <select data-squircle id="demand-case">
+        <option value="pairs">Six calls in three pairs</option>
+        <option value="tenant">Six from one workspace</option>
+        <option value="cell">Six in one cell</option>
+        <option value="five">Five people in one group</option>
+        <option value="compressed">One billion in 100 rows</option>
+      </select>
+    </label>
+    <label>Available gates
+      <select data-squircle id="demand-available"></select>
+    </label>
+  </div>
+  <div id="demand-output" role="status" aria-atomic="true">
+    <div id="demand-limits"></div>
+    <dl class="stats">
+      <div><dt>By total</dt><dd id="demand-total"></dd></div>
+      <div><dt>By workspace</dt><dd id="demand-org"></dd></div>
+      <div><dt>By cell</dt><dd id="demand-cell"></dd></div>
+      <div><dt>Minimum</dt><dd id="demand-min"></dd></div>
+    </dl>
+    <div id="demand-result"></div>
+    <div id="demand-shares"></div>
+  </div>
+  <figcaption>Computed here with the packaged planner. The large case splits 100 synthetic counts across the available gates. It starts no service.</figcaption>
+</figure>

@@ -7,6 +7,7 @@
     "build": "npm --prefix ../../company ci --ignore-scripts --no-audit --no-fund && bash ../../company/make.sh accounts",
     "dev": "wrangler dev",
     "typecheck": "tsc -p .",
+    "pretest": "node ../web/scripts/build-feedback.mjs",
     "test": "vitest run"
   },
   "dependencies": {
@@ -14,7 +15,7 @@
     "@admetos/sdk": "workspace:*",
     "@better-auth/oauth-provider": "1.7.29",
     "better-auth": "1.7.29",
-    "hono": "^4.13.23",
+    "hono": "^4.13.28",
     "jose": "^6.3.0",
     "kysely": "^0.28.0",
     "kysely-d1": "^0.4.0",

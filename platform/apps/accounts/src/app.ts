@@ -6,7 +6,7 @@ import {integrations,InvalidIntegration} from "./company-integrations.js";
 import { openLibrary, libraryView } from "./library.js";
 import { handleLibrary, metadata, permissions } from "./library-mcp.js";
 import { downloadBox, pogglePage, type PoggleReader } from "./poggle.js";
-import { productPage } from "./products.js";
+import { catalog, chooseProductWorkspace, productPage, productPath } from "./products.js";
 import { missionPage } from "./mission.js";
 import { dashboard } from "./dashboard.js";
 import { signInApps, signInAppsPage, signInManifest, signInPath } from "./sign-in-apps.js";
@@ -18,11 +18,17 @@ import { z } from "zod";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import {
   ACCOUNTS_EVENT_TYPES,
+  AppId,
   CONNECTIONS_CATALOG,
+  DRIVE_APP,
+  DRIVE_AUDIENCE,
   MCP_AUDIENCE,
   MCP_ORIGIN,
   SetupIntentKey,
   AgentColorInput,
+  AGENT_COLORS,
+  SETUP_AGENT_NAME_MAX,
+  SETUP_NAME_MAX,
   MemberRole,
   MessagingChannel,
   QuietHours,
@@ -46,7 +52,7 @@ import { createLogger } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { BODY_CAPS, rateLimitedResponse, TripTracker } from "@admetos/sdk/ratelimit";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
-import { checkManifest } from "@admetos/sdk/manifest";
+import { checkManifest, MANIFEST_DOCUMENT_BYTES, parseManifestDocument } from "@admetos/sdk/manifest";
 import { isPasswordCompromised } from "better-auth/plugins";
 import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, storedTokenHash, type Auth, type AuthEnv } from "./auth.js";
 import type { HumanCheck } from "./turnstile.js";
@@ -60,7 +66,7 @@ import { tokenGrant } from "./bus.js";
 import { registerCardRoutes } from "./cards.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
-import { activeInstallation, approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedTools, listInstallations, machineScopes, uninstall } from "./installations.js";
+import { activeInstallation, approveTools, canManageApps, findApp, findInstallation, findOrg, install, InstallationChanged, installationTerms, installedTools, listInstallations, removeInstallation } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, selfChosenName, verifyGatewayToken } from "./mcp.js";
 import {
@@ -83,7 +89,6 @@ import {
   workspaceMembers,
 } from "./members.js";
 import { defaultManifestFetcher, fetchManifestFrom, manifestSummary, readCapped, type ManifestFetcher } from "./operator.js";
-import { DRIVE_AUDIENCE } from "@admetos/contracts";
 import { findOrgClaim, isPersonal, listUserOrgs, namePersonalSpace, resolveOrgHint } from "./org.js";
 import {
   accountDeletedPage,
@@ -138,12 +143,13 @@ import { openersFor, resolveUrn } from "./resolve.js";
 import { readSetup, saveSetup, setupCaller, SetupRefused } from "./setup.js";
 import { memberRoleCaller, readMemberRole } from "./member-role.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
-import { guessLimits, type GuessKind } from "./security.js";
+import { currentMembershipVersion, guessLimits, type GuessKind } from "./security.js";
 import { AccessKeyRefused, deleteAccessKey, listAccessKeys, mintAccessKey, revokeAccessKey, scopesForPreset } from "./access-keys.js";
 import { ACCESS_KEYS_SCRIPT, accessKeysPage } from "./access-keys-page.js";
-import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam } from "./teams.js";
+import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam, teamsOfMember } from "./teams.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
+import { drainToolReleases, registrationRevision, type RegisteredWebClient } from "./tool-release.js";
 import type { BusPublisher } from "./outbox.js";
 import {
   CLEAR_LINK_COOKIE,
@@ -1191,6 +1197,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!(req.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded")) return auth.handler(req);
     const params = new URLSearchParams(await req.clone().text());
     const clientId = params.get("client_id") ?? basicClientId(req.headers.get("authorization"));
+    if (params.getAll("resource").includes(DRIVE_AUDIENCE) && (!clientId || (await appForClient(auth, clientId))?.metadata.appId !== DRIVE_APP)) {
+      return c.json({ error: "invalid_target" }, 400, { "cache-control": "no-store" });
+    }
     const known = clientId && !params.has("resource") ? await appForClient(auth, clientId) : undefined;
     if (!known) return auth.handler(req);
     params.set("resource", appAudience(known.metadata.appId));
@@ -1283,9 +1292,17 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const db = (await auth.$context).adapter;
     try {
       const jwks = createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
-      const subject = await resolveSubject(db, await verifyGatewayToken(bearer, jwks, issuer), auth.accessKeyCheck);
+      const subject = await resolveSubject(db, await verifyGatewayToken(bearer, jwks, issuer), auth.accessKeyCheck, async (orgId, userId) => {
+        const membershipVersion = await currentMembershipVersion(auth.security.db, orgId, userId);
+        const teams = await teamsOfMember(auth.security.db, orgId, userId);
+        return { membershipVersion, teams };
+      });
       const { id, slug, name } = subject.org;
-      return c.json({ org: { id, slug, name }, apps: await mcpCatalog(db, subject) }, 200, { "cache-control": "no-store" });
+      const ids = c.req.queries("app") ?? [];
+      if (ids.length > 1 || (ids.length === 1 && !AppId.safeParse(ids[0]).success)) {
+        return c.json({ error: "invalid_request", error_description: "expected one app id" }, 400, { "cache-control": "no-store" });
+      }
+      return c.json({ org: { id, slug, name }, apps: await mcpCatalog(db, subject, ids[0]) }, 200, { "cache-control": "no-store" });
     } catch (err) {
       if (err instanceof Refused) return unauthorized(err.message);
       throw err;
@@ -1362,8 +1379,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const orgs = await adminOrgs(user.id, c.req.query("org"));
     if (!orgs.length) return forbiddenPage(NOT_ADMIN);
-    const tools = (known.mcpTools ?? []).filter((t) => t.effect !== "read").map((t) => ({ name: t.name, effect: t.effect }));
-    return installPage({ appId: known.appId, appName: known.name, scopes: machineScopes(known.scopes), events: known.subscribes, tools, orgs });
+    const fromProduct = c.req.query("from") === "product" && orgs.length === 1 && catalog.some(p=>p.id===known.appId);
+    return installPage({ ...await installationTerms(known), orgs, fromProduct });
   });
 
   app.post("/install", async (c) => {
@@ -1376,7 +1393,25 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const org = await findOrg(db, f.organizationId ?? "");
     if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
-    const installed = await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, subscribes: known.subscribes, tools: known.mcpTools ?? [], by: user.id });
+    const terms = await installationTerms(known);
+    const fromProduct = f.from === "product" && catalog.some(p=>p.id===known.appId);
+    // Older clients submit just the app and workspace. They cannot have
+    // reviewed a new endpoint-free grant. Every current form carries the
+    // comparison, even when the registration has no event declarations.
+    if ((f.reviewedGrant !== undefined || known.legacySubscribes !== undefined) && f.reviewedGrant !== terms.reviewedGrant) {
+      const orgs = await adminOrgs(user.id, org.id);
+      if (!orgs.length) return forbiddenPage(NOT_ADMIN);
+      return installPage({ ...terms, orgs, fromProduct, error: "Review the current permissions before installing this app." }, 409);
+    }
+    let installed;
+    try {
+      installed = await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, subscribes: known.subscribes, tools: known.mcpTools ?? [], by: user.id });
+    } catch (error) {
+      if (!(error instanceof InstallationChanged)) throw error;
+      const orgs = await adminOrgs(user.id, org.id);
+      if (!orgs.length) return forbiddenPage(NOT_ADMIN);
+      return installPage({ ...terms, orgs, fromProduct, error: "The installation changed. Review these permissions again before installing." }, 409);
+    }
     await record(c, {
       action: "installation.created",
       actorType: "user",
@@ -1385,16 +1420,23 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       target: known.appId,
       detail: { installationId: installed.id, scopes: installed.scopes.join(" "), events: (installed.subscribes ?? []).join(" "), tools: await toolsDigest(installed.tools ?? []) },
     });
-    return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
+    return seeOther(fromProduct ? productPath(known.appId,org.slug) : `/orgs/${encodeURIComponent(org.slug)}`, []);
   });
 
   async function overview(c: Context) {
-    const user = await verifiedUser(c, c.req.path);
+    const user = await verifiedUser(c, c.req.path + new URL(c.req.url).search);
     if (user instanceof Response) return user;
     if(options.companyHome && /^\/dashboard\/?$/.test(c.req.path) && c.req.query("view")!=="directory")return companyPage();
     return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), {
       create: c.req.path === "/dashboard/new",
       directoryOnly: c.req.path === "/dashboard/workspaces",
+      selected: c.req.path === "/dashboard" || c.req.path === "/dashboard/" || c.req.path === "/dashboard/overview" ? c.req.query("org") : undefined,
+      cloud: options.companyHome,
+      gateway: !!options.autonomy,
+      messaging: !!options.messaging,
+      connections: !!options.connections,
+      cards: !!options.cards,
+      wallet: !!options.wallet,
     });
   }
   if(options.companyHome){
@@ -1471,6 +1513,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   }
   app.get("/dashboard", overview);
   app.get("/dashboard/", overview);
+  app.get("/dashboard/overview", overview);
   app.get("/dashboard/new", overview);
   app.get("/dashboard/workspaces", overview);
 
@@ -1481,6 +1524,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const db = (await auth.$context).adapter;
     const spaces = await listUserOrgs(db, user.id);
     const requested = c.req.query("org");
+    const product = c.req.param("product");
+    if (product && requested === undefined && spaces.length > 1 && !url.searchParams.has("view")) {
+      return chooseProductWorkspace(db, product, spaces, isPlatformOwner(options.operators, user.id));
+    }
     const space = requested === undefined ? spaces[0] : spaces.find(s => s.slug === requested);
     if (!space) return requested === undefined ? seeOther("/dashboard/workspaces", []) : forbiddenPage(NOT_MEMBER);
     const claim = await findOrgClaim(db, space.id, user.id);
@@ -1492,7 +1539,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         `<option value="${esc(o.slug)}"${o.id === space.id ? " selected" : ""}>${esc(o.name)}</option>`).join("")}</select>
       <button class="ui-btn" type="submit">Switch</button></form>`;
     const poggle = owner && space.personal && claim.role === "owner" ? options.poggle : undefined;
-    const product = c.req.param("product");
     const mode = url.searchParams.get("view");
     if (product === "poggle" && (mode === "context" || mode === "export" || mode === "briefs")) {
       c.header("cache-control", "private, no-store");
@@ -1516,7 +1562,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       return productPage(common, product, c.req.query("category"));
     }
     const tab = url.pathname === "/dashboard/agents" ? "agents" : url.pathname === "/dashboard/approvals" ? "approvals" : "activity";
-    return missionPage(common, { tab, audit, gateway:options.autonomy, filter:c.req.query("filter"), agent:c.req.query("agent") });
+    return missionPage(common, { tab, audit, sql:auth.security.db, gateway:options.autonomy, activity:!!options.activity, filter:c.req.query("filter"), agent:c.req.query("agent") });
   }
   app.get("/dashboard/products", workspacePage);
   app.get("/dashboard/products/:product", workspacePage);
@@ -1601,16 +1647,17 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
    * elsewhere: an update from another origin replaces the app's redirect URIs,
    * so the operator must confirm the move on purpose.
    */
-  async function movedFrom(appId: string, homepage: string): Promise<string | undefined> {
+  async function registrationAt(appId: string, homepage: string) {
     const db = (await auth.$context).adapter;
-    const client = await db.findOne<{ uri?: string | null }>({
-      model: "oauthClient",
+    const client = await db.findOne<RegisteredWebClient>({
+      model: "oauthClient", select: ["clientId", "uri", "metadata"],
       where: [
         { field: "softwareId", value: appId },
         { field: "applicationType", value: "web" },
       ],
     });
-    if (!client?.uri) return undefined;
+    const reviewed = await registrationRevision(client);
+    if (!client?.uri) return { reviewed, from: undefined };
     const origin = (u: string) => {
       try {
         return new URL(u).origin;
@@ -1618,7 +1665,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         return u;
       }
     };
-    return origin(client.uri) === origin(homepage) ? undefined : origin(client.uri);
+    return { reviewed, from: origin(client.uri) === origin(homepage) ? undefined : origin(client.uri) };
   }
 
   app.post("/operator/apps/review", async (c) => {
@@ -1630,7 +1677,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     let json: unknown;
     if (pasted) {
       try {
-        json = JSON.parse(pasted);
+        json = parseManifestDocument(pasted);
       } catch {
         return operatorAppsPage({ manifest: pasted, problems: ["Not JSON"] }, 400);
       }
@@ -1642,11 +1689,16 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       json = fetched.json;
     }
     const checked = checkManifest(json);
-    const text = JSON.stringify(json, null, 2);
+    // Formatting must not make a valid document too large for registration.
+    const pretty = JSON.stringify(json, null, 2);
+    const text = new TextEncoder().encode(pretty).length <= MANIFEST_DOCUMENT_BYTES ? pretty : JSON.stringify(json);
+    if (new TextEncoder().encode(text).length > MANIFEST_DOCUMENT_BYTES) {
+      return operatorAppsPage({ problems: ["The normalized manifest exceeds 64 KiB"] }, 400);
+    }
     if (!checked.ok) return operatorAppsPage({ manifest: text, problems: checked.problems }, 400);
     const existing = await findApp((await auth.$context).adapter, checked.manifest.id);
-    const from = existing ? await movedFrom(checked.manifest.id, checked.manifest.homepage) : undefined;
-    return operatorReviewPage({ manifest: text, summary: manifestSummary(checked.manifest), existing: Boolean(existing), ...(from ? { movedFrom: from } : {}) });
+    const { reviewed, from } = existing ? await registrationAt(checked.manifest.id, checked.manifest.homepage) : { reviewed: "unregistered", from: undefined };
+    return operatorReviewPage({ manifest: text, summary: manifestSummary(checked.manifest), existing: Boolean(existing), reviewed, ...(from ? { movedFrom: from } : {}) });
   });
 
   // Register or update exactly what the review page showed. The manifest is checked again here.
@@ -1661,44 +1713,42 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
     let json: unknown;
     try {
-      json = preset ? signInManifest(preset) : JSON.parse(f.manifest ?? "");
+      json = preset ? signInManifest(preset) : parseManifestDocument(f.manifest ?? "");
     } catch {
       return operatorAppsPage({ problems: ["Not JSON"] }, 400);
     }
     const rotateSecret = f.rotate === "true";
     const claimed = json as { id?: unknown; homepage?: unknown } | null;
     if (claimed && typeof claimed.id === "string" && typeof claimed.homepage === "string") {
-      const from = await movedFrom(claimed.id, claimed.homepage);
+      const { from } = await registrationAt(claimed.id, claimed.homepage);
       if (from && f.move !== "true") {
         return operatorAppsPage({ manifest: f.manifest, problems: [`${claimed.id} is registered at ${from}. Confirm the move to register it elsewhere`] }, 400);
       }
     }
     let registered;
     try {
-      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret, signInOnly: !!preset });
+      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret, signInOnly: !!preset, operator: { actorId: user.id, ip: ipOf(c), ...(f.reviewed !== undefined ? { reviewed: f.reviewed } : {}) } });
     } catch (err) {
       if (err instanceof ManifestRejected) return operatorAppsPage({ manifest: f.manifest, problems: err.problems }, 400);
-      throw err;
+      // An earlier provider step may have succeeded. Avoid echoing the
+      // provider error or implying that retrying a rotation is safe.
+      log.error("app registration incomplete", {});
+      return operatorAppsPage({ problems: [
+        "Registration did not finish. The web tool policy or credentials may already have changed. Check the client and operator audit before trying again.",
+      ] }, 500);
     }
-    // The operator's trail, in the audit log. Never the secret.
+    // The whole operation succeeded, including any secret rotation or
+    // native-client update. Publication of the web tool policy was earlier.
     await record(c, {
-      action: "operator.app_registered",
-      actorType: "operator",
-      actorId: user.id,
-      target: registered.appId,
+      action: "operator.app_registered", actorType: "operator", actorId: user.id, target: registered.appId,
       detail: { clientId: registered.clientId, created: registered.created, rotated: Boolean(registered.rotated) },
     });
-    // Each workspace's trail of what the registration changed about the tools it installed (ADR 0026). Nothing was applied.
-    for (const t of registered.toolChanges ?? []) {
-      const names = (kind: string) => t.changes.filter((c) => c.kind === kind).map((c) => c.tool).join(" ");
-      await record(c, {
-        action: "installation.tools_changed",
-        actorType: "operator",
-        actorId: user.id,
-        organizationId: t.orgId,
-        target: registered.appId,
-        detail: { installationId: t.installationId, added: names("added"), loosened: names("loosened"), tightened: names("tightened"), removed: names("removed"), pending: t.pending },
-      });
+    if (registered.toolsPublished) {
+      try {
+        await drainToolReleases(auth.security.db, registered.appId);
+      } catch {
+        log.warn("workspace audit delivery deferred", { appId: registered.appId });
+      }
     }
     if (preset) {
       return signInAppsPage((await auth.$context).adapter, isPlatformOwner(options.operators, user.id), issuer, preset.id, registered);
@@ -1977,7 +2027,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (f.from === "dashboard") return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), { create: true, failed: true, values: f });
       return renderAccount(c, errorMessage(created.json), 400);
     }
-    if (f.from === "dashboard") return seeOther("/dashboard#workspaces", created.cookies);
+    if (f.from === "dashboard") return seeOther("/dashboard?org=" + encodeURIComponent(slug), created.cookies);
     return seeOther(`/orgs/${encodeURIComponent(slug)}`, created.cookies);
   });
 
@@ -1996,19 +2046,20 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // ---- MCP access keys (access-keys.ts, ADR 0059): for AI clients that take only a pasted key
 
-  async function renderAccessKeys(user: { id: string }, extra: { minted?: { key: string; name: string; slug: string }; error?: string } = {}, status = 200) {
+  async function renderAccessKeys(user: { id: string }, extra: { selected?: string | undefined; minted?: { key: string; name: string; slug: string }; error?: string } = {}, status = 200) {
     const db = (await auth.$context).adapter;
     const workspaces = [];
     for (const o of await listUserOrgs(db, user.id)) {
       if (await findOrgClaim(db, o.id, user.id)) workspaces.push({ id: o.id, slug: o.slug, name: o.name, personal: o.personal });
     }
-    return accessKeysPage({ keys: await listAccessKeys(auth.security.db, user.id), workspaces, ...extra }, status);
+    if (extra.selected !== undefined && !workspaces.some(w => w.slug === extra.selected)) return forbiddenPage(NOT_MEMBER);
+    return accessKeysPage({ keys: await listAccessKeys(auth.security.db, user.id), workspaces, mcpOrigin, ...extra }, status);
   }
 
   app.get("/mcp-keys", async (c) => {
-    const user = await verifiedUser(c, "/mcp-keys");
+    const user = await verifiedUser(c, "/mcp-keys" + new URL(c.req.url).search);
     if (user instanceof Response) return user;
-    return renderAccessKeys(user);
+    return renderAccessKeys(user, { selected: c.req.query("org") });
   });
 
   // The key is in this response's body only: never in a URL, a redirect or a log.
@@ -2032,9 +2083,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         days: Number(one("days")),
         ip: ipOf(c),
       });
-      return renderAccessKeys(user, { minted: { key, name: record.name, slug: org.slug } });
+      return renderAccessKeys(user, { selected: org.slug, minted: { key, name: record.name, slug: org.slug } });
     } catch (err) {
-      if (err instanceof AccessKeyRefused) return renderAccessKeys(user, { error: err.message }, 400);
+      if (err instanceof AccessKeyRefused) return renderAccessKeys(user, { selected: org?.slug, error: err.message }, 400);
       throw err;
     }
   });
@@ -2047,9 +2098,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (!sameOrigin(c)) return c.text("forbidden", 403);
       const user = await verifiedUser(c, "/mcp-keys");
       if (user instanceof Response) return user;
-      const id = (await form(c)).key ?? "";
-      if (!(await act(auth.security.db, auth.security.audit, user.id, id, ipOf(c)))) return renderAccessKeys(user, { error: "That key is not yours, or is already gone." }, 404);
-      return seeOther("/mcp-keys", []);
+      const fields = await form(c);
+      const id = fields.key ?? "";
+      const selected = fields.workspace;
+      if (!(await act(auth.security.db, auth.security.audit, user.id, id, ipOf(c)))) return renderAccessKeys(user, { selected, error: "That key is not yours, or is already gone." }, 404);
+      return seeOther(selected ? "/mcp-keys?org=" + encodeURIComponent(selected) + "#keys" : "/mcp-keys#keys", []);
     });
   }
 
@@ -2225,6 +2278,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         agents,
         teams,
         canManageTeams: manager && !org.personal,
+        activity: !!options.activity,
+        gateway: !!options.autonomy,
         canDelete: v.role === "owner" && !org.personal,
         cards: Boolean(options.cards) && manager && !org.personal,
         connections: Boolean(options.connections),
@@ -2247,6 +2302,47 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       return seeOther(`/orgs/${encodeURIComponent(v.org.slug)}`, []);
     });
   }
+
+  // The native dashboard uses the same first-agent operation as the
+  // registered web client. The session and live role come from orgPost.
+  // This form cannot request grants, send invitations or rename a workspace.
+  orgPost("agents/first", async (c, v, f) => {
+    if (!isManager(v.role)) return forbiddenPage(NOT_MANAGER);
+    const back = "/dashboard/agents?org=" + encodeURIComponent(v.org.slug);
+    const name = f.name?.trim() ?? "";
+    const orb = AGENT_COLORS.findIndex(color=>color===f.color);
+    if (!name || name.length>SETUP_AGENT_NAME_MAX || orb<0) return seeOther(back, []);
+    if ((await listOrgAgents(v.db,v.org.id)).length) return seeOther(back, []);
+    if (v.org.name.length>SETUP_NAME_MAX || v.org.name.trim()!==v.org.name) {
+      return renderOrg(v,"Choose a workspace name of up to " + SETUP_NAME_MAX + " characters before registering an agent.",400);
+    }
+    const deps = { db:v.db, security:auth.security, mailer:options.mailer, issuer, mcpOrigin };
+    const {client} = await readSetup(deps,v.org);
+    try {
+      const {state} = await saveSetup(deps,{
+        userId:v.user.id, name:v.user.name, role:v.role, org:v.org, scopes:[],
+      }, {workspaceName:v.org.name, products:[], invites:[], agent:{name,orb}, client}, "accounts:first-agent");
+      publishSoon(c);
+      return seeOther(back + (state.agent ? "&agent=" + encodeURIComponent(state.agent.id) : ""), []);
+    } catch (err) {
+      if (!(err instanceof SetupRefused)) throw err;
+      if (err.status === 409) return seeOther(back, []);
+      return renderOrg(v,"We could not register the agent. Review your workspace and try again.",err.status);
+    }
+  });
+  orgPost("agents/color", async (c, v, f) => {
+    if (!isManager(v.role)) return forbiddenPage(NOT_MANAGER);
+    const parsed = AgentColorInput.safeParse({color:f.color});
+    if (!parsed.success || !f.agent) return renderOrg(v,"Choose an agent and a colour.",400);
+    try {
+      await setAgentColor(v.db,auth.security,v.org,{agentId:f.agent, color:parsed.data.color, by:v.user.id});
+    } catch (err) {
+      if (!(err instanceof AgentColorRefused)) throw err;
+      return renderOrg(v,"This agent is no longer available.",err.status);
+    }
+    publishSoon(c);
+    return seeOther("/dashboard/agents?org=" + encodeURIComponent(v.org.slug) + "&agent=" + encodeURIComponent(f.agent), []);
+  });
 
   /** A Better Auth call that failed, as the page's error. */
   async function refused(v: Viewer, call: AuthCall) {
@@ -3057,12 +3153,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   orgPost("apps/remove", async (c, v, f) => {
     if (!isManager(v.role)) return NOT_MANAGER;
     const appId = f.app ?? "";
-    const installation = await findInstallation(v.db, v.org.id, appId);
-    if (!(await uninstall(v.db, { orgId: v.org.id, appId, by: v.user.id })) || !installation) return undefined;
+    const installation = await removeInstallation(v.db, { orgId: v.org.id, appId, by: v.user.id });
+    if (!installation) return undefined;
     await outbox.enqueue(v.org, ACCOUNTS_EVENT_TYPES.installationRemoved, accountsUrn("installation", installation.id), {
       org: v.org.id,
       appId,
       installationId: installation.id,
+      generation: installation.generation,
       by: v.user.id,
     });
     await record(c, { action: "installation.removed", actorType: "user", actorId: v.user.id, organizationId: v.org.id, target: appId, detail: { installationId: installation.id } });
@@ -3078,7 +3175,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (user instanceof Response) return user;
     const found = await usableInvitation(id, user);
     if (found instanceof Response) return found;
-    return invitePage({ id: found.inv.id, orgName: found.org.name });
+    return invitePage({id:found.inv.id, orgName:found.org.name, email:user.email,
+      role:isRole(found.inv.role) ? found.inv.role : "member"});
   });
 
   app.post("/invite/:id", async (c) => {
@@ -3090,7 +3188,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (found instanceof Response) return found;
     const accepted = await callAuth(c, "/organization/accept-invitation", { invitationId: found.inv.id });
     if (accepted.status >= 400) return inviteRefusedPage(errorMessage(accepted.json), 400);
-    return seeOther(`/orgs/${encodeURIComponent(found.org.slug)}`, accepted.cookies);
+    return seeOther(`/dashboard?org=${encodeURIComponent(found.org.slug)}`, accepted.cookies);
   });
 
   /** A pending invitation addressed to this user, or the page saying why not. */
@@ -3100,8 +3198,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const org = inv ? await findOrg(db, inv.organizationId) : undefined;
     if (!inv || !org) return inviteRefusedPage(INVITE_EXPIRED, 404);
     if (inv.email.toLowerCase() !== user.email.toLowerCase()) return inviteRefusedPage("This invitation is for a different email address", 403);
-    // Already in: the link just opens the org.
-    if (await findOrgClaim(db, org.id, user.id)) return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
+    // A repeat visit opens the joined workspace.
+    if (await findOrgClaim(db, org.id, user.id)) return seeOther(`/dashboard?org=${encodeURIComponent(org.slug)}`, []);
     if (!isPending(inv)) return inviteRefusedPage(INVITE_EXPIRED, 410);
     return { inv, org };
   }

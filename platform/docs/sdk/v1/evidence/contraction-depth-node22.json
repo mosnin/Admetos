@@ -1,0 +1,20 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "platform": "linux",
+  "arch": "x64",
+  "elapsedMs": 164643,
+  "peakKiB": 479576,
+  "outcomes": {
+    "positions": 65536,
+    "depth": 65535,
+    "decisions": 131070,
+    "reports": 196605,
+    "identities": 196606,
+    "before": 65536,
+    "available": 1,
+    "after": 1,
+    "checked": 262144,
+    "bindingsRead": 327677
+  }
+}

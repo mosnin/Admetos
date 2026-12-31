@@ -1,9 +1,11 @@
-import { CALL_APPROVAL_PUBLISHER, isRestrictedEvent, mayReceiveEvent, QuietWatch, WEBHOOK_SIGNATURE_HEADER, matchesFilter, matchesQuiet, type CallApprovalReactor, type EventEnvelope } from "@admetos/contracts";
+import { CALL_APPROVAL_PUBLISHER, isRestrictedEvent, mayReceiveEvent, QuietWatch, WebhookId, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_SUBSCRIPTION_HEADER, matchesFilter, matchesQuiet, type CallApprovalReactor, type EventEnvelope } from "@admetos/contracts";
+import { webhookCandidates } from "./webhook-selection.js";
 import { publishEvent, type RealtimePublisher } from "@admetos/sdk/realtime";
 import { signWebhook } from "@admetos/sdk/webhooks";
 import type { QueueMessage } from "./app.js";
 import { MAX_DELIVERY_ATTEMPTS, deadLetter, noteDelivered, noteFailedAttempt } from "./failures.js";
-import { admit, finish, hold, pump, repause, resume, settleProbe } from "./backpressure.js";
+import { admit, finish, hold, pump, repause, resume } from "./backpressure.js";
+import { deliveryClaim } from "./delivery-claim.js";
 import { inflightLimitFor } from "./limits.js";
 import {
   deleteSubscription,
@@ -12,6 +14,7 @@ import {
   finalDeliveryAllowed,
   grantCovers,
   memoDirectory,
+  removalMatches,
   removalOf,
   type InstallationDirectory,
 } from "./installations.js";
@@ -79,12 +82,16 @@ type Outcome =
   | { kind: "failed"; status: number | null; error: string | null }; // retrying will not help
 
 export async function handleQueue(batch: { readonly messages: readonly Message<QueueMessage>[] }, deps: ConsumerDeps): Promise<void> {
-  const d = { ...deps, installations: memoDirectory(deps.installations) };
+  const d = { ...deps, live: deps.installations, installations: memoDirectory(deps.installations) };
   const now = deps.now ?? Date.now;
   for (const msg of batch.messages) await inTrace("events", () => consume(msg, d, now));
 }
 
-async function consume(msg: Message<QueueMessage>, d: ConsumerDeps, now: () => number): Promise<void> {
+// Legacy subscriptions keep the batch lookup contract. For a stamped
+// registration share only within one fan-out and ask afresh on each send.
+type BatchDeps = ConsumerDeps & { live: InstallationDirectory };
+
+async function consume(msg: Message<QueueMessage>, d: BatchDeps, now: () => number): Promise<void> {
   try {
     if (msg.body.kind === "fanout") await fanout(msg.body, d);
     else if (msg.body.kind === "approval") await approval(msg.body, d);
@@ -103,14 +110,11 @@ async function consume(msg: Message<QueueMessage>, d: ConsumerDeps, now: () => n
       const out = await deliver(m, msg.attempts, d);
       if (out.kind === "retry" && msg.attempts < MAX_DELIVERY_ATTEMPTS) {
         // A retry keeps its slot: the delivery is still in flight.
-        await noteFailedAttempt(d.db, m, now());
-        msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
+        if (await noteFailedAttempt(d.db, m, now())) msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
+        else msg.ack();
         return;
       }
-      if (out.kind === "delivered") await noteDelivered(d.db, m, now());
-      else if (out.kind === "failed" || out.kind === "retry") await deadLetter(d.db, d.queue, m, { attempts: msg.attempts, status: out.status, error: out.error }, now());
-      // Held went back to waiting in its place; anything else ended, so its slot goes to the next waiting delivery.
-      if (out.kind !== "held") await endDelivery(d, m, now());
+      if (await settle(d, m, out, msg.attempts, now())) await sendNext(d, m, now());
     }
     msg.ack();
   } catch (err) {
@@ -123,13 +127,18 @@ function capFor(d: Pick<ConsumerDeps, "inflightLimits">) {
   return (orgid: string) => inflightLimitFor(d.inflightLimits ?? {}, orgid);
 }
 
-/**
- * Free a delivery's slot and send the next waiting one. The delivery itself
- * is settled by now, so a failure to pump is logged, not retried: the cron
- * pumps every minute.
- */
-async function endDelivery(d: Pick<ConsumerDeps, "db" | "queue" | "inflightLimits">, m: { orgid: string; eventId: string; subscriptionId: string }, now: number): Promise<void> {
-  await finish(d.db, m);
+type Delivery = Extract<QueueMessage, { kind: "deliver" }>;
+
+/** A held delivery already went back to waiting. A stale completion changes nothing. */
+async function settle(d: ConsumerDeps, m: Delivery, out: Outcome, attempts: number, now: number) {
+  if (out.kind === "held") return false;
+  if (out.kind === "dropped") return finish(d.db, m);
+  if (out.kind === "delivered") return noteDelivered(d.db, m, now);
+  return deadLetter(d.db, d.queue, m, { attempts, status: out.status, error: out.error }, now);
+}
+
+/** The claim is settled. If the next send fails cron will try again. */
+async function sendNext(d: Pick<ConsumerDeps, "db" | "queue" | "inflightLimits">, m: Delivery, now: number): Promise<void> {
   try {
     await pump(d.db, d.queue, m.orgid, m.subscriptionId, capFor(d)(m.orgid), now);
   } catch (err) {
@@ -144,13 +153,12 @@ async function endDelivery(d: Pick<ConsumerDeps, "db" | "queue" | "inflightLimit
  * longer, the held row kept. A refusal retrying cannot fix: the endpoint is
  * answering, so the delivery is dead-lettered and the subscription resumes.
  */
-async function probe(m: Extract<QueueMessage, { kind: "deliver" }>, d: ConsumerDeps, now: number): Promise<void> {
+async function probe(m: Extract<QueueMessage, { kind: "deliver" }>, d: BatchDeps, now: number): Promise<void> {
   const out = await deliver(m, 1, d);
   if (out.kind === "retry") return repause(d.db, m, now);
-  if (out.kind === "delivered") await noteDelivered(d.db, m, now);
-  else if (out.kind === "failed") await deadLetter(d.db, d.queue, m, { attempts: 1, status: out.status, error: out.error }, now);
-  await settleProbe(d.db, m);
-  if (out.kind !== "dropped") await resume(d.db, d.queue, m.orgid, m.subscriptionId, now, capFor(d)(m.orgid));
+  if (await settle(d, m, out, 1, now) && out.kind !== "dropped") {
+    await resume(d.db, d.queue, m.orgid, m.subscriptionId, now, capFor(d)(m.orgid), m);
+  }
 }
 
 /**
@@ -171,8 +179,10 @@ export async function handleDeadLetterQueue(
         // Nothing is owed to a removed app after its final delivery, sent or not.
         await deleteSubscription(deps.db, m.orgid, m.subscriptionId);
       } else if (m.kind === "deliver") {
-        await deadLetter(deps.db, deps.queue, m, { attempts: MAX_DELIVERY_ATTEMPTS, status: null, error: "delivery could not be processed" }, now());
-        if (!m.probe) await endDelivery(deps, m, now());
+        const settled = await deadLetter(deps.db, deps.queue, m, {
+          attempts: MAX_DELIVERY_ATTEMPTS, status: null, error: "delivery could not be processed",
+        }, now());
+        if (settled && !m.probe) await sendNext(deps, m, now());
       } else if (m.kind === "approval") {
         log.error("approval notices dead-lettered; nobody was told in the app", { orgid: m.orgid, eventId: m.id });
       } else {
@@ -194,32 +204,29 @@ async function loadEvent(db: D1Database, orgid: string, id: string): Promise<{ r
   return row ? { raw: row.envelope, event: JSON.parse(row.envelope) as EventEnvelope, publisherApp: row.publisherApp, receivedAt: row.receivedAt } : null;
 }
 
-async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: ConsumerDeps): Promise<void> {
+async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: BatchDeps): Promise<void> {
   const loaded = await loadEvent(deps.db, m.orgid, m.id);
   if (!loaded) return;
   // An app's removal also reads the removed app's subscriptions a delivery has turned off since (finalDeliveryAllowed).
   const removal = removalOf(loaded.event, loaded.publisherApp, m.orgid);
-  const { results } = await deps.db
-    .prepare(
-      `SELECT id, app, filter, paused_until AS pausedUntil, disabled_at AS disabledAt, disabled_reason AS disabledReason, quiet FROM subscriptions
-       WHERE orgid = ? AND (disabled_at IS NULL${removal ? " OR (app = ? AND disabled_reason = 'uninstalled')" : ""})`,
-    )
-    .bind(m.orgid, ...(removal ? [removal.appId] : []))
-    .all<{ id: string; app: string; filter: string; pausedUntil: number | null; disabledAt: number | null; disabledReason: string | null; quiet: string | null }>();
+  const results = await webhookCandidates(deps.db, m.orgid, loaded.event.type, removal?.appId);
   // A type only some apps may receive (a remembered folder's, Stored's alone) reaches no other app, whatever it subscribed to.
   const matching = results.filter((s) => matchesFilter(s.filter, loaded.event.type) && mayReceiveEvent(s.app, loaded.event.type));
   // Every installation is checked before anything is sent, so a lookup failure retries the whole fan-out cleanly.
   const now = (deps.now ?? Date.now)();
   const targets: typeof matching = [];
   const finals: typeof matching = [];
+  const current = memoDirectory(deps.live);
   for (const s of matching) {
-    const grant = await deps.installations.grant(m.orgid, s.app);
+    if (removal?.appId === s.app && !removalMatches(removal, s.instance)) continue;
+    const directory = s.instance === null ? deps.installations : current;
+    const grant = await directory.grant(m.orgid, s.app);
     if (removal && s.app === removal.appId && !grant) {
-      if (await finalDeliveryAllowed(deps.installations, m.orgid, removal, s)) finals.push(s);
-      else if (s.disabledAt === null) await disableAppSubscriptions(deps.db, m.orgid, s.app, now);
+      if (await finalDeliveryAllowed(directory, m.orgid, removal, s)) finals.push(s);
+      else if (s.disabledAt === null) await disableAppSubscriptions(deps.db, m.orgid, s.app, now, s.instance);
     } else if (s.disabledAt !== null) continue; // read only for a removed app's final delivery
-    else if (!grant) await disableAppSubscriptions(deps.db, m.orgid, s.app, now);
-    else if (!grantCovers(grant, s.filter)) await disableUngranted(deps.db, m.orgid, s.id, now);
+    else if (!grant) await disableAppSubscriptions(deps.db, m.orgid, s.app, now, s.instance);
+    else if (!grantCovers(grant, s.filter, s.instance)) await disableUngranted(deps.db, m.orgid, s.id, now);
     else targets.push(s);
   }
   // A matching event ends the quiet window of each subscription it reaches (ADR 0039). Armed with the time the bus stored
@@ -269,28 +276,34 @@ async function approval(m: Extract<QueueMessage, { kind: "approval" }>, deps: Co
 }
 
 /** One attempt. Throws (so the message retries) when the key, the event store or Accounts cannot be read. */
-async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo: number, deps: ConsumerDeps): Promise<Outcome> {
-  const sub = await deps.db
-    .prepare("SELECT app, filter, endpoint, secret, paused_until AS pausedUntil FROM subscriptions WHERE id = ? AND orgid = ? AND disabled_at IS NULL")
-    .bind(m.subscriptionId, m.orgid)
-    .first<{ app: string; filter: string; endpoint: string; secret: string; pausedUntil: number | null }>();
+async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo: number, deps: BatchDeps): Promise<Outcome> {
+  // A delayed duplicate can outlive a newer claim of the same row.
+  const claim = deliveryClaim(m);
+  const sub = await deps.db.prepare(
+    `SELECT app, filter, endpoint, secret, webhook_installation AS instance, paused_until AS pausedUntil FROM subscriptions
+     WHERE id = ? AND orgid = ? AND disabled_at IS NULL AND ${claim.exists}`,
+  ).bind(m.subscriptionId, m.orgid, ...claim.args)
+    .first<{ app: string; filter: string; endpoint: string; secret: string; instance: string | null; pausedUntil: number | null }>();
   if (!sub) return { kind: "dropped" }; // unsubscribed or turned off since fan-out
   // Checked on every attempt, not only at subscribe time: a removed app gets nothing more, queued or not.
-  const grant = await deps.installations.grant(m.orgid, sub.app);
+  const directory = sub.instance === null ? deps.installations : deps.live;
+  const grant = await directory.grant(m.orgid, sub.app);
   const now = (deps.now ?? Date.now)();
   if (!grant) {
-    await disableAppSubscriptions(deps.db, m.orgid, sub.app, now);
+    await disableAppSubscriptions(deps.db, m.orgid, sub.app, now, sub.instance);
     return { kind: "dropped" };
   }
-  if (!grantCovers(grant, sub.filter)) {
+  if (!grantCovers(grant, sub.filter, sub.instance)) {
     await disableUngranted(deps.db, m.orgid, m.subscriptionId, now);
     return { kind: "dropped" };
   }
   const loaded = await loadEvent(deps.db, m.orgid, m.eventId);
   if (!loaded || !mayReceiveEvent(sub.app, loaded.event.type)) return { kind: "dropped" };
+  const removal = removalOf(loaded.event, loaded.publisherApp, m.orgid);
+  if (removal?.appId === sub.app && !removalMatches(removal, sub.instance)) return { kind: "dropped" };
   // Paused since this delivery was queued (or a redelivery asked for meanwhile): it waits with the backlog.
   if (sub.pausedUntil !== null && !m.probe) {
-    await hold(deps.db, m, now);
+    await hold(deps.db, m);
     return { kind: "held" };
   }
   // Every attempt is one span in the event's trace, a child of the publisher's span (ADR 0029): the
@@ -316,18 +329,19 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo:
  * not installed (installed again, it gets nothing from this path) and that the
  * removed installation granted the subscription's filter. One attempt.
  */
-async function deliverFinal(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo: number, deps: ConsumerDeps): Promise<Outcome> {
+async function deliverFinal(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo: number, deps: BatchDeps): Promise<Outcome> {
   const sub = await deps.db
-    .prepare("SELECT app, filter, endpoint, secret, disabled_at AS disabledAt, disabled_reason AS disabledReason FROM subscriptions WHERE id = ? AND orgid = ?")
+    .prepare("SELECT app, filter, endpoint, secret, webhook_installation AS instance, disabled_at AS disabledAt, disabled_reason AS disabledReason FROM subscriptions WHERE id = ? AND orgid = ?")
     .bind(m.subscriptionId, m.orgid)
-    .first<{ app: string; filter: string; endpoint: string; secret: string; disabledAt: number | null; disabledReason: string | null }>();
+    .first<{ app: string; filter: string; endpoint: string; secret: string; instance: string | null; disabledAt: number | null; disabledReason: string | null }>();
   if (!sub) return { kind: "dropped" }; // its final delivery already ended
   const loaded = await loadEvent(deps.db, m.orgid, m.eventId);
   const removal = loaded ? removalOf(loaded.event, loaded.publisherApp, m.orgid) : null;
   if (!loaded || !removal || removal.appId !== sub.app) return { kind: "dropped" };
-  if (await deps.installations.grant(m.orgid, sub.app)) return { kind: "dropped" };
-  if (!(await finalDeliveryAllowed(deps.installations, m.orgid, removal, sub))) {
-    if (sub.disabledAt === null) await disableAppSubscriptions(deps.db, m.orgid, sub.app, (deps.now ?? Date.now)());
+  const directory = sub.instance === null ? deps.installations : deps.live;
+  if (await directory.grant(m.orgid, sub.app)) return { kind: "dropped" };
+  if (!(await finalDeliveryAllowed(directory, m.orgid, removal, sub))) {
+    if (sub.disabledAt === null) await disableAppSubscriptions(deps.db, m.orgid, sub.app, (deps.now ?? Date.now)(), sub.instance);
     return { kind: "dropped" };
   }
   const traceparent = loaded.event.traceparent ?? (await derivedTraceparent(m.orgid, m.eventId));
@@ -398,6 +412,7 @@ async function sendAttempt(
       headers: {
         "content-type": "application/cloudevents+json",
         [WEBHOOK_SIGNATURE_HEADER]: signature,
+        ...(WebhookId.safeParse(m.subscriptionId).success && { [WEBHOOK_SUBSCRIPTION_HEADER]: m.subscriptionId }),
       },
       body: loaded.raw,
       redirect: "manual",

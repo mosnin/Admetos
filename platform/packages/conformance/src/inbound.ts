@@ -1,6 +1,6 @@
 import { ACCOUNTS_EVENT_TYPES, AGENT_HOLD_TYPES, agentHoldNoticeId, QUIET_TYPE, accountsUrn, canonicalJson, quietNoticeId, type AccountsEventType, type AppManifest, type EventEnvelope, type QuietNotice } from "@admetos/contracts";
 import { appAudience, createEvent, signWebhook } from "@admetos/sdk";
-import { deliver, domainState, envelopeOf, hmacHex, is2xx, sameState, secretFor, signatureEvent, subscribesTo, SIGNATURE_WINDOW_SECONDS, type Check } from "./check.js";
+import { deliver, domainState, envelopeOf, hmacHex, is2xx, secretFor, signatureEvent, subscribesTo, SIGNATURE_WINDOW_SECONDS, type Check } from "./check.js";
 import { orgClaim, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
 import type { AppUnderTest, MemberRole } from "./index.js";
 
@@ -270,16 +270,16 @@ export const INBOUND_CHECKS: Check[] = [
       const first = await deliver(app, e);
       if (!is2xx(first)) return `first delivery got ${first}`;
       let after = await domainState(app);
-      if (sameState(before, after)) return `the first delivery changed nothing${app.bookkeeping?.length ? " outside bookkeeping" : ""}, so a redelivery cannot be told apart: inboundEvent must return an event the app acts on`;
+      if (before === after) return `the first delivery changed nothing${app.bookkeeping?.length ? " outside bookkeeping" : ""}, so a redelivery cannot be told apart: inboundEvent must return an event the app acts on`;
       if (app.undoInbound) {
         await app.undoInbound(e);
         const undone = await domainState(app);
-        if (sameState(after, undone)) return "undoInbound changed nothing, so a redelivery that applies the event again cannot show";
+        if (after === undone) return "undoInbound changed nothing, so a redelivery that applies the event again cannot show";
         after = undone;
       }
       const again = await deliver(app, e, { at: now() - 30 });
       if (!is2xx(again)) return `redelivery got ${again}; acknowledge a duplicate so the bus stops retrying it`;
-      if (sameState(after, await domainState(app))) return null;
+      if (after === await domainState(app)) return null;
       return app.undoInbound
         ? `redelivery of (${e.orgid}, ${e.id}) applied the event again over the change undoInbound made; record each (org, event id) and skip a repeat`
         : `redelivery of (${e.orgid}, ${e.id}) changed the app's state`;
@@ -300,7 +300,7 @@ export const INBOUND_CHECKS: Check[] = [
       const after = app.snapshot ? await domainState(app) : undefined;
       const again = await deliver(app, notice, { at: now() - 30 });
       if (!is2xx(again)) return `the same quiet notice again got ${again}; acknowledge a duplicate so the bus stops retrying it`;
-      if (app.snapshot && !sameState(after, await domainState(app))) return `the same quiet notice (${notice.orgid}, ${notice.id}) again changed the app's state; record each (org, event id) and skip a repeat`;
+      if (app.snapshot && after !== await domainState(app)) return `the same quiet notice (${notice.orgid}, ${notice.id}) again changed the app's state; record each (org, event id) and skip a repeat`;
       return null;
     },
   },
@@ -331,19 +331,18 @@ export const INBOUND_CHECKS: Check[] = [
       if (a.length !== b.length) return "ordering.events must give the same sequence for each key";
       if (new Set([...a, ...b].map((e) => e.id)).size !== a.length * 2) return "ordering.events must give every event its own id";
 
-      const before = await app.ordering!.state(subjectA);
+      const before = canonicalJson(await app.ordering!.state(subjectA));
       const fail = await deliverAll(app, a);
       if (fail) return `in order: ${fail}`;
-      const stateA = await app.ordering!.state(subjectA);
-      if (sameState(before, stateA)) return "delivering the events in order changed nothing for the record";
+      const want = canonicalJson(await app.ordering!.state(subjectA));
+      if (before === want) return "delivering the events in order changed nothing for the record";
       // First event, then the rest newest first, then one of them again: every reorder a retrying bus can produce.
       const shuffled = [b[0]!, ...b.slice(1).reverse(), b[1]!];
       const failB = await deliverAll(app, shuffled);
       if (failB) return `out of order: ${failB}`;
       const stateB = await app.ordering!.state(subjectB);
-      const want = canonicalJson(stateA);
       const got = canonicalJson(stateB).replaceAll(subjectB, subjectA).replaceAll("conformance-b", "conformance-a");
-      return want === got ? null : `out of order the record ended as ${got}, in order as ${want}`;
+      return want === got ? null : "the reordered deliveries produced a different record state";
     },
   },
   {
@@ -490,24 +489,31 @@ export const INBOUND_CHECKS: Check[] = [
       const sessionBefore = app.sessionLive ? await app.sessionLive(TEST_ORG.id, userId) : false;
       const agentBefore = agentCheck ? await agentCheck() : false;
       const before = await domainState(app);
+      // Authorizing or reading access can itself update a key or record usage.
+      // Isolate each delivery before asking the access adapters another question.
+      let changed = false;
+      const checkDelivery = async (event: EventEnvelope) => {
+        await deliver(app, event);
+        if (before !== await domainState(app)) changed = true;
+      };
       const variants: [string, string][] = [
         [TEST_ORG.id, OTHER_ORG_ID],
         [OTHER_ORG_ID, TEST_ORG.id],
       ];
       for (const [envelopeOrg, dataOrg] of variants) {
-        if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.memberRemoved)) await deliver(app, removed(envelopeOrg, dataOrg, userId, "admin"));
-        if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.memberRoleChanged)) await deliver(app, roleChanged(envelopeOrg, dataOrg, userId, "member", "admin"));
-        if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.personErased)) await deliver(app, erased(envelopeOrg, dataOrg, userId));
-        if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.organizationDeleted)) await deliver(app, orgDeleted(envelopeOrg, dataOrg));
-        if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.installationRemoved)) await deliver(app, installationRemoved(envelopeOrg, dataOrg, appId));
-        if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.agentRevoked)) await deliver(app, agentRevoked(envelopeOrg, dataOrg, agent.id));
+        if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.memberRemoved)) await checkDelivery(removed(envelopeOrg, dataOrg, userId, "admin"));
+        if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.memberRoleChanged)) await checkDelivery(roleChanged(envelopeOrg, dataOrg, userId, "member", "admin"));
+        if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.personErased)) await checkDelivery(erased(envelopeOrg, dataOrg, userId));
+        if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.organizationDeleted)) await checkDelivery(orgDeleted(envelopeOrg, dataOrg));
+        if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.installationRemoved)) await checkDelivery(installationRemoved(envelopeOrg, dataOrg, appId));
+        if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.agentRevoked)) await checkDelivery(agentRevoked(envelopeOrg, dataOrg, agent.id));
       }
       const problems: string[] = [];
       const role = await app.members!.role(TEST_ORG.id, userId);
       if (role !== "admin") problems.push(`the person's role became ${role}`);
       if (sessionBefore && !(await app.sessionLive!(TEST_ORG.id, userId))) problems.push("the person's session ended");
       if (agentBefore && !(await agentCheck!())) problems.push("an agent's token was refused");
-      if (!sameState(before, await domainState(app))) problems.push(`the app's state changed${app.bookkeeping?.length ? ` outside bookkeeping (${app.bookkeeping.join(", ")})` : ""}`);
+      if (changed) problems.push(`the app's state changed${app.bookkeeping?.length ? ` outside bookkeeping (${app.bookkeeping.join(", ")})` : ""}`);
       return problems.length ? `a payload for another workspace was applied: ${problems.join("; ")}` : null;
     },
   },
@@ -560,14 +566,18 @@ export const INBOUND_CHECKS: Check[] = [
       const refused = closedBefore(await readAccess(app, iss, appId, m, "otherapp"), org, what);
       if (refused) return refused;
       const before = await domainState(app);
+      // A second delivery can undo the first change. Neither may affect domain
+      // state, even when the final access check writes its own usage record.
+      let changed = false;
       for (const other of others) {
         const problem = await deliverOk(app, installationRemoved(org, org, other), `installation.removed for ${other}`);
         if (problem) return problem;
+        if (before !== await domainState(app)) changed = true;
       }
       const problems: string[] = [];
       const closed = accessWhere(await readAccess(app, iss, appId, m, "otherapp"), false);
       if (closed.length) problems.push(`${closed.join(" and ")} stopped opening the app`);
-      if (!sameState(before, await domainState(app))) problems.push(`the app's state changed${app.bookkeeping?.length ? ` outside bookkeeping (${app.bookkeeping.join(", ")})` : ""}`);
+      if (changed) problems.push(`the app's state changed${app.bookkeeping?.length ? ` outside bookkeeping (${app.bookkeeping.join(", ")})` : ""}`);
       return problems.length ? `${what} was applied as if it were ${appId}'s: ${problems.join("; ")}; act only when data.appId is ${appId}` : null;
     },
   },

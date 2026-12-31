@@ -1,0 +1,17 @@
+{
+  "title": "Admetos Events: one append-only backbone for every product",
+  "date": "2026-12-07",
+  "url": "/changelog/events/",
+  "source": "https://admetos.si/changelog/events",
+  "body": [
+    "<p>Products now have one way to tell each other what happened, without reading each other’s databases.</p>",
+    "<p><strong>What is in place:</strong></p>",
+    "<ul>",
+    "<li><strong>One envelope:</strong> CloudEvents 1.0 plus the org, the actor and optional trace and causation ids.</li>",
+    "<li><strong>Append-only storage:</strong> events are stored idempotently on the org and event id, and read back by cursor.</li>",
+    "<li><strong>Signed webhooks:</strong> deliveries carry an <code>admetos-signature</code> header, retry with backoff for five attempts and then go to a dead-letter queue.</li>",
+    "<li><strong>Consent across orgs:</strong> an owner or admin can let another org’s app publish matching events into theirs, and revoke it.</li>",
+    "<li><strong>Realtime notify:</strong> a summary of each event goes to the org’s live channels. It never carries the payload.</li>",
+    "</ul>"
+  ]
+}

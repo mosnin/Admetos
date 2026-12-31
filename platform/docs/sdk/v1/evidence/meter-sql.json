@@ -1,0 +1,1847 @@
+{
+  "format": 1,
+  "rows": [
+    {
+      "busiest": [
+        2999998,
+        1
+      ],
+      "bytes": 204800,
+      "counts": {
+        "holds": 1,
+        "ledger": 4,
+        "requests": 3,
+        "wallets": 1
+      },
+      "jobs": 1,
+      "ledger": {
+        "cursors": 0,
+        "last": "led_000000000000000000000003",
+        "pages": 1,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 4
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          1,
+          1
+        ],
+        "ledger": [
+          1,
+          1
+        ],
+        "ledger_org": [
+          1,
+          1
+        ],
+        "requests": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_holds_1": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_ledger_1": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_requests_1": [
+          1,
+          1
+        ],
+        "wallets": [
+          1,
+          1
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 1,
+      "queries": {
+        "changed": [
+          3,
+          19,
+          19
+        ],
+        "entry": [
+          2,
+          31,
+          31
+        ],
+        "hold": [
+          2,
+          32,
+          32
+        ],
+        "match": [
+          3,
+          19,
+          19
+        ],
+        "miss": [
+          1,
+          14,
+          14
+        ]
+      },
+      "sample": "5249e24732e610947d027417e7390a439889d2f46e0670a6dfcbf47448b364f6",
+      "shape": "one",
+      "sharedFirstKey": 1,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2999968,
+        16
+      ],
+      "bytes": 225280,
+      "counts": {
+        "holds": 16,
+        "ledger": 49,
+        "requests": 48,
+        "wallets": 1
+      },
+      "jobs": 16,
+      "ledger": {
+        "cursors": 0,
+        "last": "led_000000000000000000000048",
+        "pages": 1,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 49
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          1,
+          1
+        ],
+        "ledger": [
+          3,
+          2
+        ],
+        "ledger_org": [
+          1,
+          1
+        ],
+        "requests": [
+          4,
+          2
+        ],
+        "sqlite_autoindex_holds_1": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_ledger_1": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_requests_1": [
+          1,
+          1
+        ],
+        "wallets": [
+          1,
+          1
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 1,
+      "queries": {
+        "changed": [
+          48,
+          19,
+          19
+        ],
+        "entry": [
+          32,
+          31,
+          31
+        ],
+        "hold": [
+          32,
+          32,
+          32
+        ],
+        "match": [
+          48,
+          19,
+          19
+        ],
+        "miss": [
+          16,
+          14,
+          14
+        ]
+      },
+      "sample": "a16e6463a3e1c3b724552abe5af1643d50349277663093b9c9ffb9087fefc8b2",
+      "shape": "one",
+      "sharedFirstKey": 1,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2999488,
+        256
+      ],
+      "bytes": 581632,
+      "counts": {
+        "holds": 256,
+        "ledger": 769,
+        "requests": 768,
+        "wallets": 1
+      },
+      "jobs": 256,
+      "ledger": {
+        "cursors": 1,
+        "last": "led_000000000000000000000768",
+        "pages": 2,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 769
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          8,
+          2
+        ],
+        "ledger": [
+          24,
+          2
+        ],
+        "ledger_org": [
+          6,
+          2
+        ],
+        "requests": [
+          36,
+          2
+        ],
+        "sqlite_autoindex_holds_1": [
+          4,
+          2
+        ],
+        "sqlite_autoindex_ledger_1": [
+          9,
+          2
+        ],
+        "sqlite_autoindex_requests_1": [
+          10,
+          2
+        ],
+        "wallets": [
+          1,
+          1
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 1,
+      "queries": {
+        "changed": [
+          99,
+          19,
+          19
+        ],
+        "entry": [
+          66,
+          31,
+          31
+        ],
+        "hold": [
+          66,
+          32,
+          32
+        ],
+        "match": [
+          99,
+          19,
+          19
+        ],
+        "miss": [
+          33,
+          14,
+          14
+        ]
+      },
+      "sample": "26f2c3d31395bad40071e6060ced478327e586e1cb2559be1d46d652e9c31aa8",
+      "shape": "one",
+      "sharedFirstKey": 1,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2991808,
+        4096
+      ],
+      "bytes": 5967872,
+      "counts": {
+        "holds": 4096,
+        "ledger": 12289,
+        "requests": 12288,
+        "wallets": 1
+      },
+      "jobs": 4096,
+      "ledger": {
+        "cursors": 24,
+        "last": "led_000000000000000000012288",
+        "pages": 25,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 12289
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          99,
+          2
+        ],
+        "ledger": [
+          363,
+          2
+        ],
+        "ledger_org": [
+          80,
+          2
+        ],
+        "requests": [
+          561,
+          3
+        ],
+        "sqlite_autoindex_holds_1": [
+          42,
+          2
+        ],
+        "sqlite_autoindex_ledger_1": [
+          126,
+          3
+        ],
+        "sqlite_autoindex_requests_1": [
+          101,
+          2
+        ],
+        "wallets": [
+          1,
+          1
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 1,
+      "queries": {
+        "changed": [
+          99,
+          19,
+          19
+        ],
+        "entry": [
+          66,
+          31,
+          31
+        ],
+        "hold": [
+          66,
+          32,
+          32
+        ],
+        "match": [
+          99,
+          19,
+          19
+        ],
+        "miss": [
+          33,
+          14,
+          14
+        ]
+      },
+      "sample": "11cf6a5e4961cad3d514e8ec0a31dc3986e35bb03b505ef1f910715f68a5cf16",
+      "shape": "one",
+      "sharedFirstKey": 1,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2868928,
+        65536
+      ],
+      "bytes": 94785536,
+      "counts": {
+        "holds": 65536,
+        "ledger": 196609,
+        "requests": 196608,
+        "wallets": 1
+      },
+      "jobs": 65536,
+      "ledger": {
+        "cursors": 393,
+        "last": "led_000000000000000000196608",
+        "pages": 394,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 196609
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          1566,
+          3
+        ],
+        "ledger": [
+          5887,
+          3
+        ],
+        "ledger_org": [
+          1360,
+          3
+        ],
+        "requests": [
+          9158,
+          3
+        ],
+        "sqlite_autoindex_holds_1": [
+          670,
+          3
+        ],
+        "sqlite_autoindex_ledger_1": [
+          2024,
+          3
+        ],
+        "sqlite_autoindex_requests_1": [
+          1734,
+          3
+        ],
+        "wallets": [
+          1,
+          1
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 1,
+      "queries": {
+        "changed": [
+          99,
+          19,
+          19
+        ],
+        "entry": [
+          66,
+          31,
+          31
+        ],
+        "hold": [
+          66,
+          32,
+          32
+        ],
+        "match": [
+          99,
+          19,
+          19
+        ],
+        "miss": [
+          33,
+          14,
+          14
+        ]
+      },
+      "sample": "73987fcb76ce5e31b22ef87ea2ecb71ecd799b26acdf6d2332e38167049fefcf",
+      "shape": "one",
+      "sharedFirstKey": 1,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        1000000,
+        1000000
+      ],
+      "bytes": 1467305984,
+      "counts": {
+        "holds": 1000000,
+        "ledger": 3000001,
+        "requests": 3000000,
+        "wallets": 1
+      },
+      "jobs": 1000000,
+      "ledger": {
+        "cursors": 6000,
+        "last": "led_000000000000000003000000",
+        "pages": 6001,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 3000001
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          23871,
+          3
+        ],
+        "ledger": [
+          91059,
+          3
+        ],
+        "ledger_org": [
+          20987,
+          4
+        ],
+        "requests": [
+          142728,
+          3
+        ],
+        "sqlite_autoindex_holds_1": [
+          10316,
+          4
+        ],
+        "sqlite_autoindex_ledger_1": [
+          30959,
+          4
+        ],
+        "sqlite_autoindex_requests_1": [
+          27337,
+          4
+        ],
+        "wallets": [
+          1,
+          1
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 1,
+      "queries": {
+        "changed": [
+          99,
+          19,
+          19
+        ],
+        "entry": [
+          66,
+          31,
+          31
+        ],
+        "hold": [
+          66,
+          32,
+          32
+        ],
+        "match": [
+          99,
+          19,
+          19
+        ],
+        "miss": [
+          33,
+          14,
+          14
+        ]
+      },
+      "sample": "f8a58dec241656b0fe93309c9153ca4b1303be8a0ca816f8c5ee3500905365f6",
+      "shape": "one",
+      "sharedFirstKey": 1,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2999998,
+        1
+      ],
+      "bytes": 204800,
+      "counts": {
+        "holds": 1,
+        "ledger": 4,
+        "requests": 3,
+        "wallets": 1
+      },
+      "jobs": 1,
+      "ledger": {
+        "cursors": 0,
+        "last": "led_000000000000000000000003",
+        "pages": 1,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 4
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          1,
+          1
+        ],
+        "ledger": [
+          1,
+          1
+        ],
+        "ledger_org": [
+          1,
+          1
+        ],
+        "requests": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_holds_1": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_ledger_1": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_requests_1": [
+          1,
+          1
+        ],
+        "wallets": [
+          1,
+          1
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 1,
+      "queries": {
+        "changed": [
+          3,
+          19,
+          19
+        ],
+        "entry": [
+          2,
+          31,
+          31
+        ],
+        "hold": [
+          2,
+          32,
+          32
+        ],
+        "match": [
+          3,
+          19,
+          19
+        ],
+        "miss": [
+          1,
+          14,
+          14
+        ]
+      },
+      "sample": "5249e24732e610947d027417e7390a439889d2f46e0670a6dfcbf47448b364f6",
+      "shape": "spread",
+      "sharedFirstKey": 1,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2999998,
+        1
+      ],
+      "bytes": 225280,
+      "counts": {
+        "holds": 16,
+        "ledger": 64,
+        "requests": 48,
+        "wallets": 16
+      },
+      "jobs": 16,
+      "ledger": {
+        "cursors": 0,
+        "last": "led_000000000000000000000003",
+        "pages": 1,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 4
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          1,
+          1
+        ],
+        "ledger": [
+          3,
+          2
+        ],
+        "ledger_org": [
+          1,
+          1
+        ],
+        "requests": [
+          4,
+          2
+        ],
+        "sqlite_autoindex_holds_1": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_ledger_1": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_requests_1": [
+          1,
+          1
+        ],
+        "wallets": [
+          1,
+          1
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 16,
+      "queries": {
+        "changed": [
+          48,
+          19,
+          19
+        ],
+        "entry": [
+          32,
+          31,
+          31
+        ],
+        "hold": [
+          32,
+          32,
+          32
+        ],
+        "match": [
+          48,
+          19,
+          19
+        ],
+        "miss": [
+          16,
+          14,
+          14
+        ]
+      },
+      "sample": "14c17b1ff1ce9a2da17e957461360163dbb2c0d11ff47dfa5b37e6c480b16f70",
+      "shape": "spread",
+      "sharedFirstKey": 16,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2999998,
+        1
+      ],
+      "bytes": 622592,
+      "counts": {
+        "holds": 256,
+        "ledger": 1024,
+        "requests": 768,
+        "wallets": 256
+      },
+      "jobs": 256,
+      "ledger": {
+        "cursors": 0,
+        "last": "led_000000000000000000000003",
+        "pages": 1,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 4
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          8,
+          2
+        ],
+        "ledger": [
+          28,
+          2
+        ],
+        "ledger_org": [
+          8,
+          2
+        ],
+        "requests": [
+          36,
+          2
+        ],
+        "sqlite_autoindex_holds_1": [
+          4,
+          2
+        ],
+        "sqlite_autoindex_ledger_1": [
+          12,
+          2
+        ],
+        "sqlite_autoindex_requests_1": [
+          7,
+          2
+        ],
+        "wallets": [
+          3,
+          2
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 256,
+      "queries": {
+        "changed": [
+          768,
+          19,
+          19
+        ],
+        "entry": [
+          512,
+          31,
+          31
+        ],
+        "hold": [
+          512,
+          32,
+          32
+        ],
+        "match": [
+          768,
+          19,
+          19
+        ],
+        "miss": [
+          256,
+          14,
+          14
+        ]
+      },
+      "sample": "16733e0d27c890a6bfefbb96cc9abdf57ef3bfb54ac7e2fe93dc6d563ab6b355",
+      "shape": "spread",
+      "sharedFirstKey": 256,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2999998,
+        1
+      ],
+      "bytes": 6647808,
+      "counts": {
+        "holds": 4096,
+        "ledger": 16384,
+        "requests": 12288,
+        "wallets": 4096
+      },
+      "jobs": 4096,
+      "ledger": {
+        "cursors": 0,
+        "last": "led_000000000000000000000003",
+        "pages": 1,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 4
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          99,
+          2
+        ],
+        "ledger": [
+          432,
+          2
+        ],
+        "ledger_org": [
+          102,
+          2
+        ],
+        "requests": [
+          555,
+          3
+        ],
+        "sqlite_autoindex_holds_1": [
+          42,
+          2
+        ],
+        "sqlite_autoindex_ledger_1": [
+          159,
+          3
+        ],
+        "sqlite_autoindex_requests_1": [
+          95,
+          2
+        ],
+        "wallets": [
+          32,
+          2
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 4096,
+      "queries": {
+        "changed": [
+          12288,
+          19,
+          19
+        ],
+        "entry": [
+          8192,
+          31,
+          31
+        ],
+        "hold": [
+          8192,
+          32,
+          32
+        ],
+        "match": [
+          12288,
+          19,
+          19
+        ],
+        "miss": [
+          4096,
+          14,
+          14
+        ]
+      },
+      "sample": "c0af345bb091684dac801a98df5031c5feebdf8c6af495f40936694e1f1ffe16",
+      "shape": "spread",
+      "sharedFirstKey": 4096,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2999968,
+        16
+      ],
+      "bytes": 92356608,
+      "counts": {
+        "holds": 65536,
+        "ledger": 200704,
+        "requests": 196608,
+        "wallets": 4096
+      },
+      "jobs": 65536,
+      "ledger": {
+        "cursors": 0,
+        "last": "led_000000000000000000184323",
+        "pages": 1,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 49
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          1566,
+          3
+        ],
+        "ledger": [
+          5868,
+          3
+        ],
+        "ledger_org": [
+          1344,
+          3
+        ],
+        "requests": [
+          8843,
+          3
+        ],
+        "sqlite_autoindex_holds_1": [
+          670,
+          3
+        ],
+        "sqlite_autoindex_ledger_1": [
+          1947,
+          3
+        ],
+        "sqlite_autoindex_requests_1": [
+          1529,
+          3
+        ],
+        "wallets": [
+          36,
+          2
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 32768,
+      "queries": {
+        "changed": [
+          98352,
+          19,
+          19
+        ],
+        "entry": [
+          65568,
+          31,
+          31
+        ],
+        "hold": [
+          65568,
+          32,
+          32
+        ],
+        "match": [
+          98352,
+          19,
+          19
+        ],
+        "miss": [
+          32784,
+          14,
+          14
+        ]
+      },
+      "sample": "8b5a3172487aa9ca91ba89fa7f695c244bad91e1caf26f1e37bae8d613da40b6",
+      "shape": "spread",
+      "sharedFirstKey": 32768,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2999510,
+        245
+      ],
+      "bytes": 1411969024,
+      "counts": {
+        "holds": 1000000,
+        "ledger": 3004096,
+        "requests": 3000000,
+        "wallets": 4096
+      },
+      "jobs": 1000000,
+      "ledger": {
+        "cursors": 1,
+        "last": "led_000000000000000002998275",
+        "pages": 2,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 736
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          23871,
+          3
+        ],
+        "ledger": [
+          89346,
+          3
+        ],
+        "ledger_org": [
+          21020,
+          4
+        ],
+        "requests": [
+          135958,
+          3
+        ],
+        "sqlite_autoindex_holds_1": [
+          10316,
+          4
+        ],
+        "sqlite_autoindex_ledger_1": [
+          29212,
+          4
+        ],
+        "sqlite_autoindex_requests_1": [
+          24147,
+          4
+        ],
+        "wallets": [
+          36,
+          2
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 32768,
+      "queries": {
+        "changed": [
+          98397,
+          19,
+          19
+        ],
+        "entry": [
+          65598,
+          31,
+          31
+        ],
+        "hold": [
+          65598,
+          32,
+          32
+        ],
+        "match": [
+          98397,
+          19,
+          19
+        ],
+        "miss": [
+          32799,
+          14,
+          14
+        ]
+      },
+      "sample": "7312c96656565fe75f823a6d974efe48c1f327c9370f75cf146985090184b87a",
+      "shape": "spread",
+      "sharedFirstKey": 32768,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2999998,
+        1
+      ],
+      "bytes": 204800,
+      "counts": {
+        "holds": 1,
+        "ledger": 4,
+        "requests": 3,
+        "wallets": 1
+      },
+      "jobs": 1,
+      "ledger": {
+        "cursors": 0,
+        "last": "led_000000000000000000000003",
+        "pages": 1,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 4
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          1,
+          1
+        ],
+        "ledger": [
+          1,
+          1
+        ],
+        "ledger_org": [
+          1,
+          1
+        ],
+        "requests": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_holds_1": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_ledger_1": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_requests_1": [
+          1,
+          1
+        ],
+        "wallets": [
+          1,
+          1
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 1,
+      "queries": {
+        "changed": [
+          3,
+          19,
+          19
+        ],
+        "entry": [
+          2,
+          31,
+          31
+        ],
+        "hold": [
+          2,
+          32,
+          32
+        ],
+        "match": [
+          3,
+          19,
+          19
+        ],
+        "miss": [
+          1,
+          14,
+          14
+        ]
+      },
+      "sample": "5249e24732e610947d027417e7390a439889d2f46e0670a6dfcbf47448b364f6",
+      "shape": "skew",
+      "sharedFirstKey": 1,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2999984,
+        8
+      ],
+      "bytes": 225280,
+      "counts": {
+        "holds": 16,
+        "ledger": 57,
+        "requests": 48,
+        "wallets": 9
+      },
+      "jobs": 16,
+      "ledger": {
+        "cursors": 0,
+        "last": "led_000000000000000000000045",
+        "pages": 1,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 25
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          1,
+          1
+        ],
+        "ledger": [
+          3,
+          2
+        ],
+        "ledger_org": [
+          1,
+          1
+        ],
+        "requests": [
+          4,
+          2
+        ],
+        "sqlite_autoindex_holds_1": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_ledger_1": [
+          1,
+          1
+        ],
+        "sqlite_autoindex_requests_1": [
+          1,
+          1
+        ],
+        "wallets": [
+          1,
+          1
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 9,
+      "queries": {
+        "changed": [
+          48,
+          19,
+          19
+        ],
+        "entry": [
+          32,
+          31,
+          31
+        ],
+        "hold": [
+          32,
+          32,
+          32
+        ],
+        "match": [
+          48,
+          19,
+          19
+        ],
+        "miss": [
+          16,
+          14,
+          14
+        ]
+      },
+      "sample": "0d1e093d237a31f36db43a330126124f6c48720f421b98b9b4479bbccf750209",
+      "shape": "skew",
+      "sharedFirstKey": 9,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2999744,
+        128
+      ],
+      "bytes": 585728,
+      "counts": {
+        "holds": 256,
+        "ledger": 897,
+        "requests": 768,
+        "wallets": 129
+      },
+      "jobs": 256,
+      "ledger": {
+        "cursors": 0,
+        "last": "led_000000000000000000000765",
+        "pages": 1,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 385
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          8,
+          2
+        ],
+        "ledger": [
+          26,
+          2
+        ],
+        "ledger_org": [
+          7,
+          2
+        ],
+        "requests": [
+          36,
+          2
+        ],
+        "sqlite_autoindex_holds_1": [
+          4,
+          2
+        ],
+        "sqlite_autoindex_ledger_1": [
+          10,
+          2
+        ],
+        "sqlite_autoindex_requests_1": [
+          7,
+          2
+        ],
+        "wallets": [
+          1,
+          1
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 129,
+      "queries": {
+        "changed": [
+          387,
+          19,
+          19
+        ],
+        "entry": [
+          258,
+          31,
+          31
+        ],
+        "hold": [
+          258,
+          32,
+          32
+        ],
+        "match": [
+          387,
+          19,
+          19
+        ],
+        "miss": [
+          129,
+          14,
+          14
+        ]
+      },
+      "sample": "3d8b2fd566e16d59f87c5ba13ffbc82f5e9763042429805975b1b86eacf29352",
+      "shape": "skew",
+      "sharedFirstKey": 129,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2995904,
+        2048
+      ],
+      "bytes": 6348800,
+      "counts": {
+        "holds": 4096,
+        "ledger": 14337,
+        "requests": 12288,
+        "wallets": 2049
+      },
+      "jobs": 4096,
+      "ledger": {
+        "cursors": 12,
+        "last": "led_000000000000000000012285",
+        "pages": 13,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 6145
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          99,
+          2
+        ],
+        "ledger": [
+          400,
+          2
+        ],
+        "ledger_org": [
+          91,
+          2
+        ],
+        "requests": [
+          561,
+          3
+        ],
+        "sqlite_autoindex_holds_1": [
+          42,
+          2
+        ],
+        "sqlite_autoindex_ledger_1": [
+          145,
+          3
+        ],
+        "sqlite_autoindex_requests_1": [
+          101,
+          2
+        ],
+        "wallets": [
+          17,
+          2
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 2049,
+      "queries": {
+        "changed": [
+          6147,
+          19,
+          19
+        ],
+        "entry": [
+          4098,
+          31,
+          31
+        ],
+        "hold": [
+          4098,
+          32,
+          32
+        ],
+        "match": [
+          6147,
+          19,
+          19
+        ],
+        "miss": [
+          2049,
+          14,
+          14
+        ]
+      },
+      "sample": "89ab5ff0f3918aeba8ce0596aaaf61f275bbe9635a54172d1b6bf6c8b4f2d588",
+      "shape": "skew",
+      "sharedFirstKey": 2049,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2934464,
+        32768
+      ],
+      "bytes": 93630464,
+      "counts": {
+        "holds": 65536,
+        "ledger": 200704,
+        "requests": 196608,
+        "wallets": 4096
+      },
+      "jobs": 65536,
+      "ledger": {
+        "cursors": 196,
+        "last": "led_000000000000000000196605",
+        "pages": 197,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 98305
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          1566,
+          3
+        ],
+        "ledger": [
+          5873,
+          3
+        ],
+        "ledger_org": [
+          1333,
+          3
+        ],
+        "requests": [
+          8943,
+          3
+        ],
+        "sqlite_autoindex_holds_1": [
+          670,
+          3
+        ],
+        "sqlite_autoindex_ledger_1": [
+          2063,
+          3
+        ],
+        "sqlite_autoindex_requests_1": [
+          1625,
+          3
+        ],
+        "wallets": [
+          36,
+          2
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 32761,
+      "queries": {
+        "changed": [
+          98286,
+          19,
+          19
+        ],
+        "entry": [
+          65524,
+          31,
+          31
+        ],
+        "hold": [
+          65524,
+          32,
+          32
+        ],
+        "match": [
+          98286,
+          19,
+          19
+        ],
+        "miss": [
+          32762,
+          14,
+          14
+        ]
+      },
+      "sample": "1e31d1f39579c9b71963a374370dbb05b66a84cb154c20d44884ad8194fca743",
+      "shape": "skew",
+      "sharedFirstKey": 32761,
+      "writes": 0
+    },
+    {
+      "busiest": [
+        2000000,
+        500000
+      ],
+      "bytes": 1429209088,
+      "counts": {
+        "holds": 1000000,
+        "ledger": 3004096,
+        "requests": 3000000,
+        "wallets": 4096
+      },
+      "jobs": 1000000,
+      "ledger": {
+        "cursors": 3000,
+        "last": "led_000000000000000002999997",
+        "pages": 3001,
+        "plan": [
+          "SEARCH ledger USING INDEX ledger_org (org_id=? AND seq>?)"
+        ],
+        "rows": 1500001
+      },
+      "pageBytes": 4096,
+      "pages": {
+        "holds": [
+          23871,
+          3
+        ],
+        "ledger": [
+          89351,
+          3
+        ],
+        "ledger_org": [
+          20329,
+          4
+        ],
+        "requests": [
+          137640,
+          3
+        ],
+        "sqlite_autoindex_holds_1": [
+          10316,
+          4
+        ],
+        "sqlite_autoindex_ledger_1": [
+          30998,
+          4
+        ],
+        "sqlite_autoindex_requests_1": [
+          25641,
+          4
+        ],
+        "wallets": [
+          36,
+          2
+        ]
+      },
+      "plans": {
+        "prior": [
+          "SEARCH requests USING INDEX sqlite_autoindex_requests_1 (org_id=? AND app=? AND idem_key=?)"
+        ],
+        "readEntry": [
+          "SEARCH ledger USING INDEX sqlite_autoindex_ledger_1 (id=?)"
+        ],
+        "readHold": [
+          "SEARCH holds USING INDEX sqlite_autoindex_holds_1 (id=?)"
+        ]
+      },
+      "principalPairs": 32761,
+      "queries": {
+        "changed": [
+          98373,
+          19,
+          19
+        ],
+        "entry": [
+          65582,
+          31,
+          31
+        ],
+        "hold": [
+          65582,
+          32,
+          32
+        ],
+        "match": [
+          98373,
+          19,
+          19
+        ],
+        "miss": [
+          32791,
+          14,
+          14
+        ]
+      },
+      "sample": "f21bfc17774a74dd07228e55bd875ad16f8b678c398cdeb68507b40926743f9f",
+      "shape": "skew",
+      "sharedFirstKey": 32761,
+      "writes": 0
+    }
+  ],
+  "source": {
+    "ledgerLimit": 500,
+    "meter": [
+      1200,
+      3000
+    ],
+    "migrations": {
+      "0001_init.sql": "967230b52262918951a25d4eaab320c5d300e22a61178951b4e486be195d78a2",
+      "0002_reconcile_and_reversals.sql": "832dcb26cc16a7df5c9ffadc3e2afa2b2d6da60920db3dfaa44e1cca169597a4",
+      "0003_resolutions_and_charge_budgets.sql": "ccc4522e7e9550f761cab0fc77111adcaf4a7be51207a0da14bf2c5fda988878"
+    },
+    "queries": {
+      "listLedger": "SELECT * FROM ledger WHERE org_id = ? AND seq > ? ORDER BY seq LIMIT ?",
+      "prior": "SELECT route, fingerprint, result_id FROM requests WHERE org_id = ? AND app = ? AND idem_key = ?",
+      "readEntry": "SELECT * FROM ledger WHERE org_id = ? AND id = ?",
+      "readHold": "SELECT * FROM holds WHERE id = ? AND org_id = ? AND app = ?"
+    },
+    "read": [
+      300,
+      600
+    ],
+    "sqlite": "3.53.1",
+    "windowSeconds": 60
+  }
+}

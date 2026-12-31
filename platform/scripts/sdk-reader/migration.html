@@ -1,0 +1,31 @@
+<section class="screen" id="migration-lab" aria-label="Archived migration results at one billion profiles">
+  <p><strong>One billion profiles, 4,096 existing writers.</strong> Choose a recorded change to inspect its cost.</p>
+  <div class="fields">
+    <label>Activity
+      <select id="move-series" data-squircle>
+        <option value="sparse">1M active profiles</option>
+        <option value="equal">One unit each</option>
+        <option value="dense">All weights vary</option>
+      </select>
+    </label>
+    <label>Maximum writers
+      <select id="move-limit" data-squircle></select>
+    </label>
+  </div>
+  <div class="interval-controls">
+    <label><span>Records allowed to move <b id="move-max"></b></span>
+      <input type="range" id="move-index" step="1" min="0" max="5" value="4">
+    </label>
+  </div>
+  <figure class="survey" data-squircle>
+    <dl class="stats">
+      <div><dt>Peak units</dt><dd id="move-peak"></dd></div>
+      <div><dt>Writers used</dt><dd id="move-used"></dd></div>
+      <div><dt>Writers replaced</dt><dd id="move-replaced"></dd></div>
+    </dl>
+    <div id="move-chart"></div>
+    <figcaption>Share of all records. A different position number alone does not mean a different physical owner.</figcaption>
+  </figure>
+  <div id="move-summary" role="status" aria-atomic="true"></div>
+  <p class="fine">The slider walks through the recorded budgets in order. Gaps are unequal. <a id="move-report" href="#data~evidence/growth-billion-independent.json">View the independent results</a>.</p>
+</section>

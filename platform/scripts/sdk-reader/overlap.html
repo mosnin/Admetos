@@ -1,0 +1,16 @@
+<figure id="key-lab" class="screen survey" data-squircle aria-label="Verify overlapping webhook deliveries">
+  <label>Subscriptions to the same endpoint
+    <select id="key-case" data-squircle></select>
+  </label>
+  <div role="status" aria-atomic="true">
+    <div id="key-bars"></div>
+    <dl class="stats">
+      <div><dt>Events</dt><dd>1</dd></div>
+      <div><dt>Key reads</dt><dd id="key-reads"></dd></div>
+      <div><dt>Transactions</dt><dd id="key-tx"></dd></div>
+      <div><dt>Effects</dt><dd id="key-work"></dd></div>
+    </dl>
+    <p id="key-summary" class="lab-result"></p>
+  </div>
+  <figcaption>Signed POSTs verified with a fixed first key and with a per-subscription lookup. The selected-key path uses a shared logical inbox. Each bar counts valid signatures.</figcaption>
+</figure>

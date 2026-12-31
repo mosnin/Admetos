@@ -1,0 +1,25 @@
+{
+  "title": "Data Processing Addendum",
+  "date": "2026-12-07",
+  "url": "/legal/dpa/",
+  "source": "https://admetos.si/legal/dpa",
+  "body": [
+    "<p>This addendum is a template under review and forms part of the <a href=\"/legal/terms/\">Terms of Service</a> for organizations that use Admetos. Where a fact is not yet settled it is marked in brackets.</p>",
+    "<h2 id=\"roles\">Roles</h2>",
+    "<p>The organization is the controller of personal data its members and agents bring into the Admetos platform. [Legal entity] (“Admetos”) processes that data as a processor, only on the organization’s documented instructions, which include these terms and the organization’s configuration of the Services.</p>",
+    "<h2 id=\"scope\">Scope</h2>",
+    "<p>Processing covers membership and roles, installed apps and granted scopes, agent registrations and delegation records, and events published to the organization’s event log. Data stored by each product in its own database is covered by that product’s terms.</p>",
+    "<h2 id=\"boundaries\">Boundaries</h2>",
+    "<p>Every access token is scoped to one organization, and the event bus never reads or delivers across organizations except under a consent grant the organization’s owner or admin creates and can revoke.</p>",
+    "<h2 id=\"security\">Security</h2>",
+    "<p>Admetos maintains technical and organizational measures described on the <a href=\"/legal/security/\">Security</a> page.</p>",
+    "<h2 id=\"subprocessors\">Subprocessors</h2>",
+    "<p>Current subprocessors are listed on the <a href=\"/legal/subprocessors/\">Subprocessors</a> page. We will give notice of new subprocessors [notice period to be confirmed].</p>",
+    "<h2 id=\"assistance-breaches-and-deletion\">Assistance, breaches and deletion</h2>",
+    "<p>Admetos will help the organization respond to data subject requests, notify it without undue delay of a personal data breach, and delete or return its data when the organization ends its use of the Services, unless the law requires otherwise. [Specific timelines to be confirmed.]</p>",
+    "<h2 id=\"international-transfers\">International transfers</h2>",
+    "<p>[Transfer mechanism to be confirmed.]</p>",
+    "<h2 id=\"contact\">Contact</h2>",
+    "<p>[Legal entity], [Address]. [privacy contact].</p>"
+  ]
+}

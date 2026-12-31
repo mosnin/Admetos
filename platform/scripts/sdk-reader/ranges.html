@@ -1,0 +1,57 @@
+<section class="screen" id="interval-lab" aria-label="Explore the busiest home">
+  <div class="fields">
+    <label>Existing writers
+      <select id="interval-writers" data-squircle>
+        <option value="1">One writer</option>
+        <option value="2">Two equal groups</option>
+        <option value="4">Four equal groups</option>
+        <option value="8">Eight equal groups</option>
+      </select>
+    </label>
+    <label>Activity by record
+      <select id="interval-workload" data-squircle>
+        <option value="equal">One unit each</option>
+        <option value="busy">Six neighbors at 12 units each</option>
+        <option value="one">One record at 64 units</option>
+      </select>
+    </label>
+  </div>
+  <div class="interval-controls">
+    <label><span>Writer ceiling <b id="interval-ceiling"></b></span>
+      <input type="range" id="interval-slots" min="1" max="32" step="1" value="8">
+    </label>
+    <label><span>Records allowed to move <b id="interval-movement"></b></span>
+      <input type="range" id="interval-budget" min="0" max="104" step="1" value="104">
+    </label>
+  </div>
+  <div class="examples" role="group" aria-label="Example placement decisions">
+    <button type="button" data-squircle data-split="1,8,104,equal">Eight writers</button>
+    <button type="button" data-squircle data-split="1,8,103,equal">One key short</button>
+    <button type="button" data-squircle data-split="4,8,26,busy">Change one writer</button>
+    <button type="button" data-squircle data-split="1,8,104,one">Single hot key</button>
+  </div>
+  <figure class="survey" data-squircle>
+    <dl class="stats">
+      <div><dt>Peak units</dt><dd id="interval-peak"></dd></div>
+      <div><dt>Writers</dt><dd id="interval-used"></dd></div>
+      <div><dt>Keys touched</dt><dd id="interval-moved"></dd></div>
+      <div><dt>Copies</dt><dd id="interval-copies"></dd></div>
+    </dl>
+    <div class="ordered-caption"><span>Current writers</span><span id="interval-prior"></span></div>
+    <div id="interval-plot" aria-hidden="true">
+      <svg viewBox="0 0 1040 202" preserveAspectRatio="none">
+        <g id="interval-then"></g>
+        <g id="interval-next"></g>
+        <line id="interval-at" y1="0" y2="202"></line>
+      </svg>
+    </div>
+    <div class="ordered-caption"><span>Proposed writers</span><span id="interval-after"></span></div>
+    <label class="inspect-record">Inspect record <b id="interval-number"></b>
+      <input type="range" id="interval-inspect" min="1" max="104" step="1" value="38">
+    </label>
+    <div id="interval-selection"></div>
+    <figcaption id="interval-detail">Each block is a writer. Width shows its record count, height its total units. The vertical line marks one record in address order.</figcaption>
+  </figure>
+  <p id="interval-result" role="status" aria-atomic="true"></p>
+  <p class="fine">Calculated on this device from <a href="#data~evidence/ranges-billion-independent.json">104 synthetic keys</a>. Keep all current boundaries and minimize the highest load. A budget counts each affected key once. Each level of the binary subdivision makes another copy.</p>
+</section>

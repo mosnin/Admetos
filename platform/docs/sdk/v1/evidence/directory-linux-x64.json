@@ -1,0 +1,27 @@
+{
+  "experiment": 1,
+  "sdk": "0.9.0",
+  "node": "v24.22.3",
+  "members": 10000,
+  "people": 5000,
+  "agents": 5000,
+  "rosterPartitions": 64,
+  "recordPartitions": 64,
+  "visits": 4,
+  "regular": {
+    "lookups": 40000,
+    "distinctHomes": 9997,
+    "peakHome": 8
+  },
+  "rosterRows": 10000,
+  "minRows": 134,
+  "maxRows": 188,
+  "membershipRowsAtRecordOwners": 0,
+  "installationRows": 129,
+  "fullReplicaRowsCalculated": 640000,
+  "counterexample": {
+    "repeated": 1000,
+    "distinctHomes": 1,
+    "peakHome": 1000
+  }
+}

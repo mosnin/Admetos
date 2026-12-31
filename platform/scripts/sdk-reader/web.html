@@ -1,0 +1,23 @@
+<figure class="screen survey" id="web-lab" data-squircle aria-label="Replay one person's sign-ins">
+  <div class="web-heading">
+    <label>What happened before the next visit?
+      <select data-squircle id="web-event">
+        <option value="active">No change</option>
+        <option value="local">A signs out locally</option>
+        <option value="delivered" selected>Accounts ends sign-in 12</option>
+        <option value="repeated">Notice repeats after restart</option>
+        <option value="early">Notice precedes B's return</option>
+        <option value="missed">Notice never arrives</option>
+        <option value="expired">All sessions expire</option>
+        <option value="withdrawn">Product denies access</option>
+      </select>
+    </label>
+    <div>Shared home <strong id="web-home"></strong></div>
+  </div>
+  <div class="web-links" aria-hidden="true"><span></span></div>
+  <div class="web-browsers" id="web-browsers"></div>
+  <div id="web-reading" role="status" aria-atomic="true">
+    <b id="web-count"></b> <span id="web-explanation"></span>
+  </div>
+  <figcaption>One person, three browsers, two independent Accounts sign-ins. Both sign-ins happen to have the same 24-bit address. Each choice shows a <a href="#data~evidence/web-flow.json">separate run with the installed SDK</a>.</figcaption>
+</figure>

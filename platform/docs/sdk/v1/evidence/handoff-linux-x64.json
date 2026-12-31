@@ -1,0 +1,62 @@
+{
+  "experiment": 1,
+  "sdk": "0.9.0",
+  "node": "v24.22.3",
+  "initialRecords": 5,
+  "owners": 4,
+  "journal": "DELETE",
+  "synchronous": "FULL",
+  "interruption": {
+    "before": {
+      "source": 12313,
+      "children": [
+        0,
+        0
+      ],
+      "decided": false
+    },
+    "after": {
+      "source": 0,
+      "children": [
+        6175,
+        6143
+      ],
+      "decided": true
+    }
+  },
+  "counts": {
+    "event": 4103,
+    "operation": 4103,
+    "record": 4102
+  },
+  "documentsByOwner": [
+    1041,
+    1015,
+    1026,
+    1020
+  ],
+  "rowsByOwner": [
+    3130,
+    3050,
+    3083,
+    3065
+  ],
+  "accessBefore": 5,
+  "accessAfter": 20,
+  "unchangedRows": 12313,
+  "readable": 4101,
+  "replayed": 46,
+  "erasedReceipts": 1,
+  "tombstoneVersion": 2,
+  "firstCollisionVersion": 2,
+  "secondCollisionVersion": 1,
+  "published": 4104,
+  "redriven": 1,
+  "refused": [
+    "active_claim",
+    "access_copy_limit",
+    "retired_writer",
+    "erased_member",
+    "revoked_agent"
+  ]
+}

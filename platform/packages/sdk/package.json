@@ -1,14 +1,14 @@
 {
   "name": "@admetos/sdk",
-  "version": "0.1.0",
-  "description": "Building blocks for products on Admetos: Sign in with Admetos, token verification, events, webhooks, realtime and manifests.",
+  "version": "0.10.0-rc.1",
+  "description": "Build Admetos apps and agents with typed tools, workspace access, event delivery and record storage.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mosnin/Admetos.git",
     "directory": "platform/packages/sdk"
   },
-  "homepage": "https://github.com/mosnin/Admetos/blob/main/platform/docs/specs/sdk.md",
+  "homepage": "https://github.com/mosnin/Admetos/blob/codex/admetos-pwilms/platform/docs/specs/sdk.md",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -26,6 +26,7 @@
     "./trace": "./src/trace.ts",
     "./headers": "./src/headers.ts",
     "./body": "./src/body.ts",
+    "./http": "./src/http.ts",
     "./ratelimit": "./src/ratelimit.ts",
     "./safety": "./src/safety.ts",
     "./spans": "./src/spans.ts",
@@ -33,7 +34,36 @@
     "./connections": "./src/connections.ts",
     "./agents": "./src/agents.ts",
     "./messaging": "./src/messaging.ts",
-    "./logs": "./src/logs.ts"
+    "./attachments": "./src/attachments.ts",
+    "./meter": "./src/meter.ts",
+    "./logs": "./src/logs.ts",
+    "./owners": "./src/owners.ts",
+    "./writer-transfer": "./src/writer-transfer.ts",
+    "./geometry": "./src/geometry.ts",
+    "./ranges": "./src/ranges.ts",
+    "./range-pages": "./src/range-pages.ts",
+    "./fleet": "./src/fleet.ts",
+    "./app": "./src/app.ts",
+    "./gateway": "./src/gateway.ts",
+    "./mcp": "./src/mcp.ts",
+    "./discovery": "./src/discovery.ts",
+    "./graph": "./src/graph.ts",
+    "./storage": "./src/storage.ts",
+    "./reads": "./src/reads.ts",
+    "./records": "./src/records.ts",
+    "./archive": "./src/archive.ts",
+    "./outbox": "./src/outbox.ts",
+    "./inbox": "./src/inbox.ts",
+    "./consumers": "./src/consumers.ts",
+    "./subscriptions": "./src/subscriptions.ts",
+    "./lifecycle": "./src/lifecycle.ts",
+    "./signin": "./src/signin.ts",
+    "./web": "./src/web.ts",
+    "./metrics": "./src/metrics.ts",
+    "./capacity": "./src/capacity.ts",
+    "./agent": "./src/agent.ts",
+    "./alarms": "./src/alarms.ts",
+    "./layouts": "./src/layouts.ts"
   },
   "files": [
     "dist",
@@ -83,6 +113,10 @@
         "types": "./dist/trace.d.ts",
         "default": "./dist/trace.js"
       },
+      "./http": {
+        "types": "./dist/http.d.ts",
+        "default": "./dist/http.js"
+      },
       "./headers": {
         "types": "./dist/headers.d.ts",
         "default": "./dist/headers.js"
@@ -119,9 +153,125 @@
         "types": "./dist/messaging.d.ts",
         "default": "./dist/messaging.js"
       },
+      "./meter": {
+        "types": "./dist/meter.d.ts",
+        "default": "./dist/meter.js"
+      },
+      "./attachments": {
+        "types": "./dist/attachments.d.ts",
+        "default": "./dist/attachments.js"
+      },
       "./logs": {
         "types": "./dist/logs.d.ts",
         "default": "./dist/logs.js"
+      },
+      "./writer-transfer": {
+        "types": "./dist/writer-transfer.d.ts",
+        "default": "./dist/writer-transfer.js"
+      },
+      "./owners": {
+        "types": "./dist/owners.d.ts",
+        "default": "./dist/owners.js"
+      },
+      "./fleet": {
+        "types": "./dist/fleet.d.ts",
+        "default": "./dist/fleet.js"
+      },
+      "./range-pages": {
+        "types": "./dist/range-pages.d.ts",
+        "default": "./dist/range-pages.js"
+      },
+      "./ranges": {
+        "types": "./dist/ranges.d.ts",
+        "default": "./dist/ranges.js"
+      },
+      "./geometry": {
+        "types": "./dist/geometry.d.ts",
+        "default": "./dist/geometry.js"
+      },
+      "./app": {
+        "types": "./dist/app.d.ts",
+        "default": "./dist/app.js"
+      },
+      "./mcp": {
+        "types": "./dist/mcp.d.ts",
+        "default": "./dist/mcp.js"
+      },
+      "./gateway": {
+        "types": "./dist/gateway.d.ts",
+        "default": "./dist/gateway.js"
+      },
+      "./discovery": {
+        "types": "./dist/discovery.d.ts",
+        "default": "./dist/discovery.js"
+      },
+      "./graph": {
+        "types": "./dist/graph.d.ts",
+        "default": "./dist/graph.js"
+      },
+      "./storage": {
+        "types": "./dist/storage.d.ts",
+        "default": "./dist/storage.js"
+      },
+      "./reads": {
+        "types": "./dist/reads.d.ts",
+        "default": "./dist/reads.js"
+      },
+      "./records": {
+        "types": "./dist/records.d.ts",
+        "default": "./dist/records.js"
+      },
+      "./archive": {
+        "types": "./dist/archive.d.ts",
+        "default": "./dist/archive.js"
+      },
+      "./outbox": {
+        "types": "./dist/outbox.d.ts",
+        "default": "./dist/outbox.js"
+      },
+      "./inbox": {
+        "types": "./dist/inbox.d.ts",
+        "default": "./dist/inbox.js"
+      },
+      "./subscriptions": {
+        "types": "./dist/subscriptions.d.ts",
+        "default": "./dist/subscriptions.js"
+      },
+      "./consumers": {
+        "types": "./dist/consumers.d.ts",
+        "default": "./dist/consumers.js"
+      },
+      "./lifecycle": {
+        "types": "./dist/lifecycle.d.ts",
+        "default": "./dist/lifecycle.js"
+      },
+      "./signin": {
+        "types": "./dist/signin.d.ts",
+        "default": "./dist/signin.js"
+      },
+      "./web": {
+        "types": "./dist/web.d.ts",
+        "default": "./dist/web.js"
+      },
+      "./metrics": {
+        "types": "./dist/metrics.d.ts",
+        "default": "./dist/metrics.js"
+      },
+      "./capacity": {
+        "types": "./dist/capacity.d.ts",
+        "default": "./dist/capacity.js"
+      },
+      "./agent": {
+        "types": "./dist/agent.d.ts",
+        "default": "./dist/agent.js"
+      },
+      "./alarms": {
+        "types": "./dist/alarms.d.ts",
+        "default": "./dist/alarms.js"
+      },
+      "./layouts": {
+        "types": "./dist/layouts.d.ts",
+        "default": "./dist/layouts.js"
       }
     }
   },

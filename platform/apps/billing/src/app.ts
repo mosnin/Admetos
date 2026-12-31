@@ -1,5 +1,8 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
+import { MeterRefusal, MeterRequest, meterRefusalMatches } from "@admetos/contracts/meter";
+import { readUtf8 } from "@admetos/sdk/http";
+import { serveMeter } from "./meter.js";
 import {
   APP_ROLE,
   BUDGET_AUTHORITY_APP,
@@ -220,6 +223,35 @@ export function createApp(deps: Deps) {
   });
 
   // ---- metering ------------------------------------------------------------
+
+  // Same limit classes and wallet authority. A private receipt never requires
+  // wallet:read. Do not return the public wallet summary or create a challenge.
+  const meter = (mode: "inspect" | "submit") => async (c: Context<Env>) => {
+    c.header("cache-control", "no-store");
+    const claims = c.get("claims"), p = product(c);
+    if (!p || claims.org.role !== APP_ROLE || claims.sub !== claims.client_id) {
+      return c.json({ error: "forbidden" }, 403);
+    }
+    let request: MeterRequest;
+    try {
+      request = MeterRequest.parse(JSON.parse(await readUtf8(c.req.raw, 16 * 1024)));
+    } catch {
+      return c.json({ error: "invalid_request" }, 400);
+    }
+    if (p.orgId !== request.orgId || p.app !== request.appId) return c.json({ error: "forbidden" }, 403);
+    const out = await serveMeter(db, p, request, mode, clock);
+    if (!out.ok) {
+      const refusal = MeterRefusal.safeParse({ meterVersion: 1, binding: out.binding, error: out.error });
+      if (mode === "submit" && refusal.success && meterRefusalMatches(request.action, refusal.data.error, out.status)) {
+        return c.json(refusal.data, out.status);
+      }
+      return c.json({ error: out.error }, out.status);
+    }
+    if (out.replayed) c.header("idempotent-replayed", "true");
+    return c.json(out.value, out.status);
+  };
+  app.post("/v1/meter/inspect", authed, reading, requires("wallet:charge"), meter("inspect"));
+  app.post("/v1/meter/submit", authed, metering, requires("wallet:charge"), meter("submit"));
 
   app.post("/v1/usage", authed, metering, requires("wallet:charge"), async (c) => {
     const p = product(c);

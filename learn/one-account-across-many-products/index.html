@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>One account across many products · Admetos</title>
+  <meta name="description" content="How account access, workspaces and agent identity work across Admetos.">
+  <meta property="og:title" content="One account across many products · Admetos">
+  <meta property="og:description" content="How account access, workspaces and agent identity work across Admetos.">
+  <meta property="og:url" content="https://admetos.si/learn/one-account-across-many-products/">
+  <meta property="og:image" content="https://admetos.si/brand/admetos-mark.png">
+  <link rel="canonical" href="https://admetos.si/learn/one-account-across-many-products/">
+  <link rel="icon" type="image/png" href="/admetos-mark-96.png">
+  <link rel="alternate" type="application/rss+xml" title="Admetos updates" href="/feed.xml">
+  <script src="/appearance.js"></script>
+  <link rel="stylesheet" href="/src/site.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body data-page="document">
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast"><div class="wrap mast-inner">
+  <a class="wordmark" href="/" aria-label="Admetos home"><img src="/admetos-mark-96.png" width="30" height="30" alt="">Admetos</a>
+  <nav aria-label="Main"><a href="/products/">Products</a><a href="/dashboard/files">Files</a><a href="/agents/">Agents</a><a href="/developers/">Developers</a><a href="/research/">Research</a>
+    <details class="flyout"><summary>Platform<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m7 10 5 5 5-5"/></svg></summary>
+      <div class="flyout-panel"><a class="" href="/product/accounts/">Accounts</a><a class="" href="/dashboard/files">Files</a><a class="" href="/product/organizations/">Workspaces</a><a class="" href="/product/agents/">Agents</a><a class="" href="/product/events/">Events</a><a class="" href="/product/sdk/">SDK</a><a class="" href="/product/app-store/">App directory</a><a class="" href="/security/">Security</a></div>
+    </details><a href="/about/">Company</a>
+  </nav>
+  <div class="mast-actions"><a class="signin" href="https://admetos.si/dashboard">Sign in</a><a class="action" href="https://admetos.si/signup">Get started<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
+    <details class="phone-nav"><summary aria-label="Menu"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h18M3 16h18"/></svg></summary>
+      <nav aria-label="Mobile"><a href="/products/">Products</a><a href="/dashboard/files">Files</a><a href="/agents/">Agents</a><a href="/developers/">Developers</a><a href="/research/">Research</a><a href="/product/accounts/">Accounts</a><a href="/dashboard/files">Files</a><a href="/about/">Company</a><a href="https://help.admetos.si">Help</a><a href="https://admetos.si/dashboard">Sign in</a></nav>
+    </details>
+  </div>
+</div></header>
+<main id="main"><div class="wrap reading">
+          <header><a class="back" href="/learn/">← Learn</a><h1>One account across many products</h1><time datetime="2026-12-07">December 7, 2026</time></header>
+          <div class="document"><article><p>Admetos runs many products under their own brands. They share an account, but they do not share a database. This explainer covers how that split works and why it was chosen.</p>
+<h2 id="what-is-shared">What is shared</h2>
+<ul>
+<li><strong>The account.</strong> One Admetos account signs you in everywhere through standard OpenID Connect.</li>
+<li><strong>The organization.</strong> Your organization, its members and their roles live in Admetos Accounts. Every product reads them from the token.</li>
+<li><strong>The agents.</strong> An agent has one verified identity, so its record follows it across products.</li>
+<li><strong>The event backbone.</strong> Products publish what changed to one bus, which stores events and delivers them to the products that subscribed.</li>
+</ul>
+<h2 id="what-is-not-shared">What is not shared</h2>
+<ul>
+<li><strong>The product’s data.</strong> Each product keeps its own data store. No product reads another’s database.</li>
+<li><strong>The interface and domain.</strong> Each product has its own site and app at its own address.</li>
+<li><strong>Permissions inside a product.</strong> Platform roles are owner, admin and member. Each product maps them to its own permissions and never widens them.</li>
+</ul>
+<h2 id="how-products-work-together-without-sharing-data">How products work together without sharing data</h2>
+<p>Through events and documented APIs. When Operate completes a task it publishes <code>com.admetos.operate.task.completed</code>. Company OS can subscribe to it and update its context, without either product reaching into the other. Each event belongs to one organization and is delivered only within it.</p>
+<h2 id="crossing-an-organization-boundary">Crossing an organization boundary</h2>
+<p>Sometimes data should cross organizations, for example between a company and an agency it works with. That needs a consent grant: an owner or admin of the receiving organization lets a named app from another organization publish matching events into theirs. The grant can be listed and revoked, and events that use it carry its id.</p>
+<h2 id="why-this-design">Why this design</h2>
+<p>One account removes a login, an invite and a role setup per product. Separate data keeps a problem in one product from becoming a problem in all of them, and lets a product leave the ecosystem by pointing at a different identity provider. Apps from outside developers join the same way Admetos products do: one manifest, the same scopes and the same conformance suite.</p></article><nav aria-label="On this page"><b>On this page</b><a class="" href="#what-is-shared">What is shared</a><a class="" href="#what-is-not-shared">What is not shared</a><a class="" href="#how-products-work-together-without-sharing-data">How products work together without sharing data</a><a class="" href="#crossing-an-organization-boundary">Crossing an organization boundary</a><a class="" href="#why-this-design">Why this design</a></nav></div>
+          <a class="back" href="/learn/">← Learn</a>
+        </div></main>
+<footer class="footer"><div class="wrap">
+  <div class="footer-main"><div><a class="wordmark" href="/" aria-label="Admetos home"><img src="/admetos-mark-96.png" width="30" height="30" alt="">Admetos</a><p>Software for people and agents.</p></div>
+    <div><h2>Platform</h2><a class="" href="/product/accounts/">Accounts</a><a class="" href="/dashboard/files">Files</a><a class="" href="/product/organizations/">Workspaces</a><a class="" href="/product/agents/">Agents</a><a class="" href="/product/events/">Events</a><a class="" href="/product/sdk/">SDK</a><a class="" href="/product/app-store/">App directory</a></div><div><h2>Solutions</h2><a class="" href="/solutions/teams/">Teams</a><a class="" href="/solutions/builders/">Builders</a><a class="" href="/solutions/agents/">Agent operators</a><a class="" href="/products/">Products</a><a class="" href="/agents/">Connect an agent</a></div><div><h2>Resources</h2><a class="" href="https://docs.admetos.si">Documentation</a><a class="" href="https://help.admetos.si">Help center</a><a class="" href="/learn/">Learn</a><a class="" href="/changelog/">Changelog</a><a class="" href="/security/">Security</a><a class="" href="/legal/">Legal</a></div><div><h2>Company</h2><a class="" href="/about/">About Admetos</a><a class="" href="/research/">Research</a><a class="" href="/news/">News</a><a class="" href="/careers/">Careers</a><a class="" href="/investors/">Investors</a><a class="" href="/contact/">Contact</a></div>
+  </div>
+  <div class="footer-bottom"><span>© Admetos</span><a class="" href="/legal/terms/">Terms</a><a class="" href="/legal/privacy/">Privacy</a><a class="" href="/legal/cookies/">Cookies</a>
+    <button type="button" hidden data-theme-switch aria-label="Switch color theme"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15A9 9 0 1 1 9 4a8 8 0 0 0 11 11"/></svg><span>Theme</span></button>
+  </div>
+</div></footer>
+</body></html>

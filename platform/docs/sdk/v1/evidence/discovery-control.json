@@ -1,0 +1,476 @@
+{
+  "experiment": 1,
+  "core": 9,
+  "page": 100,
+  "toolsPerProduct": 8,
+  "observations": [
+    {
+      "size": 1,
+      "route": "all",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 1,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 1,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 1,
+      "route": "installed",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 1,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 1,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 1,
+      "route": "search",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 1,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 1,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 1,
+      "route": "describe",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 1,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 1,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 1,
+      "route": "compare",
+      "first": {
+        "requests": 2,
+        "catalogs": 2,
+        "catalogEntries": 2,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 2,
+        "catalogs": 2,
+        "catalogEntries": 2,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 1,
+      "route": "page",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 1,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 1,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 32,
+      "route": "all",
+      "first": {
+        "requests": 3,
+        "catalogs": 3,
+        "catalogEntries": 96,
+        "exchanges": 32,
+        "initializations": 32,
+        "notifications": 32,
+        "lists": 32,
+        "calls": 0,
+        "products": 32
+      },
+      "repeat": {
+        "requests": 3,
+        "catalogs": 3,
+        "catalogEntries": 96,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 32,
+      "route": "installed",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 32,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 32,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 32,
+      "route": "search",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 32,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 32,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 32,
+      "route": "describe",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 32,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 32,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 32,
+      "route": "compare",
+      "first": {
+        "requests": 2,
+        "catalogs": 2,
+        "catalogEntries": 64,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 2,
+        "catalogs": 2,
+        "catalogEntries": 64,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 32,
+      "route": "page",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 32,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 32,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 256,
+      "route": "all",
+      "first": {
+        "requests": 21,
+        "catalogs": 21,
+        "catalogEntries": 5376,
+        "exchanges": 256,
+        "initializations": 256,
+        "notifications": 256,
+        "lists": 256,
+        "calls": 0,
+        "products": 256
+      },
+      "repeat": {
+        "requests": 21,
+        "catalogs": 21,
+        "catalogEntries": 5376,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 256,
+      "route": "installed",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 256,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 256,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 256,
+      "route": "search",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 256,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 256,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 256,
+      "route": "describe",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 256,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 256,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 256,
+      "route": "compare",
+      "first": {
+        "requests": 2,
+        "catalogs": 2,
+        "catalogEntries": 512,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 2,
+        "catalogs": 2,
+        "catalogEntries": 512,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    },
+    {
+      "size": 256,
+      "route": "page",
+      "first": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 256,
+        "exchanges": 1,
+        "initializations": 1,
+        "notifications": 1,
+        "lists": 1,
+        "calls": 0,
+        "products": 1
+      },
+      "repeat": {
+        "requests": 1,
+        "catalogs": 1,
+        "catalogEntries": 256,
+        "exchanges": 0,
+        "initializations": 0,
+        "notifications": 0,
+        "lists": 0,
+        "calls": 0,
+        "products": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/__schema0"
+    },
+    {
+      "$ref": "#/$defs/__schema5"
+    },
+    {
+      "$ref": "#/$defs/__schema8"
+    }
+  ],
+  "$defs": {
+    "__schema0": {
+      "type": "object",
+      "properties": {
+        "transferVersion": {
+          "$ref": "#/$defs/__schema1"
+        },
+        "slot": {
+          "$ref": "#/$defs/__schema2"
+        },
+        "session": {
+          "$ref": "#/$defs/__schema3"
+        },
+        "kind": {
+          "type": "string",
+          "const": "basis"
+        },
+        "references": {
+          "maxItems": 1024,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema4"
+          }
+        }
+      },
+      "required": [
+        "transferVersion",
+        "slot",
+        "session",
+        "kind",
+        "references"
+      ],
+      "additionalProperties": false
+    },
+    "__schema1": {
+      "type": "number",
+      "const": 1
+    },
+    "__schema2": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+    },
+    "__schema3": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "__schema4": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "__schema5": {
+      "type": "object",
+      "properties": {
+        "transferVersion": {
+          "$ref": "#/$defs/__schema1"
+        },
+        "slot": {
+          "$ref": "#/$defs/__schema2"
+        },
+        "session": {
+          "$ref": "#/$defs/__schema3"
+        },
+        "kind": {
+          "type": "string",
+          "const": "position"
+        },
+        "cursor": {
+          "type": "object",
+          "properties": {
+            "after": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "scanned": {
+              "$ref": "#/$defs/__schema7"
+            },
+            "sourceBytes": {
+              "$ref": "#/$defs/__schema7"
+            },
+            "shared": {
+              "$ref": "#/$defs/__schema7"
+            },
+            "rows": {
+              "$ref": "#/$defs/__schema7"
+            },
+            "bytes": {
+              "$ref": "#/$defs/__schema7"
+            }
+          },
+          "required": [
+            "after",
+            "scanned",
+            "sourceBytes",
+            "shared",
+            "rows",
+            "bytes"
+          ],
+          "additionalProperties": false
+        },
+        "seeded": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "transferVersion",
+        "slot",
+        "session",
+        "kind",
+        "cursor",
+        "seeded"
+      ],
+      "additionalProperties": false
+    },
+    "__schema6": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            {
+              "type": "string",
+              "const": ""
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "__schema7": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "__schema8": {
+      "type": "object",
+      "properties": {
+        "transferVersion": {
+          "$ref": "#/$defs/__schema1"
+        },
+        "slot": {
+          "$ref": "#/$defs/__schema2"
+        },
+        "session": {
+          "$ref": "#/$defs/__schema3"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "trimmed",
+            "different",
+            "sealed"
+          ]
+        }
+      },
+      "required": [
+        "transferVersion",
+        "slot",
+        "session",
+        "kind"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

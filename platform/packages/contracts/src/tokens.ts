@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { AgentId, Slug } from "./ids.js";
 import { TeamIds } from "./teams.js";
 
@@ -45,12 +45,21 @@ export function membershipChangeApplies(mark: number | undefined, version: numbe
   return mark === undefined || version >= mark;
 }
 
+/** Accounts reuses an installation id. A return from removed to active starts a new generation. */
+export const InstallationLifetime = z.strictObject({
+  id: z.string().min(1).max(128),
+  generation: z.number().int().positive(),
+});
+export type InstallationLifetime = z.infer<typeof InstallationLifetime>;
+
 /** The org a token acts within. Every token is scoped to exactly one org. */
 export const OrgClaim = z.object({
   id: z.string().min(1),
   slug: Slug,
   name: z.string().min(1).max(200),
   role: z.enum([...MemberRole.options, APP_ROLE, AGENT_ROLE]),
+  /** Machine credentials for Events. Identifies a grant, conveys no additional authority. */
+  installation: InstallationLifetime.optional(),
   /** A person's token: the version of their membership when it was minted (`MembershipVersion`). */
   membershipVersion: MembershipVersion.optional(),
   /**

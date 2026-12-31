@@ -1,0 +1,124 @@
+{
+  "experiment": 2,
+  "node": "v24.22.3",
+  "sdk": "0.9.0",
+  "platform": "linux",
+  "arch": "x64",
+  "outcomes": {
+    "home": 198738,
+    "records": 104,
+    "whole": 104,
+    "rangePeak": 13,
+    "principal": {
+      "person": 52,
+      "agent": 52
+    },
+    "stops": [
+      {
+        "phase": "copy",
+        "copied": 110,
+        "committed": false,
+        "parentRows": 367,
+        "sizes": [
+          0,
+          0
+        ]
+      },
+      {
+        "phase": "before",
+        "copied": 370,
+        "committed": false,
+        "parentRows": 367,
+        "sizes": [
+          0,
+          0
+        ]
+      },
+      {
+        "phase": "after",
+        "copied": 370,
+        "committed": true,
+        "parentRows": 0,
+        "sizes": [
+          185,
+          185
+        ]
+      }
+    ],
+    "decisions": 7,
+    "growth": {
+      "heldAt": 103,
+      "steps": 7,
+      "maxDepth": 3,
+      "affectedRecords": 104,
+      "recordCopies": "312",
+      "unchanged": 416,
+      "committedCopies": 1134
+    },
+    "files": {
+      "activeRows": [
+        48,
+        48,
+        48,
+        48,
+        49,
+        49,
+        49,
+        49
+      ],
+      "checks": 19,
+      "committedRecords": 312,
+      "committedRows": 1134,
+      "emptyFiles": 4,
+      "files": 15,
+      "kinds": {
+        "agent": 1,
+        "event": 104,
+        "installation": 1,
+        "member": 1,
+        "operation": 104,
+        "receipt-retirement": 52,
+        "record": 104
+      },
+      "leaves": [
+        13,
+        13,
+        13,
+        13,
+        13,
+        13,
+        13,
+        13
+      ],
+      "pivots": [
+        13,
+        26,
+        39,
+        52,
+        65,
+        78,
+        91
+      ],
+      "scheduled": 260,
+      "source": 367,
+      "sumActive": 388
+    },
+    "served": [
+      13,
+      13,
+      13,
+      13,
+      13,
+      13,
+      13,
+      13
+    ],
+    "sends": 312,
+    "verified": 104,
+    "otherActorMisses": 104,
+    "replayed": 104,
+    "retired": 104,
+    "delivered": 104,
+    "remaining": 136
+  }
+}

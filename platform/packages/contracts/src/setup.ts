@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * Workspace setup (ADR 0051): the Admetos app's first-run flow reads and saves

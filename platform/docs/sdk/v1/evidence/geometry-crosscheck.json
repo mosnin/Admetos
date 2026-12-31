@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "matches": {
+    "billionHomes": "6078b9e0cc5c52f998f4cd1e43c885534bec5b7eb0dd9b32d18d31e3229669b0",
+    "billionGroups": "9f793fc7a3d4d9505e002543cc9cc3a5e7f3a1827af784f91fd497b339443086",
+    "millionGroups": "8297915953ea366f92e1f757d922687b45cbb24939307867224987ff2a56e59b"
+  },
+  "requestModel": {
+    "standardUsers": 999000000,
+    "popularUsers": 1000000,
+    "relativeWeight": 8991
+  },
+  "splitChildren": [
+    122120,
+    122127
+  ],
+  "concentration": [
+    {
+      "depth": 0,
+      "groups": 1,
+      "maxUsers": 1000000000,
+      "uniformPeakShare": 1.0,
+      "maxWeight": 9990000000,
+      "popularPeakShare": 1.0
+    },
+    {
+      "depth": 4,
+      "groups": 16,
+      "maxUsers": 62519973,
+      "uniformPeakShare": 0.062519973,
+      "maxWeight": 628141111,
+      "popularPeakShare": 0.06287698808808809
+    },
+    {
+      "depth": 8,
+      "groups": 256,
+      "maxUsers": 3911200,
+      "uniformPeakShare": 0.0039112,
+      "maxWeight": 40998779,
+      "popularPeakShare": 0.004103981881881882
+    },
+    {
+      "depth": 10,
+      "groups": 1024,
+      "maxUsers": 979445,
+      "uniformPeakShare": 0.000979445,
+      "maxWeight": 10795326,
+      "popularPeakShare": 0.0010806132132132132
+    },
+    {
+      "depth": 12,
+      "groups": 4096,
+      "maxUsers": 245818,
+      "uniformPeakShare": 0.000245818,
+      "maxWeight": 2905876,
+      "popularPeakShare": 0.00029087847847847847
+    },
+    {
+      "depth": 16,
+      "groups": 65536,
+      "maxUsers": 15824,
+      "uniformPeakShare": 1.5824e-05,
+      "maxWeight": 330139,
+      "popularPeakShare": 3.3046946946946944e-05
+    },
+    {
+      "depth": 20,
+      "groups": 1048576,
+      "maxUsers": 1105,
+      "uniformPeakShare": 1.105e-06,
+      "maxWeight": 81891,
+      "popularPeakShare": 8.197297297297298e-06
+    },
+    {
+      "depth": 24,
+      "groups": 16777216,
+      "maxUsers": 104,
+      "uniformPeakShare": 1.04e-07,
+      "maxWeight": 36029,
+      "popularPeakShare": 3.6065065065065064e-06
+    }
+  ]
+}

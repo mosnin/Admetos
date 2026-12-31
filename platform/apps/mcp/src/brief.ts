@@ -5,6 +5,8 @@
  * this shapes and bounds them.
  */
 
+import { GRAPH_LIMITS } from "@admetos/contracts";
+
 /** A node as the Graph answers it (`GET /v1/graph/nodes/:urn`). */
 export interface GraphNodeView {
   urn: string;
@@ -17,10 +19,10 @@ export interface GraphNodeView {
   truncated?: boolean;
 }
 
-/** A neighbourhood as the Graph answers it (`GET /v1/graph/neighbours`). */
+/** Full or `view=brief` neighbourhood. Both include the root's aliases. */
 export interface GraphNeighbourhood {
   root: string;
-  nodes: { id: string; urns: string[]; card?: Record<string, unknown>; depth: number }[];
+  nodes: { id: string; urns?: string[]; card?: Record<string, unknown>; depth: number }[];
   edges: { from: string; rel: string; to: string }[];
   truncated: boolean;
 }
@@ -43,19 +45,32 @@ export interface Brief {
 }
 
 /** The brief's ceiling in JSON characters: about four thousand tokens. */
-export const MAX_BRIEF_CHARS = 16_000;
+export const MAX_BRIEF_CHARS = GRAPH_LIMITS.briefChars;
 /** Depth of the neighbourhood a brief reads, and the most nodes it asks for. */
-export const BRIEF_DEPTH = 2;
-export const BRIEF_NODES = 60;
+export const BRIEF_DEPTH = GRAPH_LIMITS.briefDepth;
+export const BRIEF_NODES = GRAPH_LIMITS.briefNodes;
 
 /**
  * Shape a node and its neighbourhood into a brief no longer than `max`
  * characters of JSON. When it is too long, the farthest neighbours go first
  * (and the links that name them), then the oldest events, then open claims,
  * then other names; if the record's own card is still too long it is cut to
- * its kind and a short title. The result never exceeds `max`.
+ * its kind and a short title. Never drop the requested URN to fit a
+ * budget. Refuse inconsistent roots or a limit smaller than the identity.
  */
-export function assembleBrief(node: GraphNodeView, around: GraphNeighbourhood | null, openUrl: (urn: string) => string, max = MAX_BRIEF_CHARS): Brief {
+export function assembleBrief(node: GraphNodeView, around: GraphNeighbourhood | null, openUrl: (urn: string) => string, max: number = MAX_BRIEF_CHARS): Brief {
+  if (!Number.isSafeInteger(max) || max < 1) throw new RangeError("Expected a positive brief limit");
+  const names = new Set(node.urns);
+  if (!names.has(node.urn) || !names.has(node.id) || names.size !== node.urns.length) throw new Error("Unexpected brief identity");
+  if (around) {
+    // Separate Graph reads can straddle a same_as change or a visibility
+    // change. Never attach the neighbours of a different identity.
+    const roots = around.nodes.filter(n => n.depth === 0);
+    const root = roots[0];
+    if (around.root !== node.id || roots.length !== 1 || root?.id !== node.id || !Array.isArray(root.urns) ||
+        root.urns.length !== names.size || new Set(root.urns).size !== names.size ||
+        root.urns.some(u => !names.has(u))) throw new Error("Graph identity changed during the read");
+  }
   const neighbours = (around?.nodes ?? [])
     .filter((n) => n.id !== node.id)
     .sort((a, b) => a.depth - b.depth || (a.id < b.id ? -1 : 1))
@@ -77,24 +92,47 @@ export function assembleBrief(node: GraphNodeView, around: GraphNeighbourhood | 
     ...(node.truncated || around?.truncated ? { truncated: true as const } : {}),
   };
 
-  const size = () => JSON.stringify(brief).length;
-  while (size() > max && brief.neighbours.length) {
+  // Measure the full document once. Removing an array element removes
+  // its exact encoded length and one comma unless it was the last item.
+  // Index incident edges once, so a link between two removed nodes pays
+  // for one removal only. Preserve order even for equal-valued tuples.
+  let chars = JSON.stringify(brief).length;
+  if (chars <= max) return brief;
+  if (!brief.truncated) {
+    brief.truncated = true;
+    chars += ',"truncated":true'.length;
+  }
+  function dropped(item: unknown, remaining: number) {
+    chars -= JSON.stringify(item).length + (remaining ? 1 : 0);
+  }
+  const incident = new Map<string, Brief["links"]>();
+  const links = new Set(brief.links);
+  for (const link of links) {
+    for (const id of [link[0], link[2]]) {
+      const edges = incident.get(id);
+      if (edges) edges.push(link);
+      else incident.set(id, [link]);
+    }
+  }
+  while (chars > max && brief.neighbours.length) {
     const gone = brief.neighbours.pop()!;
-    brief.links = brief.links.filter(([f, , t]) => f !== gone.urn && t !== gone.urn);
-    brief.truncated = true;
+    dropped(gone, brief.neighbours.length);
+    for (const link of incident.get(gone.urn) ?? []) {
+      if (links.delete(link)) dropped(link, links.size);
+    }
   }
-  while (size() > max && brief.recent.length) {
-    brief.recent.pop();
-    brief.truncated = true;
+  brief.links = [...links];
+  for (const entries of [brief.recent, brief.openClaims]) {
+    while (chars > max && entries.length) dropped(entries.pop(), entries.length);
   }
-  while (size() > max && brief.openClaims.length) {
-    brief.openClaims.pop();
-    brief.truncated = true;
+  while (chars > max && brief.alsoKnownAs.length) {
+    const last = brief.alsoKnownAs.length - 1;
+    const drop = brief.alsoKnownAs[last] === brief.urn ? last - 1 : last;
+    if (drop < 0) break;
+    dropped(brief.alsoKnownAs.splice(drop, 1)[0], brief.alsoKnownAs.length);
   }
-  while (size() > max && brief.alsoKnownAs.length) {
-    brief.alsoKnownAs.pop();
-    brief.truncated = true;
-  }
+  // Recheck the exact output before releasing it.
+  const size = () => JSON.stringify(brief).length;
   if (size() > max && brief.card) {
     const { is, title } = brief.card;
     brief.card = {
@@ -107,5 +145,6 @@ export function assembleBrief(node: GraphNodeView, around: GraphNeighbourhood | 
     brief.card = null;
     brief.truncated = true;
   }
+  if (size() > max) throw new RangeError("Brief identity does not fit");
   return brief;
 }

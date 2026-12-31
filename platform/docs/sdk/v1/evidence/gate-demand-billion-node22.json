@@ -1,0 +1,52 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "platform": "linux",
+  "arch": "x64",
+  "config": {
+    "copies": 1024,
+    "unavailable": 24,
+    "limits": {
+      "total": 1000000,
+      "perWorkspace": 1000,
+      "perCell": 244
+    },
+    "expected": {
+      "rows": 1000000000,
+      "total": 1000000000,
+      "identified": 1000000000,
+      "placed": 1000000000
+    },
+    "layout": {
+      "geometryVersion": 1,
+      "revision": 1,
+      "depth": 12,
+      "splits": []
+    }
+  },
+  "outcome": {
+    "histogram": "571d540c4f8c2fa423767d24ba6a9c05878eb63f80bc7324990a6c2599b96305",
+    "smallest": 242491,
+    "largest": 246192,
+    "empty": 0,
+    "review": {
+      "kind": "shortfall",
+      "available": 1000,
+      "peak": {
+        "total": 1000000000,
+        "perWorkspace": 1,
+        "perCell": 246192
+      },
+      "required": {
+        "total": 1000,
+        "perWorkspace": 1,
+        "perCell": 1009
+      },
+      "minimum": 1009
+    }
+  },
+  "observed": {
+    "elapsedMs": 3570421.620505,
+    "rssKiB": 104428
+  }
+}

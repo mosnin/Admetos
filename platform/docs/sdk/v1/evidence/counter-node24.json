@@ -1,0 +1,98 @@
+{
+  "format": 1,
+  "runtime": "v24.22.3",
+  "baseline": false,
+  "bursts": {
+    "maxima": [
+      1,
+      2,
+      3,
+      7,
+      11,
+      17,
+      59,
+      70,
+      117,
+      119,
+      120,
+      121,
+      300,
+      301,
+      599,
+      600,
+      1200,
+      3000,
+      8191,
+      10001,
+      49999,
+      50000,
+      65537,
+      131071,
+      999999,
+      1000000
+    ],
+    "tested": 156,
+    "simultaneous": 13928670,
+    "exceptions": []
+  },
+  "histories": {
+    "sequences": 7776,
+    "excess": 0,
+    "forgotten": 0,
+    "repeated": 0,
+    "peak": 2,
+    "accepted": 10896
+  },
+  "closure": [
+    {
+      "capacity": 1,
+      "states": 27,
+      "depth": 8,
+      "checks": 135,
+      "admitted": 21,
+      "needSpace": 98,
+      "quotaOnly": 16,
+      "digest": "1e72bdd8bec9762441bf23bcb585d20af50414bc68e40b7080eeaa62a84549be"
+    },
+    {
+      "capacity": 2,
+      "states": 255,
+      "depth": 12,
+      "checks": 2550,
+      "admitted": 488,
+      "needSpace": 1548,
+      "quotaOnly": 514,
+      "digest": "1f07c38d39420f934587bf9221fd597583d9291a6308694d898a5fd37ce03ba0"
+    },
+    {
+      "capacity": 3,
+      "states": 1047,
+      "depth": 11,
+      "checks": 12564,
+      "admitted": 3774,
+      "needSpace": 4076,
+      "quotaOnly": 4714,
+      "digest": "c0962cec38d53b2e3324c9bbaa1f9b19200dd8472090d814d299dd12d6f4b508"
+    },
+    {
+      "capacity": 4,
+      "states": 1911,
+      "depth": 11,
+      "checks": 24843,
+      "admitted": 10104,
+      "needSpace": 0,
+      "quotaOnly": 14739,
+      "digest": "e8ef6b338779b564bb4c33425e123aaf3ba156cf02d4ce742ab167a08f7f8483"
+    },
+    {
+      "capacity": 8,
+      "states": 1911,
+      "depth": 11,
+      "checks": 24843,
+      "admitted": 10104,
+      "needSpace": 0,
+      "quotaOnly": 14739,
+      "digest": "e8ef6b338779b564bb4c33425e123aaf3ba156cf02d4ce742ab167a08f7f8483"
+    }
+  ]
+}

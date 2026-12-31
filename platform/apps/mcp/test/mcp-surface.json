@@ -65,6 +65,14 @@
     }
   },
   "capabilities": {
+    "experimental": {
+      "com.admetos/catalog": {
+        "catalogVersion": 1
+      },
+      "com.admetos/qualified-call": {
+        "callVersion": 1
+      }
+    },
     "tools": {
       "listChanged": false
     }
@@ -81,6 +89,14 @@
     },
     "protocolVersion": "2025-11-25",
     "serverCapabilities": {
+      "experimental": {
+        "com.admetos/catalog": {
+          "catalogVersion": 1
+        },
+        "com.admetos/qualified-call": {
+          "callVersion": 1
+        }
+      },
       "tools": {
         "listChanged": false
       }

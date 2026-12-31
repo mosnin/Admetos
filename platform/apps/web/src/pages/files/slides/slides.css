@@ -349,7 +349,7 @@
 }
 dialog.deck-screen.ui-dlgc {
   padding: 0;
-  --projector: var(--color-orbit-950);
+  --projector: var(--color-orbit-950, #090909);
   background: var(--projector);
 }
 dialog.deck-screen > .ui-dlgc__panel {
@@ -377,6 +377,7 @@ dialog.deck-screen > .ui-dlgc__panel > .ui-dlgc__body {
   min-width: 0;
   padding: 0;
   color: inherit;
+  background: transparent;
   overflow: hidden;
 }
 .deck-projector {

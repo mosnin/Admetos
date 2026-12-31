@@ -1,6 +1,24 @@
 # Packages: `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance`
 
-Products install these instead of copying the Sign in with Admetos client by hand.
+Start with the [v1 application SDK](../sdk/v1/README.md) and choose [one existing-product read](../sdk/v1/first-read.md) or [a full application](../sdk/v1/quickstart.md). The packages below remain the shared product interfaces. The 0.10.0-rc.1 preview adds typed app and gateway contracts, a bounded agent host, user sign-in, versioned records, storage, installation lifecycle, event delivery and placement. [ADR 0079](../adr/0079-application-sdk.md) records the proposal.
+
+Build the local kit from `platform/` with `pnpm install --frozen-lockfile` and `pnpm sdk:kit ../../admetos-kit` on a recent Node 22 or 24 installation with Python 3.11+ and `venv`. Choose a new directory. The kit includes a testable project, documentation, JSON Schemas and matching tarballs. [Create a portable app](../sdk/v1/project.md) directly from the kit, with an optional machine-readable plan. It needs no access to GitHub Packages. Try the generated service with a [local test agent](../sdk/v1/local.md) in a terminal or MCP client.
+
+Use [a verified agent read](../sdk/v1/residents.md) to keep product identifiers with the host and compare the result before projection. The same contract works with an independent agent or the private resident runtime.
+
+The optional [Python caller](../sdk/v1/python.md) uses a reviewed private application build. It shares the record address, durable caller claims, approval handoff and receipt comparison with TypeScript. It ships as a private wheel in the kit.
+
+The [MCP revisions guide](../sdk/v1/mcp.md) describes the optional per-request tools profile, compatibility and rollout. The handshake remains the default.
+
+For a new signed receiver, use [webhook registration v1](../sdk/v1/registration.md) from `@admetos/sdk/subscriptions` on the backend. Pair it with the existing durable inbox. The [rollout](../sdk/v1/operations.md) requires updated Accounts and Events services.
+
+For a labelled cross-product read, use [`workspaceGraph`](../sdk/v1/shared.md) with one authenticated gateway. A host can pin one optional Graph brief before offering a tool. The linked example also publishes an owner-ordered record view. Check the audience of the original event as well as the Graph.
+
+For deployment geometry, see [prefix groups](../sdk/v1/geometry.md), [membership placement](../sdk/v1/directory.md), [ordered records within a home](../sdk/v1/ranges.md) and [reviewed writer migration](../sdk/v1/owners.md). The mixed reader supports v1 and v2 writer decisions on the same v1 coordinate system. For two independent destinations use [writer transfer v1](../sdk/v1/transfer.md) after reviewing its [availability and cost](../sdk/v1/transfer-checks.md). The SDK's optional Node page index belongs in a maintenance worker.
+
+For a confidential site, [`@admetos/sdk/web`](../sdk/v1/web.md) adds a short person session around Sign in with Admetos, a form guard and a signed Accounts logout recipient. The host provides current local permission checks and durable cleanup. Use `@admetos/sdk/signin` alone when the host already owns the subsequent browser session.
+
+For product portability, [`@admetos/sdk/archive`](../sdk/v1/portability.md) carries current records and deletions into a separately approved, empty workspace. This optional offline Node profile preserves logical names, recomputes placement and keeps access, operations and events private to their original installation.
 
 For account files and app attachments see [the Files picker and server client](files.md#integration-for-linked-products) in `@admetos/sdk/files`.
 
@@ -16,7 +34,7 @@ All three are ESM with TypeScript types, need Node 20 or later, and are released
 
 ## Install
 
-They are published to GitHub Packages. Point the `@admetos` scope at it in the product's `.npmrc`; GitHub Packages asks for a token even to read, so use one with `read:packages`:
+For a released version available in GitHub Packages, point the `@admetos` scope at it in the product's `.npmrc`. Reading requires `read:packages`. The local preview can run before a registry release.
 
 ```ini
 @admetos:registry=https://npm.pkg.github.com
@@ -51,10 +69,24 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 
 `@admetos/sdk/ratelimit` is the port the gateway, the bus and billing limit through (ADR 0023). `RateLimiter.take(scope, limits)` counts one request under every `{ key, max, windowSeconds }` or under none, and answers `{ ok: true }` or `{ ok: false, key, retryAfterSeconds }`; it rejects when it cannot answer, and the caller decides whether that fails open or closed. Each limit is a token bucket: `max` at once, refilled at `max` per window. Keys must be whole on their own (an adapter may ignore `scope`) and never hold a secret.
 
-- `memoryLimiter({ now? })`: one process's counters, for tests and local runs.
+- `memoryLimiter({ now?, maxKeys? })` keeps process-local counters for tests and local runs.
 - `durableObjectLimiter(namespace, { timeoutMs? })`: one Durable Object per scope, with a deadline (default 1 s). The Worker re-exports `RateLimitCounter` and binds it.
 - `tierFor(policy, class, orgId)` and `parseOrgOverrides(json, classes)`: per-class caps per principal and per org, with per-org overrides from configuration.
 - `addressBucket(ip)`: the bucket an unauthenticated caller counts in, an IPv4 address as is and an IPv6 address by its /64.
+
+The [preview counter rules](../sdk/v1/protocol.md) retain all active keys. A decision with one through eight limits must fit every named bucket and have room for every distinct key. Storage pressure waits for the required unrequested keys to refill. The first absent or refilled requested key names that wait. A quota wins an exact tie. A table too small for the batch, conflicting settings for the same key and an invalid limit are configuration errors. The default bound is 50,000 keys per table. Keep a shared decision on one owner through partition changes. See [operations](../sdk/v1/operations.md) for outage and restart behavior.
+
+## Product files
+
+Use [attachments](../sdk/v1/attachments.md) on the backend for an installed product's Drive space. `ATTACHMENT_GRANT` gives the exact resource and scope for `appToken`. `prepareAttachment` verifies a fixed source. `attachmentSpace` can reserve, inspect, advance, cancel or read a version. Save a reservation in a private workflow before advancing. The installed examples recover an accepted part, check a download and withhold it on a permission change.
+
+## Application charges
+
+Use [`@admetos/sdk/meter`](../sdk/v1/meter.md) on a product backend with its own approved work journal. `METER_GRANT` requests only the Billing audience and `wallet:charge`. `productMeter` binds a client to the service, app, organization, verified agent or explicit null, and local installation revision. `prepare` and `restore` are local. Authorize and persist the exact action before `submit`. `inspect` only reads. Check the [protocol](../sdk/v1/protocol.md) before implementing the same client elsewhere. The optional `@admetos/residents/meter` wallet port uses this protocol for one agent.
+
+## Pull workers
+
+Use [`@admetos/sdk/consumers`](../sdk/v1/consumers.md) for a named position. `consumerRegistry` provisions or inspects the binding. `pullConsumer` controls leases, explicit settlements and dead letters. `consumerWorker` checks the owner's current grant and binding, commits the local change with a durable event marker and then requests settlement. It can share that marker with `webhookInbox`. An unknown acknowledgement remains unknown. See [the service checks](../sdk/v1/pull-checks.md) and [Events](events.md).
 
 ## Event safety
 
@@ -68,6 +100,10 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 - `FlapGuard`, `conditionHolds`, `deadBand`: a condition with a dead band of `max(1, |threshold| x 0.1)`, so a value on its threshold does not flap.
 - `checkLoop(state, triggerFingerprint(e), now)`: the loop breaker, tripping on a third identical trigger in 10 minutes or a 31st in an hour. A limit above `MAX_LOOP_LIMIT` (199, what the kept state can count) is read as 199, so it still trips.
 - `SubjectSequencer`: releases a subject's webhook events in `subjectseq` order, holding one ahead of a gap until the gap fills or a timeout passes.
+
+## Service measurements
+
+Use [`@admetos/sdk/metrics`](../sdk/v1/metrics.md) for optional local OTLP observations. `serviceMetrics` supplies `onService` to applications and routers, `onRequest` to clients, and a cumulative OTLP JSON request body when collected. It distinguishes the time to reply from the time a reservation is held. `measureAdmission` observes a bounded cut of local pressure, including refused placements. Keep this second view private. No SDK shipment or automatic scaling is enabled.
 
 ## Logs and traces
 
@@ -123,6 +159,8 @@ npx admetos-conformance https://operate.to
 
 Without the package installed, `npx @admetos/conformance <manifest>` does the same. It exits 0 when the manifest is valid, 1 with one `err` line per problem when it is not, and 2 when the manifest could not be read.
 
+For a generated app, use `npx --no-install admetos-conformance --compare ../reviewed-v1.json .admetos/contract.v1.json --json` to [compare private build descriptions](../sdk/v1/versions.md). This offline check returns 0 for identical declarations, 1 for any change and 2 for invalid comparisons. Keep the unfiltered catalog private. Review installation policy and actual behavior separately.
+
 The token, webhook, logout, object, lifecycle, event safety, trace and policy checks need the app's own handlers, so they run in the product's tests, offline: the suite signs the deliveries, mints tokens with the scopes the manifest declares, and hands the app a recording fake of the bus and Accounts' token endpoint (`recordingBus`) to publish, subscribe and mint machine tokens through. Each rule has an id and passes or fails on its own; a rule the manifest promises (back-channel logout, an MCP endpoint, a subscription to Accounts lifecycle events) fails when its adapter is missing. An app names the rules that do not apply to it in `notApplicable`, each with its reason, or a family of them by group (`REACTION_RULES`, `AGENT_TOKEN_RULES` and the rest in `RULE_GROUPS`) with one reason (`expandNotApplicable` gives the same reading, one reason per rule); each then shows as `n/a` in the results, and every other rule must run. Each event delivered has its own trace, so the reaction rules can leave out outbox rows an earlier delivery queued and drained on their own traces; with `attribute`, a token minted on the trace of a row the attribution left out is left out with it. `webhookSecret` may answer per delivery, for apps that verify with the secret of the subscription a delivery arrives under (`recordingBus().secretFor`). The adapters and every rule id are in `packages/conformance/README.md`.
 
 ```ts
@@ -138,15 +176,15 @@ expect(results.filter((r) => !r.ok)).toEqual([]);
 
 ## Provenance
 
-Every release tarball carries a signed build provenance attestation from the release workflow. Check one before trusting it:
+The publish workflow attests its release tarballs. Verify a published tarball against the actual publishing repository before trusting it. Local preview packs carry only a checksum inventory.
 
 ```sh
 npm pack @admetos/sdk
-gh attestation verify admetos-sdk-*.tgz --repo mosnin/Admetos
+gh attestation verify admetos-sdk-*.tgz --repo "$PUBLISHING_REPOSITORY"
 ```
 
 ## Releasing
 
 Inside this repository the packages resolve to their TypeScript sources, so the apps need no build step; `publishConfig` swaps in `dist/` when a package is packed. `pnpm build:packages` builds all three in dependency order.
 
-To release, set the same `version` in the three `package.json` files, merge to main, and push a tag `v<version>`. `.github/workflows/platform-release.yml` typechecks, tests, audits, builds, packs, installs the tarballs into an empty project, attests them and publishes contracts, then sdk, then conformance. Run by hand it is a dry run unless `publish` is ticked, and it never publishes from a branch other than main. GitHub Packages accepts a scope only from a repository owned by the account of the same name, so `@admetos/*` publishes from a repository under the `admetos` account; the workflow stops with that message anywhere else.
+Complete the [compatibility review](../sdk/v1/versions.md), run `pnpm sdk:check` and confirm the repository is authorized to publish this scope. For an approved release, align package and instrumentation versions, merge to main and push a tag `v<version>`. `.github/workflows/platform-release.yml` typechecks, tests, audits, builds, packs, installs the tarballs into an empty project, attests them and publishes contracts, then sdk, then conformance. Run by hand it is a dry run unless `publish` is ticked, and it never publishes from a branch other than main. GitHub Packages accepts a scope only from a repository owned by the account of the same name, so `@admetos/*` publishes from a repository under the `admetos` account; the workflow stops with that message anywhere else.

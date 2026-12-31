@@ -40,7 +40,7 @@ function trade(w: World, key: string, client = w.gateway) {
 
 async function catalog(env: Env, token: string) {
   const res = await env.app.request(`${ISSUER}/mcp/apps`, { headers: { authorization: `Bearer ${token}` } });
-  return { status: res.status, json: (await res.json()) as { apps?: { id: string; scopes: string[] }[]; org?: { slug: string } } };
+  return { status: res.status, json: (await res.json()) as { apps?: { id: string; scopes: string[]; catalogBinding: string; installationBinding: string }[]; org?: { slug: string } } };
 }
 
 function auditRows(env: Env, action: string) {
@@ -48,6 +48,24 @@ function auditRows(env: Env, action: string) {
 }
 
 describe("MCP access keys", () => {
+  it("reuses one key's authority on renewal and separates grants of identical scope", async () => {
+    const w = await world();
+    const first = (await mint(w.acme.owner.browser)).key!;
+    const second = (await mint(w.acme.owner.browser)).key!;
+    const read = async (key: string) => {
+      const issued = await trade(w, key);
+      const response = await catalog(w.env, issued.json.access_token as string);
+      expect(response.status).toBe(200);
+      expect(JSON.stringify(response.json)).not.toContain(key);
+      return response.json.apps![0]!;
+    };
+    const a = await read(first), b = await read(second);
+    expect(a.catalogBinding).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect((await read(first)).catalogBinding).toBe(a.catalogBinding);
+    expect(b.installationBinding).toBe(a.installationBinding);
+    expect(b.catalogBinding).not.toBe(a.catalogBinding);
+  });
+
   it("are shown once, stored only as a hash, and listed without the key", async () => {
     const w = await world();
     const { status, html, key } = await mint(w.acme.owner.browser);

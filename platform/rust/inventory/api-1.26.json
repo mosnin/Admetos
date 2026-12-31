@@ -1,0 +1,1693 @@
+{
+  "crates": {
+    "admetos_geometry": {
+      "items": {
+        "Address": {
+          "associated": [
+            "pub const fn home(self) -> Home",
+            "pub const fn subject(self) -> Subject<'a>",
+            "pub const fn workspace(self) -> Workspace<'a>",
+            "pub fn checked( workspace: &'a str, subject: &'a str, claimed: u32, ) -> Result<Self, Error>",
+            "pub fn from_parts(workspace: Workspace<'a>, subject: Subject<'a>) -> Self",
+            "pub fn new(workspace: &'a str, subject: &'a str) -> Result<Self, Error>"
+          ],
+          "implementations": [
+            "impl<'a> Clone for Address<'a>",
+            "impl<'a> Copy for Address<'a>",
+            "impl<'a> Debug for Address<'a>",
+            "impl<'a> Eq for Address<'a>",
+            "impl<'a> Hash for Address<'a>",
+            "impl<'a> Ord for Address<'a>",
+            "impl<'a> PartialEq for Address<'a>",
+            "impl<'a> PartialOrd for Address<'a>",
+            "impl<'a> StructuralPartialEq for Address<'a>"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Address<'a> { /* private fields */ }"
+        },
+        "AppId": {
+          "associated": [
+            "pub const fn as_str(self) -> &'a str",
+            "pub fn new(id: &'a str) -> Result<Self, Error>"
+          ],
+          "implementations": [
+            "impl<'a> Clone for AppId<'a>",
+            "impl<'a> Copy for AppId<'a>",
+            "impl<'a> Debug for AppId<'a>",
+            "impl<'a> Eq for AppId<'a>",
+            "impl<'a> Hash for AppId<'a>",
+            "impl<'a> Ord for AppId<'a>",
+            "impl<'a> PartialEq for AppId<'a>",
+            "impl<'a> PartialOrd for AppId<'a>",
+            "impl<'a> StructuralPartialEq for AppId<'a>"
+          ],
+          "kind": "struct",
+          "signature": "pub struct AppId<'a>(/* private fields */);"
+        },
+        "Boundary": {
+          "associated": [
+            "pub const fn home(self) -> Home"
+          ],
+          "implementations": [
+            "impl Ord for Boundary<'_>",
+            "impl PartialOrd for Boundary<'_>",
+            "impl<'a> Clone for Boundary<'a>",
+            "impl<'a> Copy for Boundary<'a>",
+            "impl<'a> Debug for Boundary<'a>",
+            "impl<'a> Eq for Boundary<'a>",
+            "impl<'a> PartialEq for Boundary<'a>",
+            "impl<'a> StructuralPartialEq for Boundary<'a>"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Boundary<'a> { Whole(Home), Exact(Address<'a>), }"
+        },
+        "Cell": {
+          "associated": [
+            "pub const ROOT: Self",
+            "pub const fn at(home: Home, depth: u8) -> Result<Self, Error>",
+            "pub const fn children(self) -> Option<[Self; 2]>",
+            "pub const fn contains(self, home: Home) -> bool",
+            "pub const fn depth(self) -> u8",
+            "pub const fn interval(self) -> Range<u32>",
+            "pub const fn parent(self) -> Option<Self>"
+          ],
+          "implementations": [
+            "impl Clone for Cell",
+            "impl Copy for Cell",
+            "impl Debug for Cell",
+            "impl Display for Cell",
+            "impl Eq for Cell",
+            "impl FromStr for Cell",
+            "impl Hash for Cell",
+            "impl Ord for Cell",
+            "impl PartialEq for Cell",
+            "impl PartialOrd for Cell",
+            "impl StructuralPartialEq for Cell"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Cell { /* private fields */ }"
+        },
+        "Error": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Error",
+            "impl Copy for Error",
+            "impl Debug for Error",
+            "impl Display for Error",
+            "impl Eq for Error",
+            "impl Error for Error",
+            "impl PartialEq for Error",
+            "impl StructuralPartialEq for Error"
+          ],
+          "kind": "enum",
+          "signature": "#[non_exhaustive] pub enum Error { Workspace, Application, Subject, Home, Cell, Version, Revision, Layout, Transition, Capacity, Scope, Order, }"
+        },
+        "Geometry": {
+          "associated": [
+            "pub const VERSION: u8 = 1",
+            "pub const fn depth(&self) -> u8",
+            "pub const fn revision(&self) -> u64",
+            "pub fn cell(&self, home: Home) -> Cell",
+            "pub fn cell_count(&self) -> u32",
+            "pub fn merge(&self, parent: Cell) -> Result<Self, Error>",
+            "pub fn new(revision: u64, depth: u8, splits: &[Cell]) -> Result<Self, Error>",
+            "pub fn route<'a>(&self, address: Address<'a>) -> Route<'a>",
+            "pub fn split(&self, leaf: Cell) -> Result<Self, Error>",
+            "pub fn splits(&self) -> &[Cell]"
+          ],
+          "implementations": [
+            "impl Clone for Geometry",
+            "impl Debug for Geometry",
+            "impl Default for Geometry",
+            "impl Eq for Geometry",
+            "impl PartialEq for Geometry",
+            "impl StructuralPartialEq for Geometry"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Geometry { /* private fields */ }"
+        },
+        "HOME_BITS": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const HOME_BITS: u8 = 24;"
+        },
+        "Home": {
+          "associated": [
+            "pub const fn get(self) -> u32",
+            "pub const fn new(value: u32) -> Result<Self, Error>"
+          ],
+          "implementations": [
+            "impl Clone for Home",
+            "impl Copy for Home",
+            "impl Debug for Home",
+            "impl Display for Home",
+            "impl Eq for Home",
+            "impl Hash for Home",
+            "impl Ord for Home",
+            "impl PartialEq for Home",
+            "impl PartialOrd for Home",
+            "impl StructuralPartialEq for Home"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Home(/* private fields */);"
+        },
+        "MAX_CELL_SPLITS": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_CELL_SPLITS: usize = 4096;"
+        },
+        "MAX_RANGE_POSITIONS": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_RANGE_POSITIONS: usize = 65_536;"
+        },
+        "MAX_REVISION": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_REVISION: u64 = 9_007_199_254_740_991;"
+        },
+        "RangeDirectory": {
+          "associated": [
+            "pub const VERSION: u8 = 1",
+            "pub const fn app(&self) -> AppId<'a>",
+            "pub const fn prefix(&self) -> Cell",
+            "pub fn boundaries(&self) -> &[Boundary<'a>]",
+            "pub fn locate(&self, address: Address<'_>) -> Result<usize, Error>",
+            "pub fn new( app: AppId<'a>, prefix: Cell, bounds: &[Boundary<'a>], ) -> Result<Self, Error>",
+            "pub fn size(&self) -> usize"
+          ],
+          "implementations": [
+            "impl<'a> Clone for RangeDirectory<'a>",
+            "impl<'a> Debug for RangeDirectory<'a>",
+            "impl<'a> Eq for RangeDirectory<'a>",
+            "impl<'a> PartialEq for RangeDirectory<'a>",
+            "impl<'a> StructuralPartialEq for RangeDirectory<'a>"
+          ],
+          "kind": "struct",
+          "signature": "pub struct RangeDirectory<'a> { /* private fields */ }"
+        },
+        "Route": {
+          "associated": [
+            "pub const fn address(self) -> Address<'a>",
+            "pub const fn cell(self) -> Cell",
+            "pub const fn revision(self) -> u64"
+          ],
+          "implementations": [
+            "impl<'a> Clone for Route<'a>",
+            "impl<'a> Copy for Route<'a>",
+            "impl<'a> Debug for Route<'a>",
+            "impl<'a> Eq for Route<'a>",
+            "impl<'a> PartialEq for Route<'a>",
+            "impl<'a> StructuralPartialEq for Route<'a>"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Route<'a> { /* private fields */ }"
+        },
+        "Subject": {
+          "associated": [
+            "pub const fn app(self) -> AppId<'a>",
+            "pub const fn as_str(self) -> &'a str",
+            "pub const fn id(self) -> &'a str",
+            "pub const fn kind(self) -> &'a str",
+            "pub fn new(raw: &'a str) -> Result<Self, Error>"
+          ],
+          "implementations": [
+            "impl Debug for Subject<'_>",
+            "impl<'a> Clone for Subject<'a>",
+            "impl<'a> Copy for Subject<'a>",
+            "impl<'a> Eq for Subject<'a>",
+            "impl<'a> Hash for Subject<'a>",
+            "impl<'a> Ord for Subject<'a>",
+            "impl<'a> PartialEq for Subject<'a>",
+            "impl<'a> PartialOrd for Subject<'a>",
+            "impl<'a> StructuralPartialEq for Subject<'a>"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Subject<'a> { /* private fields */ }"
+        },
+        "Workspace": {
+          "associated": [
+            "pub const fn as_str(self) -> &'a str",
+            "pub fn new(id: &'a str) -> Result<Self, Error>"
+          ],
+          "implementations": [
+            "impl Debug for Workspace<'_>",
+            "impl Ord for Workspace<'_>",
+            "impl PartialOrd for Workspace<'_>",
+            "impl<'a> Clone for Workspace<'a>",
+            "impl<'a> Copy for Workspace<'a>",
+            "impl<'a> Eq for Workspace<'a>",
+            "impl<'a> Hash for Workspace<'a>",
+            "impl<'a> PartialEq for Workspace<'a>",
+            "impl<'a> StructuralPartialEq for Workspace<'a>"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Workspace<'a>(/* private fields */);"
+        },
+        "home_of": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn home_of(org_id: &str, subject: &str) -> Result<Home, Error>"
+        },
+        "placement_lanes": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn placement_lanes(text: &str) -> u64"
+        }
+      },
+      "reexports": {}
+    },
+    "admetos_job_desk": {
+      "items": {
+        "Backend": {
+          "associated": [
+            "pub fn open( expected: &str, budget: Gate, profile: Profile, ) -> Result<Self, InvalidMessage>",
+            "pub fn resource(&self) -> Result<Resource, InvalidMessage>",
+            "pub fn respond( &self, incoming: Incoming<'_>, assigned: Address<'_>, verifier: &Verifier, clock: impl Fn() -> Result<u64, Refused>, owner: &mut impl Store, ) -> Result<Response, Refused>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Backend { /* private fields */ }"
+        },
+        "PRODUCT": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const PRODUCT: Definition<'static>;"
+        }
+      },
+      "reexports": {}
+    },
+    "admetos_sdk": {
+      "items": {
+        "access::Actor": {
+          "associated": [],
+          "implementations": [],
+          "kind": "enum",
+          "signature": "pub enum Actor<'a> { Person { role: Role, version: u64, teams: &'a [String], }, Agent, }"
+        },
+        "access::Controls": {
+          "associated": [],
+          "implementations": [],
+          "kind": "trait",
+          "signature": "pub trait Controls { fn key_live(&self, issuer: &str, key_id: &str) -> Result<(), Refused>; fn identity_live(&self, principal: &Principal) -> Result<(), Refused>; fn allows(&self, request: &Request<'_>) -> Result<(), Refused>; fn now_ms(&self) -> Result<u64, Refused>; }"
+        },
+        "access::Effect": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Effect",
+            "impl Copy for Effect",
+            "impl Debug for Effect",
+            "impl Eq for Effect",
+            "impl PartialEq for Effect",
+            "impl StructuralPartialEq for Effect"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Effect { Read, Write, }"
+        },
+        "access::Enrollment": {
+          "associated": [],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Enrollment<'a> { pub issuer: &'a str, pub app: &'a str, pub workspace: &'a str, pub client_id: &'a str, pub client_app: &'a str, pub credential: Binding, pub actor_id: &'a str, pub actor: Actor<'a>, pub accounts_id: &'a str, pub generation: u64, pub grant: &'a Grant, pub valid_from: u64, pub scopes: Scopes, pub tools: &'a [&'a str], }"
+        },
+        "access::Request": {
+          "associated": [
+            "pub const fn address(&self) -> Address<'a>",
+            "pub const fn principal(&self) -> &'a Principal",
+            "pub const fn rule(&self) -> Rule<'a>",
+            "pub fn check( &self, verifier: &Verifier, snapshot: &Snapshot, enrollment: &Enrollment<'_>, tx: &impl Controls, ) -> Result<(), Refused>",
+            "pub fn new( principal: &'a Principal, rule: Rule<'a>, address: Address<'a>, ) -> Result<Self, Refused>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Request<'a> { /* private fields */ }"
+        },
+        "access::Rule": {
+          "associated": [],
+          "implementations": [
+            "impl<'a> Clone for Rule<'a>",
+            "impl<'a> Copy for Rule<'a>"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Rule<'a> { pub app: &'a str, pub tool: &'a str, pub kind: &'a str, pub scopes: Scopes, pub effect: Effect, pub agents: bool, }"
+        },
+        "admission::Adoption": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Adoption",
+            "impl Copy for Adoption",
+            "impl Debug for Adoption",
+            "impl Eq for Adoption",
+            "impl PartialEq for Adoption",
+            "impl StructuralPartialEq for Adoption"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Adoption { pub revision: u64, pub active: usize, pub regrouped: usize, }"
+        },
+        "admission::Gate": {
+          "associated": [
+            "pub fn enter<'a>( &self, workspace: &'a str, subject: &'a str, ) -> Result<Permit<'a>, Hold>",
+            "pub fn new( total: usize, per_workspace: usize, per_cell: usize, layout: Geometry, ) -> Result<Self, Hold>",
+            "pub fn prepare(&self) -> Result<Pending, Hold>",
+            "pub fn reconfigure(&self, expected: u64, next: Geometry) -> Result<(), Hold>",
+            "pub fn regroup(&self, expected: u64, next: Geometry) -> Result<Adoption, Hold>",
+            "pub fn usage(&self) -> Result<Usage, Hold>"
+          ],
+          "implementations": [
+            "impl Clone for Gate"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Gate(/* private fields */);"
+        },
+        "admission::Hold": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Hold",
+            "impl Copy for Hold",
+            "impl Debug for Hold",
+            "impl Display for Hold",
+            "impl Eq for Hold",
+            "impl Error for Hold",
+            "impl PartialEq for Hold",
+            "impl StructuralPartialEq for Hold"
+          ],
+          "kind": "enum",
+          "signature": "#[non_exhaustive] pub enum Hold { Invalid, Total, Workspace, Cell, Revision, Active, Unavailable, }"
+        },
+        "admission::Identified": {
+          "associated": [
+            "pub fn enter(self, subject: &'a str) -> Result<Permit<'a>, Hold>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Identified<'a> { /* private fields */ }"
+        },
+        "admission::Pending": {
+          "associated": [
+            "pub fn identify(self, org_id: &str) -> Result<Identified<'_>, Hold>",
+            "pub fn route<'a>(self, request: Request<'a>) -> Result<Routed<'a>, Hold>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Pending(/* private fields */);"
+        },
+        "admission::Permit": {
+          "associated": [
+            "pub const fn route(&self) -> Route<'a>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Permit<'a> { /* private fields */ }"
+        },
+        "admission::Routed": {
+          "associated": [
+            "pub const fn request(&self) -> &Request<'a>",
+            "pub const fn route(&self) -> Route<'a>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Routed<'a> { /* private fields */ }"
+        },
+        "admission::Usage": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Usage",
+            "impl Copy for Usage",
+            "impl Debug for Usage",
+            "impl Eq for Usage",
+            "impl PartialEq for Usage",
+            "impl StructuralPartialEq for Usage"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Usage { pub revision: u64, pub total: usize, pub identified: usize, pub routed: usize, pub workspaces: usize, pub homes: usize, pub cells: usize, }"
+        },
+        "auth::ACCOUNTS": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const ACCOUNTS: &str = \"https://accounts.admetos.org\";"
+        },
+        "auth::AGENT_LIFETIME": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const AGENT_LIFETIME: u64 = 300;"
+        },
+        "auth::Binding": {
+          "associated": [
+            "pub const fn as_bytes(&self) -> &[u8; 32]",
+            "pub const fn from_bytes(value: [u8; 32]) -> Self"
+          ],
+          "implementations": [
+            "impl Clone for Binding",
+            "impl Copy for Binding",
+            "impl Debug for Binding",
+            "impl Eq for Binding",
+            "impl PartialEq for Binding",
+            "impl StructuralPartialEq for Binding"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Binding(/* private fields */);"
+        },
+        "auth::KEY_AGE": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const KEY_AGE: u64 = 120;"
+        },
+        "auth::Kind": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Kind",
+            "impl Copy for Kind",
+            "impl Debug for Kind",
+            "impl Eq for Kind",
+            "impl PartialEq for Kind",
+            "impl StructuralPartialEq for Kind"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Kind { Person(Role), Agent, }"
+        },
+        "auth::LOGOUT_EVENT": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const LOGOUT_EVENT: &str = \"http://schemas.openid.net/event/backchannel-logout\";"
+        },
+        "auth::LOGOUT_LIFETIME": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const LOGOUT_LIFETIME: u64 = 120;"
+        },
+        "auth::Logout": {
+          "associated": [
+            "pub fn app(&self) -> &str",
+            "pub fn client_id(&self) -> &str",
+            "pub fn ends(&self, p: &Principal) -> bool",
+            "pub fn issuer(&self) -> &str",
+            "pub fn key_id(&self) -> &str",
+            "pub fn session_id(&self) -> &str",
+            "pub fn subject(&self) -> &str",
+            "pub fn token_id(&self) -> &str"
+          ],
+          "implementations": [
+            "impl Debug for Logout"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Logout { /* private fields */ }"
+        },
+        "auth::PERSON_LIFETIME": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const PERSON_LIFETIME: u64 = 900;"
+        },
+        "auth::Principal": {
+          "associated": [
+            "pub const fn binding(&self) -> Binding",
+            "pub const fn expires_at(&self) -> u64",
+            "pub const fn issued_at(&self) -> u64",
+            "pub const fn kind(&self) -> Kind",
+            "pub const fn membership_version(&self) -> Option<u64>",
+            "pub const fn scopes(&self) -> Scopes",
+            "pub fn app(&self) -> &str",
+            "pub fn client_app(&self) -> Option<&str>",
+            "pub fn client_id(&self) -> &str",
+            "pub fn id(&self) -> &str",
+            "pub fn issuer(&self) -> &str",
+            "pub fn key_id(&self) -> &str",
+            "pub fn session_id(&self) -> Option<&str>",
+            "pub fn teams(&self) -> &[String]",
+            "pub fn token_id(&self) -> &str",
+            "pub fn workspace(&self) -> &str"
+          ],
+          "implementations": [
+            "impl Debug for Principal"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Principal { /* private fields */ }"
+        },
+        "auth::Refused": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Refused",
+            "impl Copy for Refused",
+            "impl Debug for Refused",
+            "impl Display for Refused",
+            "impl Eq for Refused",
+            "impl Error for Refused",
+            "impl PartialEq for Refused",
+            "impl StructuralPartialEq for Refused"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Refused;"
+        },
+        "auth::Resource": {
+          "associated": [
+            "pub fn new(app: &str, scopes: Scopes) -> Result<Self, Refused>",
+            "pub fn with_agents(self, agent_scopes: Scopes) -> Result<Self, Refused>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Resource { /* private fields */ }"
+        },
+        "auth::Role": {
+          "associated": [
+            "pub const fn name(self) -> &'static str"
+          ],
+          "implementations": [
+            "impl Clone for Role",
+            "impl Copy for Role",
+            "impl Debug for Role",
+            "impl Eq for Role",
+            "impl PartialEq for Role",
+            "impl StructuralPartialEq for Role"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Role { Owner, Admin, Member, }"
+        },
+        "auth::Verifier": {
+          "associated": [
+            "pub fn checkpoint(&self) -> Result<Vec<u8>, Refused>",
+            "pub fn current(&self, subject: &Principal, now: u64) -> bool",
+            "pub fn logout_current(&self, signal: &Logout, now: u64) -> bool",
+            "pub fn new( issuer: &str, resource: Resource, jwks: &[u8], observed: u64, ) -> Result<Self, Refused>",
+            "pub fn refresh(&mut self, jwks: &[u8], observed: u64) -> Result<(), Refused>",
+            "pub fn restore( issuer: &str, resource: Resource, bytes: &[u8], ) -> Result<Self, Refused>",
+            "pub fn retire(&mut self, kid: &str) -> Result<(), Refused>",
+            "pub fn verify(&self, compact: &str, now: u64) -> Result<Principal, Refused>",
+            "pub fn verify_logout( &self, client: &str, compact: &str, now: u64, ) -> Result<Logout, Refused>",
+            "pub fn verify_logout_form( &self, client: &str, content_type: &str, body: &[u8], now: u64, ) -> Result<Logout, Refused>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Verifier { /* private fields */ }"
+        },
+        "catalog::Catalog": {
+          "associated": [
+            "pub const fn app(&self) -> &'a str",
+            "pub fn eligible<'s>( &'s self, p: &'s Principal, ) -> impl Iterator<Item = (Handler<'a>, &'s Value)> + 's",
+            "pub fn resource(&self) -> Result<Resource, InvalidMessage>",
+            "pub fn reviewed( bytes: &[u8], reference: &str, app: &'a str, handlers: &[Handler<'a>], ) -> Result<Self, InvalidMessage>",
+            "pub fn select(&self, p: &Principal, name: &str) -> Option<Handler<'a>>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Catalog<'a> { /* private fields */ }"
+        },
+        "catalog::DescriptorReview": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for DescriptorReview",
+            "impl Copy for DescriptorReview",
+            "impl Debug for DescriptorReview",
+            "impl Eq for DescriptorReview",
+            "impl PartialEq for DescriptorReview",
+            "impl StructuralPartialEq for DescriptorReview"
+          ],
+          "kind": "struct",
+          "signature": "#[non_exhaustive] pub struct DescriptorReview { pub required_target: bool, pub closed_input: bool, pub object_output: bool, pub record_scopes: bool, pub profile_fields: bool, }"
+        },
+        "catalog::Handler": {
+          "associated": [],
+          "implementations": [
+            "impl<'a> Clone for Handler<'a>",
+            "impl<'a> Copy for Handler<'a>"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Handler<'a> { pub rule: Rule<'a>, pub target: &'a str, pub key: Option<&'a str>, pub if_match: bool, }"
+        },
+        "catalog::PolicyFit": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for PolicyFit",
+            "impl Copy for PolicyFit",
+            "impl Debug for PolicyFit",
+            "impl Eq for PolicyFit",
+            "impl PartialEq for PolicyFit",
+            "impl StructuralPartialEq for PolicyFit"
+          ],
+          "kind": "enum",
+          "signature": "#[non_exhaustive] pub enum PolicyFit { Read, Write, NoTarget, Extended, External, Destructive, Unsupported, }"
+        },
+        "catalog::policy_fit": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn policy_fit(policy: &Value) -> PolicyFit"
+        },
+        "catalog::review_descriptor": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn review_descriptor( policy: &Value, item: &Value, ) -> Result<DescriptorReview, InvalidMessage>"
+        },
+        "delivery::Authority": {
+          "associated": [],
+          "implementations": [
+            "impl<'a> Clone for Authority<'a>",
+            "impl<'a> Copy for Authority<'a>"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Authority<'a> { Allowed(&'a Snapshot), Denied, Unavailable, }"
+        },
+        "delivery::CALL_TIMEOUT_MS": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const CALL_TIMEOUT_MS: u64 = 10_000;"
+        },
+        "delivery::Delivery": {
+          "associated": [
+            "pub const fn attempts(&self) -> u8",
+            "pub const fn dead_at(&self) -> Option<u64>",
+            "pub const fn due(&self, now: u64) -> bool",
+            "pub const fn next_attempt_at(&self) -> u64",
+            "pub const fn reason(&self) -> Option<&'static str>",
+            "pub const fn redriven_at(&self) -> Option<u64>",
+            "pub const fn status(&self) -> Status",
+            "pub fn decode(bytes: &[u8]) -> Result<Self, InvalidMessage>",
+            "pub fn new(now: u64) -> Result<Self, InvalidMessage>",
+            "pub fn redrive(&self, now: u64) -> Result<Option<Self>, InvalidMessage>",
+            "pub fn to_json(&self) -> Value"
+          ],
+          "implementations": [
+            "impl Clone for Delivery",
+            "impl Eq for Delivery",
+            "impl PartialEq for Delivery",
+            "impl StructuralPartialEq for Delivery"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Delivery { /* private fields */ }"
+        },
+        "delivery::LEASE_MS": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const LEASE_MS: u64 = 660_000;"
+        },
+        "delivery::Lease": {
+          "associated": [
+            "pub const fn state(&self) -> &Delivery",
+            "pub fn take(o: &Observation<'_>) -> Result<Option<Self>, InvalidMessage>",
+            "pub fn token( self, o: &Observation<'_>, access: Authority<'_>, ) -> Result<Step<Mint>, InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Lease { /* private fields */ }"
+        },
+        "delivery::MAX_ATTEMPTS": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_ATTEMPTS: u8 = 8;"
+        },
+        "delivery::MAX_POST_BYTES": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_POST_BYTES: usize = 262_144;"
+        },
+        "delivery::MAX_RETRY_AFTER_MS": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_RETRY_AFTER_MS: u64 = 86_400_000;"
+        },
+        "delivery::Mint": {
+          "associated": [
+            "pub fn failed( self, o: &Observation<'_>, response: Response<'_>, ) -> Result<Settlement, InvalidMessage>",
+            "pub fn request( self, credentials: &Credentials, now: u64, ) -> Result<(Request, TokenReply), InvalidMessage>",
+            "pub fn submit( self, o: &Observation<'_>, access: Authority<'_>, ) -> Result<Step<Submission>, InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Mint(/* private fields */);"
+        },
+        "delivery::Observation": {
+          "associated": [],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Observation<'a> { pub now: u64, pub writer: &'a PinnedWriter, pub header: &'a [u8], pub record: Record<'a>, pub state: &'a Delivery, }"
+        },
+        "delivery::Record": {
+          "associated": [
+            "pub fn permitted(&self, s: &Snapshot, now: u64) -> bool",
+            "pub fn validate(&self) -> Result<(), InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Record<'a> { pub address: Address<'a>, pub id: &'a str, pub bytes: &'a [u8], pub event_type: &'a str, pub grant: &'a Grant, pub accounts_id: &'a str, pub generation: u64, }"
+        },
+        "delivery::Response": {
+          "associated": [],
+          "implementations": [
+            "impl<'a> Clone for Response<'a>",
+            "impl<'a> Copy for Response<'a>"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Response<'a> { Lost, Http { status: u16, body: &'a [u8], retry_after_ms: Option<u64>, }, }"
+        },
+        "delivery::Settlement": {
+          "associated": [],
+          "implementations": [],
+          "kind": "type",
+          "signature": "pub type Settlement = Step<Infallible>;"
+        },
+        "delivery::Status": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Status",
+            "impl Copy for Status",
+            "impl Debug for Status",
+            "impl Eq for Status",
+            "impl PartialEq for Status",
+            "impl StructuralPartialEq for Status"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Status { Pending, Sent, Dead, }"
+        },
+        "delivery::Step": {
+          "associated": [],
+          "implementations": [],
+          "kind": "enum",
+          "signature": "pub enum Step<T> { Superseded, Proceed(T), Store(Delivery), }"
+        },
+        "delivery::Submission": {
+          "associated": [
+            "pub fn event(&self) -> &[u8]",
+            "pub fn settle( self, o: &Observation<'_>, response: Response<'_>, ) -> Result<Settlement, InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Submission(/* private fields */);"
+        },
+        "delivery::Verdict": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Verdict",
+            "impl Copy for Verdict",
+            "impl Debug for Verdict",
+            "impl Eq for Verdict",
+            "impl PartialEq for Verdict",
+            "impl StructuralPartialEq for Verdict"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Verdict { Inspect, Retry, Dead, }"
+        },
+        "delivery::classify": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn classify(status: Option<u16>, code: Option<&str>) -> Verdict"
+        },
+        "delivery::http::BusReply": {
+          "associated": [
+            "pub fn settle( self, o: &Observation<'_>, response: Response<'_>, ) -> Result<Settlement, InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct BusReply { /* private fields */ }"
+        },
+        "delivery::http::Credentials": {
+          "associated": [
+            "pub fn new( app: &str, client_id: &str, secret: &str, ) -> Result<Self, InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Credentials { /* private fields */ }"
+        },
+        "delivery::http::Dispatch": {
+          "associated": [
+            "pub fn request(self, now: u64) -> Result<(Request, BusReply), InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Dispatch { /* private fields */ }"
+        },
+        "delivery::http::MACHINE_LIFETIME": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MACHINE_LIFETIME: u64 = 300;"
+        },
+        "delivery::http::MAX_RESPONSE": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_RESPONSE: usize = 65_536;"
+        },
+        "delivery::http::Request": {
+          "associated": [
+            "pub const fn content_type(&self) -> &'static str",
+            "pub const fn deadline_ms(&self) -> u64",
+            "pub const fn path(&self) -> &'static str",
+            "pub const fn target(&self) -> Target",
+            "pub fn authorization(&self) -> &str",
+            "pub fn body(&self) -> &[u8]",
+            "pub fn traceparent(&self) -> &str"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Request { /* private fields */ }"
+        },
+        "delivery::http::Target": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Target",
+            "impl Copy for Target",
+            "impl Debug for Target",
+            "impl Eq for Target",
+            "impl PartialEq for Target",
+            "impl StructuralPartialEq for Target"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Target { Accounts, Events, }"
+        },
+        "delivery::http::TokenReply": {
+          "associated": [
+            "pub fn advance( self, o: &Observation<'_>, access: Authority<'_>, response: Response<'_>, ) -> Result<Step<Dispatch>, InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct TokenReply { /* private fields */ }"
+        },
+        "delivery::retry_delay_ms": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub const fn retry_delay_ms(attempts: u8) -> u64"
+        },
+        "directory::Decision": {
+          "associated": [
+            "pub fn decode(bytes: &[u8]) -> Result<Self, InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Decision { /* private fields */ }"
+        },
+        "directory::Lookup": {
+          "associated": [
+            "pub const fn query(&self) -> &Query",
+            "pub fn begin( request: &'a Request<'a>, verifier: &Verifier, snapshot: &Snapshot, now_ms: u64, age_ms: u64, ) -> Result<Self, Refused>",
+            "pub fn finish( self, answer: &[u8], verifier: &Verifier, snapshot: &Snapshot, enrollment: &Enrollment<'_>, tx: &impl Controls, ) -> Result<(), Refused>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Lookup<'a> { /* private fields */ }"
+        },
+        "directory::MAX_AGE": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_AGE: u64 = 5000;"
+        },
+        "directory::Query": {
+          "associated": [
+            "pub const fn home(&self) -> Home",
+            "pub fn decode(bytes: &[u8]) -> Result<Self, InvalidMessage>",
+            "pub fn hash(&self) -> &str",
+            "pub fn value(&self) -> &Value"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Query { /* private fields */ }"
+        },
+        "discovery::Client": {
+          "associated": [
+            "pub async fn connect( transport: T, slug: &str, profile: Profile, ) -> Result<Self, Error>",
+            "pub async fn describe(&mut self, id: &str, local: &str) -> Result<Value, Error>",
+            "pub async fn installed(&mut self) -> Result<Vec<Installed>, Error>",
+            "pub async fn require_page( &mut self, app: &Catalog<'_>, names: &[&str], ) -> Result<(), Error>",
+            "pub async fn search( &mut self, id: &str, query: Option<&str>, limit: u8, ) -> Result<Search, Error>",
+            "pub const fn supports_selection(&self) -> bool",
+            "pub fn version(&self) -> &'static str"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Client<T> { /* private fields */ }"
+        },
+        "discovery::Error": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Error",
+            "impl Copy for Error",
+            "impl Debug for Error",
+            "impl Eq for Error",
+            "impl PartialEq for Error",
+            "impl StructuralPartialEq for Error"
+          ],
+          "kind": "enum",
+          "signature": "#[non_exhaustive] pub enum Error { Invalid, Unavailable, Refused, Protocol, Conflict, Limit, }"
+        },
+        "discovery::Installed": {
+          "associated": [],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Installed { pub id: String, pub display_name: String, }"
+        },
+        "discovery::Match": {
+          "associated": [],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Match { pub tool: String, pub portable: bool, }"
+        },
+        "discovery::ORIGIN": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const ORIGIN: &str = \"https://mcp.admetos.org\";"
+        },
+        "discovery::Post": {
+          "associated": [
+            "pub fn body(&self) -> &[u8]",
+            "pub fn headers(&self) -> impl Iterator<Item = (&'static str, &str)>",
+            "pub fn path(&self) -> &str"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Post { /* private fields */ }"
+        },
+        "discovery::Reply": {
+          "associated": [
+            "pub fn receive( status: u16, content_type: Option<&str>, body: &[u8], ) -> Result<Self, Error>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Reply(/* private fields */);"
+        },
+        "discovery::Search": {
+          "associated": [],
+          "implementations": [],
+          "kind": "enum",
+          "signature": "pub enum Search { Unavailable, Ready { matches: u64, tools: Vec<Match>, }, }"
+        },
+        "discovery::Transport": {
+          "associated": [],
+          "implementations": [],
+          "kind": "trait",
+          "signature": "pub trait Transport: Send { fn post( &mut self, request: Post, ) -> impl Future<Output = Result<Reply, Error>> + Send; }"
+        },
+        "installation::Grant": {
+          "associated": [
+            "pub const fn revision(&self) -> u64",
+            "pub fn id(&self) -> &str",
+            "pub fn new(id: &str, revision: u64) -> Result<Self, InvalidMessage>",
+            "pub fn to_json(&self) -> Value"
+          ],
+          "implementations": [
+            "impl Clone for Grant",
+            "impl Debug for Grant",
+            "impl Eq for Grant",
+            "impl PartialEq for Grant",
+            "impl StructuralPartialEq for Grant"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Grant { /* private fields */ }"
+        },
+        "installation::Snapshot": {
+          "associated": [
+            "pub const MAX_AGE: u64 = 60_000",
+            "pub const fn expires_at_ms(&self) -> u64",
+            "pub const fn fresh(&self, now_ms: u64) -> bool",
+            "pub const fn generation(&self) -> Option<u64>",
+            "pub const fn grant(&self) -> &Grant",
+            "pub const fn scopes(&self) -> Scopes",
+            "pub const fn status(&self) -> Status",
+            "pub const fn valid_from(&self) -> u64",
+            "pub fn accepts( &self, app: &str, workspace: &str, issued: u64, now_ms: u64, ) -> bool",
+            "pub fn accounts_id(&self) -> &str",
+            "pub fn app(&self) -> &str",
+            "pub fn decode(bytes: &[u8]) -> Result<Self, InvalidMessage>",
+            "pub fn may_replace(&self, old: &Self, now_ms: u64) -> bool",
+            "pub fn to_json(&self) -> Value",
+            "pub fn workspace(&self) -> &str"
+          ],
+          "implementations": [
+            "impl Clone for Snapshot",
+            "impl Debug for Snapshot",
+            "impl Eq for Snapshot",
+            "impl PartialEq for Snapshot",
+            "impl StructuralPartialEq for Snapshot"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Snapshot { /* private fields */ }"
+        },
+        "installation::Status": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Status",
+            "impl Copy for Status",
+            "impl Debug for Status",
+            "impl Eq for Status",
+            "impl PartialEq for Status",
+            "impl StructuralPartialEq for Status"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Status { Active, Removed, Deleted, }"
+        },
+        "mcp::Call": {
+          "associated": [
+            "pub const fn arguments(&self) -> &'a Value",
+            "pub const fn if_match(&self) -> Option<&'a str>",
+            "pub const fn operation_key(&self) -> Option<&'a str>",
+            "pub const fn request(&self) -> &Request<'a>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Call<'a> { /* private fields */ }"
+        },
+        "mcp::Closed": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Closed",
+            "impl Copy for Closed",
+            "impl Debug for Closed",
+            "impl Display for Closed",
+            "impl Eq for Closed",
+            "impl Error for Closed",
+            "impl PartialEq for Closed",
+            "impl StructuralPartialEq for Closed"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Closed;"
+        },
+        "mcp::Endpoint": {
+          "associated": [],
+          "implementations": [],
+          "kind": "trait",
+          "signature": "pub trait Endpoint { fn visible( &mut self, p: &Principal, eligible: &[Handler<'_>], ) -> Result<BTreeSet<String>, Refused>; fn execute(&mut self, call: Call<'_>) -> Result<Output, Failure>; fn execute_bound_read( &mut self, _call: Call<'_>, _attempt: &str, ) -> Result<Output, Failure> { ... } }"
+        },
+        "mcp::Failure": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Failure",
+            "impl Copy for Failure",
+            "impl Debug for Failure",
+            "impl Eq for Failure",
+            "impl PartialEq for Failure",
+            "impl StructuralPartialEq for Failure"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Failure { Forbidden, InvalidArgument, Precondition, Conflict, NotFound, Capacity, Uncertain, }"
+        },
+        "mcp::MAX_REQUESTS": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_REQUESTS: usize = 4096;"
+        },
+        "mcp::Output": {
+          "associated": [],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Output { pub value: Value, pub etag: Option<String>, }"
+        },
+        "mcp::Profile": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Profile",
+            "impl Copy for Profile",
+            "impl Debug for Profile",
+            "impl Eq for Profile",
+            "impl PartialEq for Profile",
+            "impl StructuralPartialEq for Profile"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Profile { Handshake, PerRequest, }"
+        },
+        "mcp::Session": {
+          "associated": [
+            "pub fn new( catalog: &'a Catalog<'a>, profile: Profile, p: &Principal, ) -> Result<Self, Refused>",
+            "pub fn process( &mut self, p: &Principal, bytes: &[u8], host: &mut impl Endpoint, ) -> Result<Option<Vec<u8>>, Closed>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Session<'a> { /* private fields */ }"
+        },
+        "mcp::http::Incoming": {
+          "associated": [],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Incoming<'a> { pub method: &'a str, pub path_and_query: &'a str, pub headers: &'a [(&'a str, &'a str)], pub body: &'a [u8], }"
+        },
+        "mcp::http::Response": {
+          "associated": [
+            "pub const fn status(&self) -> u16",
+            "pub fn body(&self) -> &[u8]",
+            "pub fn headers(&self) -> impl Iterator<Item = (&'static str, &'static str)>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Response { /* private fields */ }"
+        },
+        "mcp::http::Server": {
+          "associated": [
+            "pub fn handle( &self, request: Incoming<'_>, verifier: &Verifier, clock: impl Fn() -> Result<u64, Refused>, host: &mut impl Endpoint, ) -> Response",
+            "pub fn new( path: &'a str, catalog: &'a Catalog<'a>, gate: &'a Gate, profile: Profile, ) -> Result<Self, Refused>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Server<'a> { /* private fields */ }"
+        },
+        "owners::Directory": {
+          "associated": [
+            "pub const fn decisions(&self) -> usize",
+            "pub const fn partition(&self) -> &RangeDirectory<'a>",
+            "pub fn leaves(&self) -> &[Writer<'a>]",
+            "pub fn locate(&self, point: Address<'_>) -> Result<Writer<'a>, Unavailable>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Directory<'a> { /* private fields */ }"
+        },
+        "owners::Inventory": {
+          "associated": [
+            "pub fn add(&mut self, owner_id: &str, head: &[u8]) -> Result<(), Unavailable>",
+            "pub fn new(max_files: usize, max_bytes: usize) -> Result<Self, Unavailable>",
+            "pub fn recover<'a>( &'a self, anchor: Writer<'a>, ) -> Result<Directory<'a>, Unavailable>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Inventory { /* private fields */ }"
+        },
+        "owners::MAX_CHANGES": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_CHANGES: usize = 131_070;"
+        },
+        "owners::MAX_FILES": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_FILES: usize = 262_141;"
+        },
+        "owners::MAX_HEAD": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_HEAD: usize = 262_144;"
+        },
+        "owners::PinnedWriter": {
+          "associated": [
+            "pub fn check( &self, point: Address<'_>, current: &[u8], ) -> Result<(), Unavailable>",
+            "pub fn check_header(&self, current: &[u8]) -> Result<(), Unavailable>",
+            "pub fn expected(&self) -> &[u8]",
+            "pub fn new_root(app: AppId<'_>) -> Result<Self, Unavailable>",
+            "pub fn pin(expected: Writer<'_>) -> Result<Self, Unavailable>",
+            "pub fn restore(app: AppId<'_>, bytes: &[u8]) -> Result<Self, Unavailable>",
+            "pub fn writer(&self) -> Result<Writer<'_>, Unavailable>"
+          ],
+          "implementations": [
+            "impl Clone for PinnedWriter"
+          ],
+          "kind": "struct",
+          "signature": "pub struct PinnedWriter { /* private fields */ }"
+        },
+        "owners::Unavailable": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Unavailable",
+            "impl Copy for Unavailable",
+            "impl Debug for Unavailable",
+            "impl Display for Unavailable",
+            "impl Eq for Unavailable",
+            "impl Error for Unavailable",
+            "impl PartialEq for Unavailable",
+            "impl StructuralPartialEq for Unavailable"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Unavailable;"
+        },
+        "owners::Writer": {
+          "associated": [
+            "pub const fn document(self) -> &'a Value",
+            "pub const fn id(self) -> &'a str",
+            "pub const fn tree(self) -> &'a str",
+            "pub fn check(self, point: Address<'_>, head: &[u8]) -> Result<(), Unavailable>",
+            "pub fn contains(self, point: Address<'_>) -> bool",
+            "pub fn read(v: &'a Value) -> Result<Self, Unavailable>"
+          ],
+          "implementations": [
+            "impl<'a> Clone for Writer<'a>",
+            "impl<'a> Copy for Writer<'a>",
+            "impl<'a> Eq for Writer<'a>",
+            "impl<'a> PartialEq for Writer<'a>",
+            "impl<'a> StructuralPartialEq for Writer<'a>"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Writer<'a> { /* private fields */ }"
+        },
+        "records::ExpectedCommit": {
+          "associated": [
+            "pub const fn version(&self) -> u64",
+            "pub fn arguments_hash(&self) -> &str",
+            "pub fn compare(&self, receipt: &Receipt) -> bool",
+            "pub fn prepare_receipt( &self, id: &str, committed_at: &str, event_id: Option<&str>, ) -> Result<Receipt, InvalidMessage>",
+            "pub fn request_hash(&self) -> &str",
+            "pub fn restore(bytes: &[u8]) -> Result<Self, InvalidMessage>",
+            "pub fn to_json(&self) -> Value"
+          ],
+          "implementations": [
+            "impl Clone for ExpectedCommit",
+            "impl Debug for ExpectedCommit",
+            "impl Eq for ExpectedCommit",
+            "impl PartialEq for ExpectedCommit",
+            "impl StructuralPartialEq for ExpectedCommit"
+          ],
+          "kind": "struct",
+          "signature": "pub struct ExpectedCommit { /* private fields */ }"
+        },
+        "records::Receipt": {
+          "associated": [
+            "pub const fn version(&self) -> u64",
+            "pub fn committed_at(&self) -> &str",
+            "pub fn decode(bytes: &[u8]) -> Result<Self, InvalidMessage>",
+            "pub fn event_id(&self) -> Option<&str>",
+            "pub fn id(&self) -> &str",
+            "pub fn to_json(&self) -> Value"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Receipt { /* private fields */ }"
+        },
+        "records::Write": {
+          "associated": [
+            "pub fn bind( &self, r: &Request<'_>, args: &Value, ) -> Result<ExpectedCommit, InvalidMessage>",
+            "pub fn bind_at( &self, r: &Request<'_>, grant: &Grant, args: &Value, ) -> Result<ExpectedCommit, InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Write<'a> { pub target_argument: &'a str, pub key_argument: Option<&'a str>, pub key: &'a str, pub expected_version: u64, pub if_match: Option<&'a str>, pub accepts_if_match: bool, }"
+        },
+        "records::is_prepared": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn is_prepared(key: &str) -> bool"
+        },
+        "records::prepare_key": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn prepare_key( r: &Request<'_>, grant: &Grant, version: u64, ) -> Result<String, InvalidMessage>"
+        },
+        "records::record_etag": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn record_etag(version: u64) -> Result<String, InvalidMessage>"
+        },
+        "records::strong_etag": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn strong_etag(tag: &str) -> bool"
+        },
+        "records::valid_operation_key": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn valid_operation_key(key: &str) -> bool"
+        },
+        "routing::layout": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn layout(v: &Value) -> Result<Geometry, InvalidMessage>"
+        },
+        "routing::layout_json": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn layout_json(g: &Geometry) -> Value"
+        },
+        "routing::partition": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn partition(v: &Value) -> Result<RangeDirectory<'_>, InvalidMessage>"
+        },
+        "routing::partition_json": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn partition_json(v: &RangeDirectory<'_>) -> Value"
+        },
+        "routing::reviewed": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn reviewed( v: &Value, app: AppId<'_>, domain: &str, revision: u64, ) -> Result<Geometry, InvalidMessage>"
+        },
+        "scope::InvalidScope": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for InvalidScope",
+            "impl Copy for InvalidScope",
+            "impl Debug for InvalidScope",
+            "impl Display for InvalidScope",
+            "impl Eq for InvalidScope",
+            "impl Error for InvalidScope",
+            "impl PartialEq for InvalidScope",
+            "impl StructuralPartialEq for InvalidScope"
+          ],
+          "kind": "struct",
+          "signature": "pub struct InvalidScope;"
+        },
+        "scope::Scope": {
+          "associated": [
+            "pub const ALL: &'static [Self]",
+            "pub const fn name(self) -> &'static str",
+            "pub const fn personal(self) -> bool"
+          ],
+          "implementations": [
+            "impl Clone for Scope",
+            "impl Copy for Scope",
+            "impl Debug for Scope",
+            "impl Eq for Scope",
+            "impl FromStr for Scope",
+            "impl Hash for Scope",
+            "impl PartialEq for Scope",
+            "impl Serialize for Scope",
+            "impl StructuralPartialEq for Scope",
+            "impl<'de> Deserialize<'de> for Scope"
+          ],
+          "kind": "enum",
+          "signature": "#[non_exhaustive] pub enum Scope { OpenId, Profile, Email, OfflineAccess, OrgRead, OrgAdmin, EventsPublish, EventsSubscribe, EventsRead, ContextRead, ContextWrite, AgentsRead, AgentsAct, WalletRead, WalletCharge, WalletGovern, CardsPay, DriveRead, DriveWrite, DriveApp, RealtimeSubscribe, ConnectionsRead, ConnectionsUse, ResearchRead, ResearchRun, CatalogCall, MessagingRead, MessagingSend, }"
+        },
+        "scope::Scopes": {
+          "associated": [
+            "pub const fn contains(self, scope: Scope) -> bool",
+            "pub const fn covers(self, needs: Self) -> bool",
+            "pub const fn intersection(self, other: Self) -> Self",
+            "pub const fn is_empty(self) -> bool",
+            "pub fn iter(self) -> impl Iterator<Item = Scope>",
+            "pub fn of(items: &[Scope]) -> Self"
+          ],
+          "implementations": [
+            "impl Clone for Scopes",
+            "impl Copy for Scopes",
+            "impl Debug for Scopes",
+            "impl Default for Scopes",
+            "impl Eq for Scopes",
+            "impl FromStr for Scopes",
+            "impl PartialEq for Scopes",
+            "impl StructuralPartialEq for Scopes"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Scopes(/* private fields */);"
+        },
+        "status::App": {
+          "associated": [
+            "pub const fn catalog(&self) -> &Catalog<'a>",
+            "pub fn deferred<'b, S: Store>( &'b self, store: &'b mut S, address: Address<'b>, ) -> Result<impl Endpoint + 'b, Refused>where 'a: 'b,",
+            "pub fn endpoint<'b, T: Source>( &'b self, tx: &'b T, address: Address<'b>, ) -> Result<impl Endpoint + 'b, Refused>where 'a: 'b,"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct App<'a> { /* private fields */ }"
+        },
+        "status::Authority": {
+          "associated": [],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Authority<'a> { pub verifier: &'a Verifier, pub installation: &'a Snapshot, pub enrollment: Enrollment<'a>, }"
+        },
+        "status::Definition": {
+          "associated": [
+            "pub fn propose(self) -> Result<Proposal<'a>, InvalidMessage>"
+          ],
+          "implementations": [
+            "impl<'a> Clone for Definition<'a>",
+            "impl<'a> Copy for Definition<'a>"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Definition<'a> { pub id: &'a str, pub name: &'a str, pub description: &'a str, pub origin: &'a str, pub kind: &'a str, pub collection: &'a str, pub tool_description: &'a str, pub states: &'a [&'a str], pub agents: bool, }"
+        },
+        "status::Proposal": {
+          "associated": [
+            "pub fn contract(&self) -> &str",
+            "pub fn digest(&self) -> &str",
+            "pub fn reviewed(self, expected: &str) -> Result<App<'a>, InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Proposal<'a> { /* private fields */ }"
+        },
+        "status::Row": {
+          "associated": [],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Row<'a> { pub address: Address<'a>, pub installation_id: &'a str, pub state: &'a str, pub version: u64, }"
+        },
+        "status::Source": {
+          "associated": [],
+          "implementations": [],
+          "kind": "trait",
+          "signature": "pub trait Source: Controls { fn current(&self, principal: &Principal) -> Result<Authority<'_>, Refused>; fn load( &self, address: Address<'_>, installation_id: &str, ) -> Result<Option<Row<'_>>, Refused>; fn attempt( &self, _request: &Request<'_>, key: Option<&str>, ) -> Result<(), Refused> { ... } }"
+        },
+        "status::Store": {
+          "associated": [],
+          "implementations": [
+            "impl<S: Store + ?Sized> Store for &mut S"
+          ],
+          "kind": "trait",
+          "signature": "pub trait Store { type Read<'tx>: Transaction where Self: 'tx; fn begin( &mut self, request: &Request<'_>, ) -> Result<Self::Read<'_>, Refused>; }"
+        },
+        "status::Transaction": {
+          "associated": [],
+          "implementations": [],
+          "kind": "trait",
+          "signature": "pub trait Transaction { fn view(&self) -> &impl Source; fn finish(self) -> Result<(), Refused>; }"
+        },
+        "webhooks::Change": {
+          "associated": [],
+          "implementations": [],
+          "kind": "enum",
+          "signature": "#[non_exhaustive] pub enum Change { Superseded, OtherApplication, InstallationRemoved { generation: Option<u64>, }, OrganizationDeleted, SigningKeyRetired { key_id: String, }, AgentRevoked { agent_id: String, }, Person { user_id: String, version: Option<u64>, reason: Reason, }, }"
+        },
+        "webhooks::Delivery": {
+          "associated": [],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Delivery<'a> { pub content_type: &'a [&'a str], pub subscription: &'a [&'a str], pub signature: &'a [&'a str], pub body: &'a [u8], }"
+        },
+        "webhooks::Notice": {
+          "associated": [
+            "pub fn body_reference(&self) -> &str",
+            "pub fn change<'a>( &'a self, current: &Snapshot, now: u64, ) -> Result<&'a Change, Refused>",
+            "pub fn event_id(&self) -> &str",
+            "pub fn subscription(&self) -> &str",
+            "pub fn workspace(&self) -> &str"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Notice { /* private fields */ }"
+        },
+        "webhooks::Reason": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Reason",
+            "impl Copy for Reason",
+            "impl Debug for Reason",
+            "impl Eq for Reason",
+            "impl PartialEq for Reason",
+            "impl StructuralPartialEq for Reason"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Reason { Removed, Erased, RoleChanged, TeamsChanged, }"
+        },
+        "webhooks::Receiver": {
+          "associated": [
+            "pub fn new( snapshot: &Snapshot, subscription: &str, secret: &str, window: u64, ) -> Result<Self, Refused>",
+            "pub fn verify(&self, d: &Delivery<'_>, now: u64) -> Result<Notice, Refused>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Receiver { /* private fields */ }"
+        },
+        "webhooks::SIGNATURE": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const SIGNATURE: &str = \"admetos-signature\";"
+        },
+        "webhooks::SUBSCRIPTION": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const SUBSCRIPTION: &str = \"admetos-subscription\";"
+        },
+        "webhooks::WINDOW": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const WINDOW: u64 = 300;"
+        },
+        "wire::InvalidMessage": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for InvalidMessage",
+            "impl Copy for InvalidMessage",
+            "impl Debug for InvalidMessage",
+            "impl Display for InvalidMessage",
+            "impl Eq for InvalidMessage",
+            "impl Error for InvalidMessage",
+            "impl PartialEq for InvalidMessage",
+            "impl StructuralPartialEq for InvalidMessage"
+          ],
+          "kind": "struct",
+          "signature": "pub struct InvalidMessage;"
+        },
+        "wire::MAX_BYTES": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_BYTES: usize = 524_288;"
+        },
+        "wire::MAX_INTEGER": {
+          "associated": [],
+          "implementations": [],
+          "kind": "constant",
+          "signature": "pub const MAX_INTEGER: u64 = 9_007_199_254_740_991;"
+        },
+        "wire::arguments_hash": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn arguments_hash(value: &Value) -> Result<String, InvalidMessage>"
+        },
+        "wire::canonical": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn canonical(value: &Value) -> Result<String, InvalidMessage>"
+        },
+        "wire::parse": {
+          "associated": [],
+          "implementations": [],
+          "kind": "fn",
+          "signature": "pub fn parse(raw: &[u8]) -> Result<Value, InvalidMessage>"
+        },
+        "workload::Collector": {
+          "associated": [
+            "pub fn add(&mut self, r: Report) -> Result<(), InvalidMessage>",
+            "pub fn finish(self) -> Result<Plan, InvalidMessage>",
+            "pub fn receive(&mut self, bytes: &[u8]) -> Result<(), InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Collector<'a> { /* private fields */ }"
+        },
+        "workload::Hold": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Hold",
+            "impl Copy for Hold",
+            "impl Debug for Hold",
+            "impl Eq for Hold",
+            "impl PartialEq for Hold",
+            "impl Serialize for Hold",
+            "impl StructuralPartialEq for Hold"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Hold { OverloadedHome, ChangeLimit, LayoutLimit, }"
+        },
+        "workload::Partition": {
+          "associated": [
+            "pub fn add(&mut self, home: Home, units: &[u64]) -> Result<(), InvalidMessage>",
+            "pub fn finish(self) -> Result<Report, InvalidMessage>"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Partition<'a> { /* private fields */ }"
+        },
+        "workload::Plan": {
+          "associated": [
+            "pub fn to_json(&self) -> Value"
+          ],
+          "implementations": [
+            "impl Clone for Plan",
+            "impl Debug for Plan",
+            "impl Eq for Plan",
+            "impl PartialEq for Plan",
+            "impl StructuralPartialEq for Plan"
+          ],
+          "kind": "enum",
+          "signature": "pub enum Plan { Incomplete { homes: u32, units: Vec<u64>, }, Hold { reason: Hold, stats: Stats, }, Fits { stats: Stats, }, Review { expected_revision: u64, proposed: Geometry, stats: Stats, }, }"
+        },
+        "workload::Reading": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Reading",
+            "impl Debug for Reading",
+            "impl Eq for Reading",
+            "impl PartialEq for Reading",
+            "impl Serialize for Reading",
+            "impl StructuralPartialEq for Reading"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Reading { pub name: String, pub capacity: u64, pub units: u64, pub peak_before: u64, pub peak_after: u64, }"
+        },
+        "workload::Report": {
+          "associated": [
+            "pub fn to_json(&self) -> Value"
+          ],
+          "implementations": [
+            "impl Clone for Report",
+            "impl Debug for Report",
+            "impl Eq for Report",
+            "impl PartialEq for Report",
+            "impl StructuralPartialEq for Report"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Report { /* private fields */ }"
+        },
+        "workload::Stats": {
+          "associated": [],
+          "implementations": [
+            "impl Clone for Stats",
+            "impl Debug for Stats",
+            "impl Eq for Stats",
+            "impl PartialEq for Stats",
+            "impl Serialize for Stats",
+            "impl StructuralPartialEq for Stats"
+          ],
+          "kind": "struct",
+          "signature": "pub struct Stats { pub homes: u32, pub required_splits: u32, pub overloaded_homes: u32, pub examples: Vec<u32>, pub metrics: Vec<Reading>, }"
+        },
+        "workload::Survey": {
+          "associated": [
+            "pub fn collect(&self) -> Collector<'_>",
+            "pub fn combine( &self, left: Report, right: Report, ) -> Result<Report, InvalidMessage>",
+            "pub fn decode(&self, bytes: &[u8]) -> Result<Report, InvalidMessage>",
+            "pub fn open(bytes: &[u8]) -> Result<Self, InvalidMessage>",
+            "pub fn partition(&self, prefix: Cell) -> Partition<'_>",
+            "pub fn review( &self, reports: impl IntoIterator<Item = Report>, ) -> Result<Plan, InvalidMessage>",
+            "pub fn window_hash(&self) -> &str"
+          ],
+          "implementations": [],
+          "kind": "struct",
+          "signature": "pub struct Survey { /* private fields */ }"
+        }
+      },
+      "reexports": {
+        "crate": [
+          "pub use admetos_geometry as geometry;"
+        ]
+      }
+    }
+  },
+  "inventoryVersion": 1,
+  "release": "0.1.0-preview.1"
+}

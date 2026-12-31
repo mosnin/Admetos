@@ -68,6 +68,36 @@ describe("access tokens", () => {
     const mediaType = await base().setProtectedHeader({ alg: "EdDSA", typ: "application/at+jwt" }).setIssuer(ISS).setAudience(EVENTS_AUDIENCE).sign(privateKey);
     expect((await v.verifyAccessToken(mediaType)).sub).toBe("usr_abc12345");
   });
+  it("accepts only live access claims, bounds actor depth and never exposes a rejected payload", async () => {
+    const { privateKey, jwks } = await keys();
+    const v = admetosVerifier({ audience: EVENTS_AUDIENCE, jwks });
+    const now = Math.floor(Date.now() / 1000);
+    const token = (extra: Record<string, unknown>, start = now, end = now + 240) =>
+      new SignJWT({ org, client_id: "demo", scope: "openid", ...extra })
+        .setProtectedHeader({ alg: "EdDSA", typ: "at+jwt" }).setIssuer(ISS).setSubject("usr_private_value")
+        .setAudience(EVENTS_AUDIENCE).setJti("jti-12345678").setIssuedAt(start).setExpirationTime(end).sign(privateKey);
+    let act: unknown = { sub: "actor" };
+    for (let depth = 1; depth < 10; depth++) act = { sub: "actor", act };
+    await expect(v.verifyAccessToken(await token({ act }))).resolves.toMatchObject({ act });
+    await expect(v.verifyAccessToken(await token({ act: { sub: "actor", act } }))).rejects.toThrow(/actor chain/);
+    await expect(v.verifyAccessToken(await token({ agent: { id: "agt_abcdefgh" } }))).rejects.toThrow(/agent/);
+    await expect(v.verifyAccessToken(await token({}, now + 120))).rejects.toThrow(/invalid/);
+    const recent = await token({}, now - 120, now - 1);
+    await expect(v.verifyAccessToken(recent)).resolves.toHaveProperty("exp", now - 1);
+    const strict = admetosVerifier({ audience: EVENTS_AUDIENCE, jwks, clockToleranceSeconds: 0 });
+    await expect(strict.verifyAccessToken(recent)).rejects.toThrow(/invalid/);
+    await expect(strict.verifyAccessToken(await token({}, now + 12))).rejects.toThrow(/invalid/);
+    for (const n of [-1, 31, 0.5, NaN, Infinity]) {
+      expect(() => admetosVerifier({ audience: EVENTS_AUDIENCE, jwks, clockToleranceSeconds: n })).toThrow(/tolerance/);
+    }
+    const expired = await token({}, now - 300, now - 120);
+    const err = await v.verifyAccessToken(expired).catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toHaveProperty("payload");
+    expect(err).not.toHaveProperty("cause");
+    expect(String(err)).not.toContain("private_value");
+  });
+
   it("verifies back-channel logout tokens and refuses ones with a nonce", async () => {
     const { privateKey, jwks } = await keys();
     const events = { "http://schemas.openid.net/event/backchannel-logout": {} };
@@ -150,6 +180,8 @@ describe("events client", () => {
   function bus() {
     const calls: { url: string; headers: Headers; body: unknown }[] = [];
     const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.redirect).toBe("manual");
+      expect(init?.credentials).toBe("omit");
       calls.push({ url: String(input), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
       return Response.json({ accepted: [e.id] });
     }) as typeof globalThis.fetch;
@@ -231,7 +263,7 @@ describe("deviceLogin", () => {
       requests.push({ url, body });
       const json = (status: number, value: unknown) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
       if (url.endsWith("/.well-known/openid-configuration")) {
-        return json(200, { device_authorization_endpoint: `${ISS}/device/code`, token_endpoint: `${ISS}/oauth2/token` });
+        return json(200, { issuer: ISS, device_authorization_endpoint: `${ISS}/device/code`, token_endpoint: `${ISS}/oauth2/token` });
       }
       if (url.endsWith("/device/code")) {
         return json(200, { device_code: "dc", user_code: "ABCD-EFGH", verification_uri: `${ISS}/device`, verification_uri_complete: `${ISS}/device?user_code=ABCD-EFGH`, expires_in: 600, interval: 5, ...deviceCode });
@@ -397,6 +429,26 @@ describe("agent tokens", () => {
     await expect(verifyAgentToken(personToken, opts)).rejects.toThrow(/not an agent token/);
     await expect(verifyAgentToken(await iss.sign({}, { aud: appAudience("stored") }), opts)).rejects.toThrow();
     await expect(verifyAgentToken(await iss.sign({}, { ttl: 3600 }), opts)).rejects.toThrow(/lifetime/);
+    for (const invalid of [
+      { app: "other" }, { sid: "session" }, { act: { sub: "actor" } },
+      { scope: "org:admin" }, { scope: "constructor" }, { scope: "" },
+      { org: { ...agentOrg, membershipVersion: 3 } },
+      { org: { ...agentOrg, installation: { id: "inst", generation: 1 } } },
+      { org: { ...agentOrg, teams: ["team_staff"] } },
+    ]) await expect(verifyAgentToken(await iss.sign(invalid), opts)).rejects.toThrow(/not an agent/);
+    const now = Math.floor(Date.now() / 1000);
+    for (const [iat, exp] of [[now + 90, now + 180], [now - 120, now - 1], [now + 2, now + 1]] as const) {
+      const token = await new SignJWT({ client_id: "govern-client", app: "govern", scope: "context:read", org: agentOrg, agent })
+        .setProtectedHeader({ alg: "EdDSA", kid: "k1", typ: "at+jwt" }).setIssuer(ISS)
+        .setSubject(`agent:${agent.id}`).setAudience(AUD).setJti("jti-12345678")
+        .setIssuedAt(iat).setExpirationTime(exp).sign(iss.privateKey);
+      if (exp < now) {
+        await expect(verifyAgentToken(token, opts)).resolves.toHaveProperty("exp", exp);
+        await expect(verifyAgentToken(token, { ...opts, clockToleranceSeconds: 0 })).rejects.toThrow(/invalid/);
+      } else {
+        await expect(verifyAgentToken(token, opts)).rejects.toThrow(/lifetime/);
+      }
+    }
     await expect(verifyAgentToken(await iss.sign({}, { sub: "agent:agt_someone1234" }), opts)).rejects.toThrow(/not an agent token/);
     await expect(verifyAgentToken(await iss.sign({}, { typ: "JWT" }), opts)).rejects.toThrow();
   });

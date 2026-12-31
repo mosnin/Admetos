@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { AgentId } from "./ids.js";
 import type { ToolPolicyDeclaration } from "./policy.js";
 
@@ -226,7 +226,7 @@ export const CARD_TOOLS: readonly ToolPolicyDeclaration[] = [
     name: "pay",
     effect: "external",
     areas: ["billing"],
-    // Its answer carries the checkout token minted for the paying agent: passed on unscrubbed (ADR 0075).
+    // Deliver a new checkout token once. Known service credentials stay filtered (ADRs 0075 and 0080).
     credential: true,
     cardinality: { records: 1, recipients: 1 },
     facts: [

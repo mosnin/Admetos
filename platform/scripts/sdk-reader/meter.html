@@ -1,0 +1,21 @@
+<figure class="screen survey" id="meter-load" aria-labelledby="meter-load-title" data-squircle>
+  <div class="meter-head">
+    <strong id="meter-load-title">When can the last read start?</strong>
+    <label>Receipts to check
+      <select id="meter-jobs" data-squircle></select>
+    </label>
+  </div>
+  <p>Start with full buckets. Each read needs room under the app limit and the workspace limit. Select a distribution to see which one binds.</p>
+  <div class="meter-keys" aria-hidden="true"><span>Distribution</span><span>Start now</span><span>Last admission</span></div>
+  <div id="meter-rows" role="group" aria-label="Compare how reads are distributed"></div>
+  <div role="status" aria-atomic="true" id="meter-result">
+    <p id="meter-reason"></p>
+    <dl class="stats">
+      <div><dt>Workspaces</dt><dd id="meter-orgs"></dd></div>
+      <div><dt>App installations</dt><dd id="meter-apps"></dd></div>
+      <div><dt>Reads waiting</dt><dd id="meter-waiting"></dd></div>
+      <div><dt>Average delay</dt><dd id="meter-delay"></dd></div>
+    </dl>
+  </div>
+  <figcaption>Bars compare delays to the last admission at this volume. The <a href="#data~evidence/meter-load-node24.json">28 local schedules</a> simulate the default quota rules. Average delays of a minute or more round to the nearest second. Storage, network and processing add time.</figcaption>
+</figure>

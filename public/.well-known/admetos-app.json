@@ -1,0 +1,15 @@
+{
+  "$schema": "https://admetos.org/schemas/admetos.app.schema.json",
+  "manifestVersion": 1,
+  "id": "admetos",
+  "name": "Admetos",
+  "description": "Your files, agents and work across connected Admetos products, with one account and workspace.",
+  "homepage": "https://admetos.si/dashboard",
+  "publisher": { "name": "Admetos", "url": "https://admetos.org", "firstParty": true },
+  "auth": {
+    "redirectUris": ["https://admetos.si/auth/callback"],
+    "postLogoutRedirectUris": ["https://admetos.si"],
+    "backchannelLogoutUri": "https://admetos.si/auth/backchannel-logout",
+    "scopes": ["openid", "profile", "email", "offline_access", "org:read", "events:read", "realtime:subscribe", "wallet:read", "connections:read"]
+  }
+}

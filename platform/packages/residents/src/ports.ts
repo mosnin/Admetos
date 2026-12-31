@@ -152,6 +152,12 @@ export interface EffectEntry {
 }
 
 export interface TurnRecord {
+  /** Present on turns with a transactional claim and a single current effect pointer. */
+  ledgerVersion?: 1;
+  /** Live only between claiming an effect and committing its result or closing the turn. */
+  sending?: string;
+  /** Whether any effect was ever recorded. A failed turn may retry only with an empty ledger. */
+  hasEffects?: true;
   id: string;
   resident: string;
   org: string;
@@ -169,6 +175,11 @@ export interface TurnRecord {
   startedAt: number;
   endedAt?: number;
   holdId?: string;
+  /** Last paid provider step, only for a wallet with a live hold check. No prompt, price table or token. */
+  meter?: { key: string; agentId: string } & (
+    | { phase: "calling" }
+    | { phase: "capturing" | "accounted"; micros: number }
+  );
   traceId: string;
   /** Why it ended other than `completed`, in a sentence. */
   note?: string;
@@ -189,11 +200,17 @@ export interface ResidentStore {
   put(r: ResidentRecord, expected: number | null): Promise<boolean>;
   list(org: string): Promise<ResidentRecord[]>;
   getTurn(id: string): Promise<TurnRecord | null>;
-  putTurn(t: TurnRecord): Promise<void>;
+  /** Start a turn and consume its wakes in one transaction. */
+  claimTurn(resident: ResidentRecord, expected: number, turn: TurnRecord): Promise<boolean>;
+  /** Progress is conditional on this turn still being open. A terminal row cannot be replaced. */
+  putTurn(t: TurnRecord): Promise<boolean>;
+  /** Close a turn and any outstanding effect once. Give back eligible failed wakes in the same commit. */
+  settleTurn(turn: TurnRecord, outcome: TurnOutcome, now: number, recovery: boolean, retry?: readonly PendingWake[]):
+    Promise<{ resident: ResidentRecord; turn: TurnRecord; dropped?: WakeKind[] } | null>;
   turns(resident: string, limit: number): Promise<TurnRecord[]>;
   getEffect(key: string): Promise<EffectEntry | null>;
-  /** Write `next` if the stored entry's state is `from` (null: absent). */
-  casEffect(next: EffectEntry, from: EffectState | null): Promise<boolean>;
+  /** Conditional on the active turn and prior state. A new send also needs the current epoch. */
+  casEffect(next: EffectEntry, from: EffectState | null, toolCalls?: number): Promise<boolean>;
   effects(turn: string): Promise<EffectEntry[]>;
 }
 
@@ -252,6 +269,29 @@ export interface GatewayPort {
   call(token: string, call: { name: string; arguments: Record<string, unknown>; idempotencyKey: string; untrusted?: TaintLabel }, signal: AbortSignal): Promise<GatewayOutcome>;
 }
 
+/** One step of an optional read-only connection. It owns its catalog and can receive only a complete reply. */
+export interface ResidentReadStep {
+  readonly tools: readonly ToolSpec[];
+  readonly signal: AbortSignal;
+  respond(calls: readonly ToolCall[], effect: string): Promise<GatewayOutcome>;
+  close(): void;
+}
+
+/** Dedicated alternative to a general gateway. No arbitrary name dispatch or shared per-turn slot. */
+export interface ResidentReadPort {
+  openRead(input: {
+    residentId: string;
+    agentId: string;
+    orgId: string;
+    token: string;
+    untrusted?: TaintLabel;
+    signal: AbortSignal;
+    maxResult: number;
+    active(): Promise<boolean>;
+    allowed(name: string): boolean;
+  }): Promise<ResidentReadStep | undefined>;
+}
+
 /**
  * Asking a person (ADR 0071): Messaging sends the question on the person's own
  * channel and claims their reply once. `ask` is idempotent by the question id.
@@ -293,6 +333,8 @@ export interface PrincipalPort {
 
 /** The wallet (billing app): a hold per turn, captured per model call, released at the end. */
 export interface WalletPort {
+  /** Opt in to durable provider checkpoints. The host rechecks before work, including reflection. */
+  checkHold?(req: { org: string; holdId: string; agentId: string; spentMicros: number; signal: AbortSignal }): Promise<boolean>;
   hold(req: { org: string; idempotencyKey: string; micros: number; agentId?: string }): Promise<{ id: string } | { refused: string }>;
   capture(req: { org: string; holdId: string; idempotencyKey: string; micros: number }): Promise<void>;
   release(req: { org: string; holdId: string }): Promise<void>;
@@ -324,7 +366,7 @@ export type ModelPrices = Record<string, { input: number; output: number }>;
 export interface HostDeps {
   store: ResidentStore;
   model: ModelPort;
-  gateway: GatewayPort;
+  gateway: GatewayPort | ResidentReadPort;
   principals: PrincipalPort;
   wallet: WalletPort;
   bus: BusPort;

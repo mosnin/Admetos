@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { PolicyEffect, Sha256Ref, TraceId } from "./policy.js";
 
 /**

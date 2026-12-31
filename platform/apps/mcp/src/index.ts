@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { mcp20260728 } from "@admetos/sdk/mcp";
 import { dohResolver } from "@admetos/sdk/ssrf";
 import { MCP_ORIGIN } from "@admetos/contracts";
 import { httpAccounts } from "./accounts.js";
@@ -10,7 +11,7 @@ import { durableObjectLimiter, memoryLimiter } from "@admetos/sdk/ratelimit";
 import { DEFAULT_GATEWAY_LIMITS, gatewayLimits, type GatewayLimits } from "./limits.js";
 import { httpPolicy } from "./policy.js";
 import { accountsServiceToken, httpApprovals, sharedSecret, type ServiceCredential } from "./govern.js";
-import { durableObjectWaitpoints } from "./waitpoint.js";
+import { durableObjectWaitpoints, HeldCallStore as StoredCall } from "./waitpoint.js";
 import { durableObjectJournal } from "./journal.js";
 import { httpCallEvents } from "./bus.js";
 import { durableObjectTaintLabels, memoryTaintLabels } from "./taint.js";
@@ -21,7 +22,17 @@ import { REPORT_MAX_DAYS, autonomyMeters, autonomyReport, d1MeterStore, type Aut
 // The rate limit counters (ADR 0023): one Durable Object per org, and one per unauthenticated address.
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
 // Held calls waiting for approval (ADR 0026): one Durable Object per handle.
-export { HeldCallStore } from "./waitpoint.js";
+export class HeldCallStore extends StoredCall {
+  constructor(state: DurableObjectState, env: Env) {
+    // Delivery of a recorded outcome uses only a short-lived service grant.
+    // Local shared-secret configurations keep explicit recovery only.
+    const enabled = env.POLICY_URL && env.ISSUER && env.MCP_CLIENT_ID && env.MCP_CLIENT_SECRET && !env.POLICY_SECRET;
+    super(state, {
+      ...(enabled ? { report: httpApprovals({ url: env.POLICY_URL!, credential: credentialFor(env), fetch: outbound }).report } : {}),
+      log: entry => log.info("waitpoint", entry),
+    });
+  }
+}
 export { JournalEntryStore } from "./journal.js";
 // Taint labels (ADR 0040): one Durable Object per principal chain.
 export { TaintLabelStore } from "./taint.js";
@@ -35,6 +46,8 @@ export interface Env extends TracingEnv {
   ISSUER: string;
   /** Public origin; defaults to https://mcp.admetos.org. */
   PUBLIC_ORIGIN?: string;
+  /** Opt-in tools profile for a complete origin. Omit for the established handshake. */
+  MCP_TOOL_REVISION?: string;
   /** The gateway's web client at Accounts (manifest id `mcp`, first party). */
   MCP_CLIENT_ID: string;
   /** Secret binding, never a var. */
@@ -106,7 +119,7 @@ function credentialFor(env: Env): ServiceCredential {
 
 function gatewayFor(env: Env) {
   if (!env.ISSUER || !env.MCP_CLIENT_ID || !env.MCP_CLIENT_SECRET) throw new Error("ISSUER, MCP_CLIENT_ID and MCP_CLIENT_SECRET are required");
-  const key = [env.ISSUER, env.PUBLIC_ORIGIN, env.MCP_CLIENT_ID, env.MCP_CLIENT_SECRET, env.EVENTS_URL, env.RATE_LIMITS, Boolean(env.RATE_LIMITER), env.POLICY_URL, env.POLICY_SECRET, Boolean(env.HELD_CALLS), Boolean(env.TAINT), Boolean(env.JOURNAL)].join("\n");
+  const key = [env.ISSUER, env.PUBLIC_ORIGIN, env.MCP_TOOL_REVISION, env.MCP_CLIENT_ID, env.MCP_CLIENT_SECRET, env.EVENTS_URL, env.RATE_LIMITS, Boolean(env.RATE_LIMITER), env.POLICY_URL, env.POLICY_SECRET, Boolean(env.HELD_CALLS), Boolean(env.TAINT), Boolean(env.JOURNAL)].join("\n");
   const metered = metersFor(env);
   if (cached?.key !== key || cached.meters !== metered) {
     // Fail closed, loudly: without a decision point the gateway lists tools but runs none.
@@ -118,6 +131,7 @@ function gatewayFor(env: Env) {
     cached = {
       key,
       gateway: createGateway({
+        ...(env.MCP_TOOL_REVISION === mcp20260728.version ? { mcp: mcp20260728 } : {}),
         origin: env.PUBLIC_ORIGIN || MCP_ORIGIN,
         issuer: env.ISSUER,
         verify: gatewayTokenVerifier({ issuer: env.ISSUER }),

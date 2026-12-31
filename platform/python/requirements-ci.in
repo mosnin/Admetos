@@ -1,0 +1,5 @@
+# Optional gateway interop and strict generated-client checks only.
+# Regenerate with uv pip compile --python-version 3.12 --generate-hashes --no-annotate --no-header.
+httpx==0.28.1
+PyJWT[crypto]==2.15.1
+mypy==2.5.0

@@ -1,0 +1,220 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "samples": [
+    {
+      "pattern": "distinct",
+      "n": 5,
+      "results": [
+        {
+          "depth": 0,
+          "accepted": 5,
+          "refused": 0,
+          "peakOffered": 5,
+          "peakHeld": 1,
+          "occupied": 1,
+          "digest": "883ff14da326b78e7a8d382af0740d0aec4681c750f52fc9f3d13d9d07c70138"
+        },
+        {
+          "depth": 3,
+          "accepted": 5,
+          "refused": 0,
+          "peakOffered": 1,
+          "peakHeld": 1,
+          "occupied": 5,
+          "digest": "d84dc7dc492ac32bec276b27a3e888f6036dfb727a7dae0afe95d2684d2429bd"
+        },
+        {
+          "depth": 12,
+          "accepted": 5,
+          "refused": 0,
+          "peakOffered": 1,
+          "peakHeld": 1,
+          "occupied": 5,
+          "digest": "9730898c2079450bbd6fa6839aaf382e38e2afc469ab5cb6be43cee85349432d"
+        }
+      ]
+    },
+    {
+      "pattern": "same",
+      "n": 5,
+      "results": [
+        {
+          "depth": 0,
+          "accepted": 5,
+          "refused": 0,
+          "peakOffered": 5,
+          "peakHeld": 1,
+          "occupied": 1,
+          "digest": "883ff14da326b78e7a8d382af0740d0aec4681c750f52fc9f3d13d9d07c70138"
+        },
+        {
+          "depth": 3,
+          "accepted": 5,
+          "refused": 0,
+          "peakOffered": 5,
+          "peakHeld": 1,
+          "occupied": 1,
+          "digest": "a40ea4c6579798b4ad445362d8e63038811d9f068aa450dd6db0760723e3ea8d"
+        },
+        {
+          "depth": 12,
+          "accepted": 5,
+          "refused": 0,
+          "peakOffered": 5,
+          "peakHeld": 1,
+          "occupied": 1,
+          "digest": "0115f3dfe010cd42f92411ca02a6876e3d1c18b688e209d1f4d7a51352fa2854"
+        }
+      ]
+    },
+    {
+      "pattern": "mixed",
+      "n": 5,
+      "results": [
+        {
+          "depth": 0,
+          "accepted": 4,
+          "refused": 1,
+          "peakOffered": 5,
+          "peakHeld": 2,
+          "occupied": 1,
+          "digest": "de28db2cfb2d726e1d0ec6ac07c47cc9cdc58d04aa9dfc7d6f774bc5d24f8b10"
+        },
+        {
+          "depth": 3,
+          "accepted": 4,
+          "refused": 1,
+          "peakOffered": 2,
+          "peakHeld": 1,
+          "occupied": 4,
+          "digest": "0b9b8d52ff07c6b33d7d2f1831779ae5fcb36d054a182d184ce6832ba4c58d02"
+        },
+        {
+          "depth": 12,
+          "accepted": 4,
+          "refused": 1,
+          "peakOffered": 2,
+          "peakHeld": 1,
+          "occupied": 4,
+          "digest": "6b5a1e724f99cfb883d21a8e531d43dc48462b86559eec09537175573047af0c"
+        }
+      ]
+    },
+    {
+      "pattern": "distinct",
+      "n": 1000000,
+      "results": [
+        {
+          "depth": 0,
+          "accepted": 1000000,
+          "refused": 0,
+          "peakOffered": 1000000,
+          "peakHeld": 1,
+          "occupied": 1,
+          "digest": "c8b1e0ac22a093f78d723860424e71c11b8f12b9c03bc84daf1e3eb478a7d310"
+        },
+        {
+          "depth": 3,
+          "accepted": 1000000,
+          "refused": 0,
+          "peakOffered": 125605,
+          "peakHeld": 1,
+          "occupied": 8,
+          "digest": "9c796ad7f7b87c8ed438f9703f7d967ceeefded36f0c673ef5c708ce943f16ac"
+        },
+        {
+          "depth": 12,
+          "accepted": 1000000,
+          "refused": 0,
+          "peakOffered": 296,
+          "peakHeld": 1,
+          "occupied": 4096,
+          "digest": "0cbdc2364b4c48b6106b5b7ba85a6c150089bd095853dc82f111b413cf2be4c0"
+        }
+      ]
+    },
+    {
+      "pattern": "same",
+      "n": 1000000,
+      "results": [
+        {
+          "depth": 0,
+          "accepted": 1000000,
+          "refused": 0,
+          "peakOffered": 1000000,
+          "peakHeld": 1,
+          "occupied": 1,
+          "digest": "c8b1e0ac22a093f78d723860424e71c11b8f12b9c03bc84daf1e3eb478a7d310"
+        },
+        {
+          "depth": 3,
+          "accepted": 1000000,
+          "refused": 0,
+          "peakOffered": 1000000,
+          "peakHeld": 1,
+          "occupied": 1,
+          "digest": "d835f086a1f84051b658880169e0da719a539b48910b58bd021024ccc4cc9e20"
+        },
+        {
+          "depth": 12,
+          "accepted": 1000000,
+          "refused": 0,
+          "peakOffered": 1000000,
+          "peakHeld": 1,
+          "occupied": 1,
+          "digest": "9e348cb20f03117d5de0a9cf98c8e900e5d26130a6ee58e49f3e95c29db62975"
+        }
+      ]
+    },
+    {
+      "pattern": "mixed",
+      "n": 1000000,
+      "results": [
+        {
+          "depth": 0,
+          "accepted": 656151,
+          "refused": 343849,
+          "peakOffered": 1000000,
+          "peakHeld": 2,
+          "occupied": 1,
+          "digest": "ff8b453c3ce818227e33012f8c57f5d1f283a865a200093692aa6f932d270c5f"
+        },
+        {
+          "depth": 3,
+          "accepted": 656151,
+          "refused": 343849,
+          "peakOffered": 343850,
+          "peakHeld": 1,
+          "occupied": 8,
+          "digest": "e2306e36e403c6547ecbbab8a04219537ffbf648eeb8da7dc954ec5ae01644c4"
+        },
+        {
+          "depth": 12,
+          "accepted": 656151,
+          "refused": 343849,
+          "peakOffered": 250193,
+          "peakHeld": 1,
+          "occupied": 4096,
+          "digest": "161f3c1f1213aceac5e7af8472bc9a2b28aa32e3702f39cd8f5cb01cb5fd147c"
+        }
+      ]
+    }
+  ],
+  "attempts": [
+    {
+      "n": 5,
+      "series": 2,
+      "bytes": 1109
+    },
+    {
+      "n": 1000000,
+      "series": 2,
+      "bytes": 1122
+    }
+  ],
+  "histories": {
+    "count": 16878,
+    "digest": "1b853edd74751f807838b0083e945d44fb3a67210c9ccdc23c5d988ed53edb65"
+  }
+}

@@ -10,6 +10,8 @@ import {
   TOKEN_EXCHANGE_GRANT,
 } from "@admetos/contracts";
 import { admetosVerifier, mintAgentToken, pkcePair, verifyAgentToken } from "@admetos/sdk";
+import { exchangeToken } from "@admetos/sdk/auth";
+import { bumpMembershipVersion } from "../src/security.js";
 import { setAgentStatus } from "../src/agents.js";
 import { installFirstPartyApp, type RegisteredApp } from "../src/clients.js";
 import { uninstall } from "../src/installations.js";
@@ -112,9 +114,9 @@ function exchange(env: Env, client: RegisteredApp, subject: string, appId: strin
   );
 }
 
-async function catalog(env: Env, token: string) {
-  const res = await env.app.request(`${ISSUER}/mcp/apps`, { headers: { authorization: `Bearer ${token}` } });
-  return { status: res.status, json: (await res.json()) as { apps?: { id: string; mcp: string; scopes: string[]; tools?: unknown[] }[]; org?: { slug: string } } };
+async function catalog(env: Env, token: string, query = "") {
+  const res = await env.app.request(`${ISSUER}/mcp/apps${query}`, { headers: { authorization: `Bearer ${token}` } });
+  return { status: res.status, json: (await res.json()) as { apps?: { id: string; mcp: string; scopes: string[]; tools?: unknown[]; catalogBinding: string; installationBinding: string }[]; org?: { slug: string } } };
 }
 
 async function jwks(env: Env) {
@@ -282,11 +284,62 @@ describe("a person through the gateway", () => {
     expect(json.org?.slug).toBe("acme");
     expect(json.apps?.map((a) => a.id)).toEqual(["operate", "stored"]);
     expect(json.apps?.[0]?.mcp).toBe("https://operate.example.com/api/mcp");
+    for (const id of ["operate", "stored", "notes", "missing", "govern"]) {
+      expect(await catalog(w.env, token, "?app=" + id)).toEqual({ status: 200, json: { ...json, apps: json.apps?.filter((app) => app.id === id) } });
+    }
+    for (const query of ["?app=", "?app=unknown%2Fapp", "?app=operate&app=stored", "?app=operate&app=operate"]) {
+      expect((await catalog(w.env, token, query)).status).toBe(400);
+    }
+    expect((await catalog(w.env, "not-a-token", "?app=operate")).status).toBe(401);
     expect(json.apps?.[0]?.scopes.sort()).toEqual(["context:read", "context:write", "events:publish", "org:read"]);
     // What the installed manifest declares each tool does, for the gateway's policy check (ADR 0025).
     expect(json.apps?.[0]?.tools).toEqual(OPERATE_TOOLS);
     expect(json.apps?.[1]?.tools).toEqual([]);
     expect((await catalog(w.env, "not-a-token")).status).toBe(401);
+  });
+
+  it("refuses stale membership at catalog, app and graph exchanges even when the role still looks identical", async () => {
+    const w = await world();
+    const { token } = await personToken(w);
+    const digest = (await catalog(w.env, token, "?app=operate")).json.apps![0]!.catalogBinding;
+    await bumpMembershipVersion(w.env.auth.security.db, w.acme.id, w.acme.owner.id);
+    expect((await catalog(w.env, token)).status).toBe(401);
+    expect((await exchange(w.env, w.gateway, token, "operate")).json.error).toBe("invalid_grant");
+    expect((await exchange(w.env, w.gateway, token, "operate", { resource: EVENTS_AUDIENCE })).json.error).toBe("invalid_grant");
+    const fresh = await personToken(w);
+    expect((await catalog(w.env, fresh.token, "?app=operate")).json.apps![0]!.catalogBinding).not.toBe(digest);
+    expect((await exchange(w.env, w.gateway, fresh.token, "operate")).status).toBe(200);
+  });
+
+  it("conditions the SDK exchange on the listed principal and installation lifetime", async () => {
+    const w = await world();
+    const { token } = await personToken(w);
+    const agent = await agentGatewayToken(w);
+    const binding = async (subject: string) => (await catalog(w.env, subject, "?app=operate")).json.apps![0]!.catalogBinding;
+    const lifetime = async (subject: string) => (await catalog(w.env, subject, "?app=operate")).json.apps![0]!.installationBinding;
+    const original = await lifetime(agent);
+    expect(original).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(original).toBe(await lifetime(token));
+    const first = await binding(token), delegated = await binding(agent);
+    expect(first).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(delegated).not.toBe(first);
+    const trade = (subjectToken: string, catalogBinding: string) => exchangeToken({
+      issuer: ISSUER, clientId: w.gateway.clientId, clientSecret: w.gateway.clientSecret!, appId: "operate",
+      subjectToken, catalogBinding, fetch: (input, init) => Promise.resolve(w.env.app.request(String(input), init)),
+    });
+    expect((await trade(token, first)).issued_token_type).toBe(ACCESS_TOKEN_TYPE);
+    expect((await trade(agent, delegated)).issued_token_type).toBe(ACCESS_TOKEN_TYPE);
+    await expect(trade(agent, first)).rejects.toMatchObject({ code: "invalid_target" });
+    await uninstall((await w.env.auth.$context).adapter, { orgId: w.acme.id, appId: "operate", by: w.acme.owner.id });
+    await w.seed("operate");
+    const second = await binding(token), again = await binding(agent);
+    expect(second).not.toBe(first);
+    expect(await lifetime(agent)).not.toBe(original);
+    expect(again).not.toBe(delegated);
+    await expect(trade(token, first)).rejects.toMatchObject({ code: "invalid_target" });
+    await expect(trade(agent, delegated)).rejects.toMatchObject({ code: "invalid_target" });
+    expect((await trade(token, second)).issued_token_type).toBe(ACCESS_TOKEN_TYPE);
+    expect((await trade(agent, again)).issued_token_type).toBe(ACCESS_TOKEN_TYPE);
   });
 
   it("exchanges the gateway token for a person token at one app, never wider", async () => {
@@ -329,6 +382,7 @@ describe("a person through the gateway", () => {
     await w.env.auth.api.removeMember({ headers: w.acme.owner.headers, body: { memberIdOrEmail: w.acme.member.email, organizationId: w.acme.id } });
     expect((await exchange(w.env, w.gateway, member.token, "operate")).json.error).toBe("invalid_grant");
     expect((await catalog(w.env, member.token)).status).toBe(401);
+    expect((await catalog(w.env, member.token, "?app=operate")).status).toBe(401);
     // Both exchanges are in the workspace's audit log: the one issued and the one refused after the removal.
     const trail = w.env.sqlite
       .prepare(`select "action", "outcome", "actorId", "target" from "auditLog" where "organizationId" = ? and "action" like 'token.%' order by "seq"`)
@@ -346,6 +400,19 @@ describe("a person through the gateway", () => {
 });
 
 describe("a person's gateway token after the client loses standing", () => {
+  it("requires the original scopes to remain consented even when the consent row still exists", async () => {
+    const w = await world();
+    const { clientId, token } = await personToken(w);
+    expect((await catalog(w.env, token)).status).toBe(200);
+    const db = (await w.env.auth.$context).adapter;
+    const where = [{ field: "clientId", value: clientId }];
+    await db.update({ model: "oauthConsent", where, update: { scopes: ["org:read"] } });
+    expect(await db.findOne({ model: "oauthConsent", where })).toBeTruthy();
+    expect((await catalog(w.env, token)).status).toBe(401);
+    expect((await exchange(w.env, w.gateway, token, "operate")).json.error).toBe("invalid_grant");
+    expect((await exchange(w.env, w.gateway, token, "operate", { resource: EVENTS_AUDIENCE })).json.error).toBe("invalid_grant");
+  });
+
   it("is refused once the operator disables the MCP client", async () => {
     const w = await world();
     const { clientId, token } = await personToken(w);
@@ -371,13 +438,29 @@ describe("a person's gateway token after the client loses standing", () => {
 });
 
 describe("an agent through the gateway", () => {
+  it("keeps an old authority installation out of the next agent grant", async () => {
+    const w = await world();
+    const read = async () => (await catalog(w.env, await agentGatewayToken(w), "?app=operate")).json.apps![0]!;
+    const before = await read();
+    expect((await read()).catalogBinding).toEqual(before.catalogBinding);
+    const db = (await w.env.auth.$context).adapter;
+    await uninstall(db, { orgId: w.acme.id, appId: "govern", by: w.acme.owner.id });
+    await w.seed("govern");
+    const after = await read();
+    expect(after.installationBinding).toEqual(before.installationBinding);
+    expect(after.catalogBinding).not.toEqual(before.catalogBinding);
+  });
+
   it("gets a gateway token from Govern with what the org's apps grant agents", async () => {
     const w = await world();
     const token = await agentGatewayToken(w);
     const claims = await verifyAgentToken(token, { issuer: ISSUER, audience: MCP_AUDIENCE, jwks: await jwks(w.env) });
     expect(claims.scope.split(" ").sort()).toEqual(["context:read", "context:write", "org:read"]);
     // Only operate accepts agents; notes does too but is not installed.
-    expect((await catalog(w.env, token)).json.apps?.map((a) => a.id)).toEqual(["operate"]);
+    const directory = await catalog(w.env, token);
+    expect(directory.json.apps?.map((a) => a.id)).toEqual(["operate"]);
+    expect(await catalog(w.env, token, "?app=operate")).toEqual(directory);
+    expect((await catalog(w.env, token, "?app=stored")).json.apps).toEqual([]);
   });
 
   it("exchanges for an ADR 0011 agent token at one app that accepts agents", async () => {
@@ -452,6 +535,31 @@ describe("the gateway's read of the shared graph", () => {
     expect(claims.exp - claims.iat).toBeLessThanOrEqual(EXCHANGED_TOKEN_TTL_SECONDS);
     // It reads and does nothing else.
     expect((await graph(w.env, w.gateway, token, { scope: "events:publish" })).json.error).toBe("invalid_scope");
+  });
+
+  it("requires the agent's credential and a live graph grant at every exchange", async () => {
+    const w = await world();
+    const earlier = await agentGatewayToken(w);
+    for (const id of ["files", "deals"]) {
+      await register(w.env, manifest({ id, firstParty: true, scopes: [...APP_SCOPES, "events:read"], agentScopes: ["events:read"] }));
+      await w.seed(id);
+    }
+    // The new grant cannot expand the scope of an earlier token.
+    expect((await graph(w.env, w.gateway, earlier)).json.error).toBe("invalid_scope");
+    const token = await agentGatewayToken(w);
+    const db = (await w.env.auth.$context).adapter;
+    const read = () => graph(w.env, w.gateway, token);
+    const allowed = await read();
+    expect(allowed.status, JSON.stringify(allowed.json)).toBe(200);
+    expect(allowed.json.scope).toBe("events:read");
+    await uninstall(db, { orgId: w.acme.id, appId: "files", by: w.acme.owner.id });
+    expect((await read()).status).toBe(200); // Deals still grants it.
+    await uninstall(db, { orgId: w.acme.id, appId: "deals", by: w.acme.owner.id });
+    expect((await read()).json.error).toBe("invalid_scope");
+    // A read in a second org must not restore the first org's permission.
+    await org(w.env, "globex");
+    await w.seed("files", "globex");
+    expect((await read()).json.error).toBe("invalid_scope");
   });
 
   it("refuses any client but the gateway's, a subject that no longer resolves, and an agent without events:read", async () => {

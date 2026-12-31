@@ -51,7 +51,6 @@ import {
   PROPOSAL_VERSION,
   ResidentSkill as ResidentSkillSchema,
   acceptanceProblems,
-  addTiers,
   emptyTiers,
   reflectionDue,
   skillSetHash,
@@ -62,8 +61,9 @@ import {
 import { createEvent } from "@admetos/sdk/events";
 import { createLogger, errorFields, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
 import { cronMatches, nextFire, parseCron } from "./cron.js";
-import type { EffectEntry, HostDeps, ModelMessage, OpenAsk, PendingWake, ResidentRecord, SkillProposalEntry, ToolSpec, TurnRecord } from "./ports.js";
+import type { EffectEntry, GatewayOutcome, ResidentReadStep, HostDeps, ModelMessage, OpenAsk, PendingWake, ResidentRecord, SkillProposalEntry, ToolSpec, TurnRecord } from "./ports.js";
 import { ESCALATE, MAX_VERSIONS_KEPT, PROPOSE_SKILL, READ_SKILL, REFLECTION_PROMPT, answerOpenCalls, expireProposals, liveOffers, proposalEvent, pruneProposals, readSkillText, skillProposal, skillsText, startingTier, tiersText } from "./skills.js";
+import { MAX_PENDING } from "./ledger.js";
 import { HomeNotSent } from "./adapters.js";
 import {
   HOME_SOURCE,
@@ -86,7 +86,7 @@ import {
 const log = createLogger("residents");
 
 /** Wakes a resident may have waiting. Past this the oldest is dropped and counted, never the newest. */
-export const MAX_PENDING = 16;
+export { MAX_PENDING };
 /** Dedupe keys remembered per resident. A redelivery older than this still finds its turn by id. */
 export const MAX_SEEN = 256;
 /** What a resident may keep in memory between turns. */
@@ -431,22 +431,18 @@ export class ResidentHost {
     const b = r.spec.budget;
     if (r.specHash !== turn.specHash || turn.steps >= b.stepsPerTurn || r.microsToday + turn.micros >= b.microsPerDay) return;
     const route = r.spec.model;
-    const price = route.via === "admetos" ? this.d.prices[route.model] : undefined;
+    const price = this.stepPrice(route);
     if (route.via === "admetos" && !price) return;
     // The day is spent before the call: a failure here costs the day's reflection, never a second call.
     if (!(await this.d.store.put({ ...r, lastReflectionDay: day, version: r.version + 1 }, r.version))) return;
     if (await this.fenced(turn)) return;
     t.messages.push({ role: "user", content: REFLECTION_PROMPT });
+    const key = `turn:${turn.id}:reflect`;
+    if (route.via === "admetos" && this.d.wallet.checkHold && !await this.beginPaidStep(turn, r, key)) return;
     const reply = await this.d.model.complete({ org: r.org, route, messages: t.messages, tools: [PROPOSE_SKILL], signal: this.signal() });
-    turn.steps++;
-    const cost = price ? Math.ceil((reply.usage.inputTokens * price.input + reply.usage.outputTokens * price.output) / 1_000_000) : 0;
-    if (cost > 0 && turn.holdId) await this.d.wallet.capture({ org: r.org, holdId: turn.holdId, idempotencyKey: `turn:${turn.id}:reflect`, micros: cost });
-    turn.micros += cost;
-    if (turn.tiers) {
-      turn.tiers.work.steps++;
-      turn.tiers.work.micros += cost;
-    }
-    await this.d.store.putTurn(turn);
+    if ((await this.d.store.get(r.id))?.running?.turn !== turn.id) return;
+    const cost = this.stepCost(price, reply.usage);
+    if (!await this.accountStep(turn, "work", key, cost)) return;
     const call = reply.toolCalls.find((c) => c.name === PROPOSE_SKILL.name);
     if (!call) return;
     // The model's words go to a person and may later steer turns: scrubbed of the turn's token and anything shaped like a credential.
@@ -907,7 +903,6 @@ export class ResidentHost {
       version: r.version + 1,
     };
     if (claimed.tiersToday && r.day !== day) delete claimed.tiersToday;
-    if (!(await this.d.store.put(claimed, r.version))) return true;
     const trace = startTrace(lead.traceparent);
     const turn: TurnRecord = {
       id: turnId,
@@ -925,7 +920,7 @@ export class ResidentHost {
       startedAt: now,
       traceId: trace.traceId,
     };
-    await this.d.store.putTurn(turn);
+    if (!(await this.d.store.claimTurn(claimed, r.version, turn))) return true;
     let outcome: TurnOutcome = "failed";
     try {
       outcome = await this.turn(claimed, turn, batch);
@@ -939,32 +934,19 @@ export class ResidentHost {
     }
     this.transcripts.delete(turn);
     // A failed turn that sent nothing gives its wakes back, once: one bad turn must not lose sixteen wakes.
-    const givesBack = outcome === "failed" && !lead.retried && (await this.d.store.effects(turn.id)).length === 0;
-    if (givesBack) await this.giveBack(r.id, turn, batch);
+    const retry = outcome === "failed" && !turn.meter && !lead.retried ? batch : undefined;
     // The one place home messages leave its inbox (ADR 0076): `turn.home`, the ones it does not hear, the ones it
     // answered (added as each reply went) and the ones an hour old, whichever way the turn ended, even by a throw after
     // a reply; unless its wakes run again and read them again, which happens only when nothing was sent.
-    else if (turn.home?.length && this.d.home && r.governAgentId) {
+    if (turn.home?.length && this.d.home && r.governAgentId && (!retry || (await this.d.store.getTurn(turn.id))?.hasEffects)) {
       await this.d.home.acknowledge(r.org, r.governAgentId, turn.home, this.signal()).catch((err) => log.warn("home messages not acknowledged", { event: "residents.home_unacknowledged", resident: r.id, turn: turnId, ...errorFields(err) }));
     }
-    await this.finish(turn, outcome);
+    if (!await this.finish(turn, outcome, false, retry)) return true;
     if (claimed.recentStarts.length > RUNAWAY_TURNS) {
       log.warn("resident paused: runaway", { event: "residents.runaway", resident: r.id, turns: claimed.recentStarts.length });
       await this.transition(r.id, r.org, "pause", { kind: "platform", reason: "runaway" });
     }
     return true;
-  }
-
-  private async giveBack(id: string, turn: TurnRecord, batch: PendingWake[]): Promise<void> {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const r = await this.d.store.get(id);
-      if (!r || r.state !== "active" || r.running?.turn !== turn.id || r.epoch !== turn.epoch) return;
-      const back = batch.map((w) => ({ ...w, retried: true }));
-      if (await this.d.store.put({ ...r, pending: bounded(id, [...back, ...r.pending]), version: r.version + 1 }, r.version)) {
-        turn.note = `${turn.note ?? "the turn failed"}; its wakes run once more`;
-        return;
-      }
-    }
   }
 
   /** Is the resident still running the epoch this turn started in? Read fresh before every model call and every effect. */
@@ -975,6 +957,63 @@ export class ResidentHost {
 
   private signal(): AbortSignal {
     return AbortSignal.timeout(this.deadlineMs);
+  }
+
+  /** Capture a price before the paid call. A reconfiguration while the model runs
+   * applies to the next step. Checked wallets price whole tokens in integer micros. */
+  private stepPrice(route: ModelRoute) {
+    if (route.via !== "admetos") return undefined;
+    const price = this.d.prices[route.model];
+    if (!this.d.wallet.checkHold) return price;
+    if (!price || ![price.input, price.output].every(p => Number.isSafeInteger(p) && p >= 0)) return undefined;
+    return { input: price.input, output: price.output };
+  }
+
+  private stepCost(price: { input: number; output: number } | undefined, usage: { inputTokens: number; outputTokens: number }) {
+    if (!price) return 0;
+    const { inputTokens, outputTokens } = usage;
+    if (!this.d.wallet.checkHold) return Math.ceil((inputTokens * price.input + outputTokens * price.output) / 1_000_000);
+    if (![inputTokens, outputTokens].every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error("Invalid provider usage");
+    const total = BigInt(inputTokens) * BigInt(price.input) + BigInt(outputTokens) * BigInt(price.output);
+    return Number((total + 999_999n) / 1_000_000n);
+  }
+
+  private async beginPaidStep(turn: TurnRecord, r: ResidentRecord, key: string): Promise<boolean> {
+    const agentId = r.governAgentId;
+    if (!agentId || !turn.holdId || !this.d.wallet.checkHold) return false;
+    const allowed = await this.d.wallet.checkHold({
+      org: r.org, holdId: turn.holdId, agentId, spentMicros: turn.micros, signal: this.signal(),
+    });
+    if (!allowed) return false;
+    turn.meter = { phase: "calling", key, agentId };
+    // The store checks the epoch, current principal, hold, previous step and
+    // absence of outstanding effects together before the provider can run.
+    return this.d.store.putTurn(turn);
+  }
+
+  private async accountStep(turn: TurnRecord, tier: ModelTier, key: string, cost: number): Promise<boolean> {
+    const pending = turn.meter?.phase === "calling" ? turn.meter : undefined;
+    if (pending && (pending.key !== key || !Number.isSafeInteger(cost) || cost < 0 ||
+        !Number.isSafeInteger(turn.micros + cost))) throw new Error("Invalid paid step");
+    const capture = () => this.d.wallet.capture({ org: turn.org, holdId: turn.holdId!, idempotencyKey: key, micros: cost });
+    turn.steps++;
+    if (!pending && cost > 0 && turn.holdId) await capture();
+    // The local budget counts reported model usage, even if the debit reply
+    // goes missing. Only an exact receipt completes a positive-cost step.
+    turn.micros += cost;
+    if (turn.tiers) {
+      turn.tiers[tier].steps++;
+      turn.tiers[tier].micros += cost;
+    }
+    if (pending) {
+      if (cost > 0) {
+        turn.meter = { ...pending, phase: "capturing", micros: cost };
+        if (!await this.d.store.putTurn(turn)) return false;
+        await capture();
+      }
+      turn.meter = { ...pending, phase: "accounted", micros: cost };
+    }
+    return this.d.store.putTurn(turn);
   }
 
   private async turn(r: ResidentRecord, turn: TurnRecord, batch: PendingWake[]): Promise<TurnOutcome> {
@@ -998,6 +1037,7 @@ export class ResidentHost {
     let wakes = batch;
     // Why calls the model asked for were not run, when the turn stops before answering them all (ADR 0077).
     let stop = "Not run: the turn ended before this call.";
+    let read: ResidentReadStep | undefined;
     try {
       for (const thread of [...new Set(batch.flatMap((w) => (w.thread ? [w.thread] : [])))]) {
         const f = await this.d.floor.request(thread, residentUrn(r.id), this.d.clock());
@@ -1035,7 +1075,11 @@ export class ResidentHost {
           return "resting";
         }
         turn.holdId = held.id;
-        await this.d.store.putTurn(turn);
+        if (!await this.d.store.putTurn(turn)) {
+          // Recovery could not release a hold it had never observed.
+          await this.d.wallet.release({ org: turn.org, holdId: held.id }).catch(() => undefined);
+          return "fenced";
+        }
       }
       if (!r.governAgentId) throw new Error("active resident without a principal");
       const token = await this.d.principals.token(r.org, r.governAgentId);
@@ -1043,7 +1087,10 @@ export class ResidentHost {
       // save), whatever the definition allows; with a home conversation the host alone reads the resident's inbox,
       // so Messaging's `inbox` (which marks what it returns read) is not offered beside it (ADR 0076). The filter is
       // applied once, before the tiers split the list, so it holds on triage and on work alike (ADR 0077).
-      const offered = (await this.d.gateway.listTools(token, this.signal())).filter((t) => wrapped(t.name, this.d.home !== undefined) === false && toolAllowed(r.spec.tools, t.name));
+      const gateway = this.d.gateway;
+      const allowed = (name: string) => !wrapped(name, this.d.home !== undefined) && toolAllowed(r.spec.tools, name);
+      const general = "openRead" in gateway ? undefined : gateway;
+      let offered = general ? (await general.listTools(token, this.signal())).filter(t => allowed(t.name)) : [];
       const mayAsk = this.d.asks !== undefined && r.spec.budget.toolCallsPerTurn > 0;
       // A person's reply it read is input the gateway never saw: every call carries it as a label (ADR 0040, 0071).
       // The label starts when the reply enters the model's context, now, not when Messaging received it: an answer
@@ -1077,14 +1124,14 @@ export class ResidentHost {
       };
       // Memory in Stored (ADR 0076): one bounded recall about what woke it, through the gateway, before the model is
       // called. Stored not installed, refused or unreachable: the turn runs as it did without it.
-      let storedOn = this.d.stored === true && toolAllowed(r.spec.tools, RESIDENT_STORED_TOOLS.recall);
+      let storedOn = !!general && this.d.stored === true && toolAllowed(r.spec.tools, RESIDENT_STORED_TOOLS.recall);
       let recalled: string | undefined;
       const query = storedOn ? turnRecallQuery(recallCues(wakes, heard)) : null;
-      if (query) {
+      if (general && query) {
         if (await this.fenced(turn)) return "fenced";
-        let out: Awaited<ReturnType<typeof this.d.gateway.call>>;
+        let out: GatewayOutcome;
         try {
-          out = await this.d.gateway.call(token, { name: RESIDENT_STORED_TOOLS.recall, arguments: recallArguments({ query }, RESIDENT_MEMORY_LIMITS.turnRecall)!, idempotencyKey: await effectKey(r.id, turn.id, -1), ...(untrusted ? { untrusted } : {}) }, this.signal());
+          out = await general.call(token, { name: RESIDENT_STORED_TOOLS.recall, arguments: recallArguments({ query }, RESIDENT_MEMORY_LIMITS.turnRecall)!, idempotencyKey: await effectKey(r.id, turn.id, -1), ...(untrusted ? { untrusted } : {}) }, this.signal());
         } catch {
           out = { kind: "indeterminate" };
         }
@@ -1136,17 +1183,25 @@ export class ResidentHost {
           if (await this.fenced(turn)) return "fenced";
           const at = tier;
           const route = routeOf(at);
-          const reply = await this.d.model.complete({ org: r.org, route, messages, tools: toolsAt(at), signal: this.signal() });
-          turn.steps++;
-          const price = route.via === "admetos" ? this.d.prices[route.model] : undefined;
-          const cost = price ? Math.ceil((reply.usage.inputTokens * price.input + reply.usage.outputTokens * price.output) / 1_000_000) : 0;
-          if (cost > 0 && turn.holdId) await this.d.wallet.capture({ org: r.org, holdId: turn.holdId, idempotencyKey: `turn:${turn.id}:step:${step}`, micros: cost });
-          turn.micros += cost;
-          if (turn.tiers) {
-            turn.tiers[at].steps++;
-            turn.tiers[at].micros += cost;
+          if ("openRead" in gateway) {
+            read?.close();
+            read = turn.toolCalls < b.toolCallsPerTurn ? await gateway.openRead({
+              residentId: r.id, orgId: r.org, agentId: r.governAgentId!, token, untrusted, allowed,
+              active: async () => !await this.fenced(turn), signal: this.signal(), maxResult: MAX_RESULT,
+            }) : undefined;
+            offered = read ? read.tools.filter(t => t.readOnly && allowed(t.name)) : [];
+            if (await this.fenced(turn)) return "fenced";
           }
-          await this.d.store.putTurn(turn);
+          const key = `turn:${turn.id}:step:${step}`;
+          const quoted = this.d.wallet.checkHold ? this.stepPrice(route) : undefined;
+          if (route.via === "admetos" && this.d.wallet.checkHold && (!quoted || !await this.beginPaidStep(turn, r, key))) return "fenced";
+          const answer = await this.d.model.complete({ org: r.org, route, messages, tools: toolsAt(at), signal: read?.signal ?? this.signal() });
+          const reply = general ? answer : structuredClone(answer);
+          // Recovery can finish this turn while the provider is still thinking.
+          if ((await this.d.store.get(r.id))?.running?.turn !== turn.id) return "fenced";
+          const price = quoted ?? this.stepPrice(route);
+          const cost = this.stepCost(price, reply.usage);
+          if (!await this.accountStep(turn, at, key, cost)) return "fenced";
           messages.push({ role: "assistant", content: reply.text, ...(reply.toolCalls.length ? { toolCalls: reply.toolCalls } : {}) });
           if (reply.toolCalls.length === 0) {
             // Only closing words are an answer: text said alongside tool calls ("let me check") is not.
@@ -1159,6 +1214,11 @@ export class ResidentHost {
             stop = "Not run: the day's budget ran out.";
             await this.saveMemory(r.id, turn, memory);
             return "resting";
+          }
+          if (!general && reply.toolCalls.length !== 1) {
+            turn.note = "one reviewed model step accepts one call";
+            stop = "Not run: choose one tool at a time.";
+            return "completed";
           }
           for (const call of reply.toolCalls) {
             if (call.name === REMEMBER.name) {
@@ -1246,7 +1306,15 @@ export class ResidentHost {
             }
             turn.toolCalls++;
             const key = await effectKey(r.id, turn.id, n++);
-            const outcome = await this.effect(r, turn, token, tool, target, key, n - 1, untrusted, taintTurn);
+            const bound = read;
+            const send = async (): Promise<GatewayOutcome> => {
+              if (bound) return bound.respond(reply.toolCalls, key);
+              if (!general) return { kind: "refused", message: "No reviewed read was offered." };
+              return general.call(token, {
+                name: tool.name, arguments: target.arguments, idempotencyKey: key, ...(untrusted ? { untrusted } : {}),
+              }, this.signal());
+            };
+            const outcome = await this.effect(r, turn, tool, key, n - 1, send, taintTurn);
             if (outcome === "fenced" || outcome === "indeterminate") {
               messages.push({ role: "tool", toolCallId: call.id, content: outcome === "fenced" ? "Not run: the resident was paused." : `Not known: the call to ${tool.name} may have run; it is not repeated.` });
               stop = "Not run: the turn ended early.";
@@ -1267,6 +1335,7 @@ export class ResidentHost {
       stop = "No answer: the turn failed before this call finished.";
       throw err;
     } finally {
+      read?.close();
       // A stored transcript is always well formed: every tool call the model made has its answer, whichever way the turn stopped.
       const t = this.transcripts.get(turn);
       if (t) answerOpenCalls(t.messages, stop);
@@ -1300,7 +1369,7 @@ export class ResidentHost {
     if (!r.governAgentId || !this.d.asks) return "Could not ask: asking is not available.";
     if (await this.fenced(turn)) return "fenced";
     const base: EffectEntry = { key, resident: r.id, turn: turn.id, n, tool: ASK.name, state: "sending", at: this.d.clock() };
-    if (!(await this.d.store.casEffect(base, null))) return "indeterminate";
+    if (!(await this.d.store.casEffect(base, null, turn.toolCalls))) return "indeterminate";
     const now = this.d.clock();
     const ask: OpenAsk = { id: `qst_${key.slice(4)}`, to, question, askedAt: now, expiresAt: now + QUESTION_TTL_MS, turn: turn.id };
     if (!(await this.park(r.id, turn, ask))) {
@@ -1405,7 +1474,7 @@ export class ResidentHost {
     if (!r.governAgentId || !this.d.home) return "Not sent: the home conversation is not available.";
     if (await this.fenced(turn)) return "fenced";
     const base: EffectEntry = { key, resident: r.id, turn: turn.id, n, tool: REPLY.name, state: "sending", at: this.d.clock() };
-    if (!(await this.d.store.casEffect(base, null))) return "indeterminate";
+    if (!(await this.d.store.casEffect(base, null, turn.toolCalls))) return "indeterminate";
     let sent: SendResult;
     try {
       sent = await this.d.home.reply(r.org, { agent: r.governAgentId, name: r.spec.name, person: to, text, idempotencyKey: `home:${key}`, replyTo: last.id, untrusted }, this.signal());
@@ -1465,7 +1534,7 @@ export class ResidentHost {
    * the call leaves; a crash after that leaves it `sending`, which `recover`
    * turns into `indeterminate`, and an indeterminate call is never sent again.
    */
-  private async effect(r: ResidentRecord, turn: TurnRecord, token: string, tool: ToolSpec, call: { name: string; arguments: Record<string, unknown> }, key: string, n: number, untrusted?: TaintLabel, onTaint?: (at: number, from: { app: string; tool: string }) => void): Promise<string | "fenced" | "indeterminate"> {
+  private async effect(r: ResidentRecord, turn: TurnRecord, tool: ToolSpec, key: string, n: number, send: () => Promise<GatewayOutcome>, onTaint?: (at: number, from: { app: string; tool: string }) => void): Promise<string | "fenced" | "indeterminate"> {
     const prior = await this.d.store.getEffect(key);
     if (prior) {
       if (prior.state === "done" || prior.state === "failed" || prior.state === "proposed") return prior.result ?? "";
@@ -1475,14 +1544,14 @@ export class ResidentHost {
     if (r.spec.autonomy === "propose" && !tool.readOnly) {
       // A proposal: recorded, shown to the owner, never sent.
       const result = `Not sent: you propose writes. Your proposal to call ${tool.name} is recorded for the owner.`;
-      await this.d.store.casEffect({ ...base, state: "proposed", result }, null);
+      if (!await this.d.store.casEffect({ ...base, state: "proposed", result }, null, turn.toolCalls)) return "indeterminate";
       return result;
     }
     if (await this.fenced(turn)) return "fenced";
-    if (!(await this.d.store.casEffect(base, null))) return "indeterminate";
+    if (!(await this.d.store.casEffect(base, null, turn.toolCalls))) return "indeterminate";
     let out;
     try {
-      out = await this.d.gateway.call(token, { name: tool.name, arguments: call.arguments, idempotencyKey: key, ...(untrusted ? { untrusted } : {}) }, this.signal());
+      out = await send();
     } catch (err) {
       log.warn("resident call indeterminate", { event: "residents.call_indeterminate", resident: r.id, turn: turn.id, tool: tool.name, ...errorFields(err) });
       out = { kind: "indeterminate" as const };
@@ -1501,7 +1570,7 @@ export class ResidentHost {
       onTaint?.(at, from);
     }
     const result = (out.kind === "ok" ? out.content : `Refused: ${out.message}`).slice(0, MAX_RESULT);
-    await this.d.store.casEffect({ ...base, state: out.kind === "ok" && !out.isError ? "done" : "failed", result, at: this.d.clock() }, "sending");
+    if (!await this.d.store.casEffect({ ...base, state: out.kind === "ok" && !out.isError ? "done" : "failed", result, at: this.d.clock() }, "sending")) return "indeterminate";
     return result;
   }
 
@@ -1527,32 +1596,19 @@ export class ResidentHost {
     }
   }
 
-  private async finish(turn: TurnRecord, outcome: TurnOutcome): Promise<void> {
+  private async finish(local: TurnRecord, requested: TurnOutcome, recovery = false, retry?: readonly PendingWake[]): Promise<boolean> {
     const now = this.d.clock();
-    turn.state = outcome;
-    turn.endedAt = now;
-    await this.d.store.putTurn(turn);
-    if (turn.holdId) await this.d.wallet.release({ org: turn.org, holdId: turn.holdId }).catch((err) => log.warn("turn hold not released; it lapses", { event: "residents.hold_unreleased", turn: turn.id, ...errorFields(err) }));
-    let after: ResidentRecord | null = null;
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const r = await this.d.store.get(turn.resident);
-      if (!r) return;
-      const next: ResidentRecord = {
-        ...r,
-        turnsToday: r.turnsToday + (outcome === "resting" ? 0 : 1),
-        microsToday: r.microsToday + turn.micros,
-        microsMonth: r.microsMonth + turn.micros,
-        recent: [...r.recent, outcome].slice(-10),
-        lastActiveAt: now,
-        version: r.version + 1,
-        ...(turn.tiers ? { tiersToday: addTiers(r.tiersToday ?? emptyTiers(), turn.tiers) } : {}),
-      };
-      if (r.running?.turn === turn.id) delete next.running;
-      if (await this.d.store.put(next, r.version)) {
-        after = next;
-        break;
-      }
+    const committed = await this.d.store.settleTurn(local, requested, now, recovery, retry);
+    if (!committed) return false;
+    const { turn, resident } = committed;
+    for (const kind of committed.dropped ?? []) {
+      log.warn("resident wake dropped: queue full", { event: "residents.wake_dropped", resident: turn.resident, kind });
     }
+    const outcome = turn.state;
+    if (outcome === "running") throw new Error("Resident store did not close the turn");
+    // A delayed capture can still arrive. Recovery leaves this reservation
+    // for explicit inspection and settlement, or ordinary wallet expiry.
+    if (turn.holdId && (!turn.meter || turn.meter.phase === "accounted")) await this.d.wallet.release({ org: turn.org, holdId: turn.holdId }).catch((err) => log.warn("turn hold not released; it lapses", { event: "residents.hold_unreleased", turn: turn.id, ...errorFields(err) }));
     const data: TurnEventData = { resident: turn.resident, turn: turn.id, wake: turn.wake, ...(turn.wakes ? { wakes: turn.wakes.length } : {}), outcome, steps: turn.steps, toolCalls: turn.toolCalls, micros: turn.micros, ...(turn.tiers ? { tiers: turn.tiers } : {}) };
     const type = outcome === "completed" || outcome === "resting" ? RESIDENT_EVENT_TYPES.turnCompleted : RESIDENT_EVENT_TYPES.turnFailed;
     await this.publish(turn.org, [
@@ -1568,7 +1624,8 @@ export class ResidentHost {
         data: { ...data, links: [{ rel: "part_of", urn: residentUrn(turn.resident) }] },
       }),
     ]);
-    if (after) await this.publishCard(after, RESIDENT_EVENT_TYPES.updated);
+    await this.publishCard(resident, RESIDENT_EVENT_TYPES.updated);
+    return true;
   }
 
   /**
@@ -1582,17 +1639,17 @@ export class ResidentHost {
     if (!force && this.d.clock() - r.running.startedAt < TURN_LEASE_MS) return false;
     const turn = await this.d.store.getTurn(r.running.turn);
     if (turn && turn.state === "running") {
-      for (const e of await this.d.store.effects(turn.id)) {
-        if (e.state === "sending") await this.d.store.casEffect({ ...e, state: "indeterminate", at: this.d.clock() }, "sending");
+      // A predecessor can have a sending row without the current-effect index.
+      if (!turn.ledgerVersion) {
+        for (const e of await this.d.store.effects(turn.id)) {
+          if (e.state === "sending") await this.d.store.casEffect({ ...e, state: "indeterminate", at: this.d.clock() }, "sending");
+        }
       }
-      turn.note = "the host stopped during the turn; calls it may have made are not repeated";
-      await this.finish(turn, "indeterminate");
-      return true;
+      return this.finish(turn, "indeterminate", true);
     }
     const next = { ...r, version: r.version + 1 };
     delete next.running;
-    await this.d.store.put(next, r.version);
-    return true;
+    return this.d.store.put(next, r.version);
   }
 
   // ---- events --------------------------------------------------------------

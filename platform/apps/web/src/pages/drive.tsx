@@ -118,7 +118,8 @@ function Files() {
   };
   const commands = useCommands(refresh, !!picker.choose);
   const org = useOrganization((destination) => go(destination), commands, tick);
-  const bare = ![...params.keys()].some((k) => k !== "scenario");
+  // Workspace hints select the account without overriding its starting location.
+  const bare = ![...params.keys()].some((k) => k !== "scenario" && k !== "workspace");
   const effective = new URLSearchParams(params);
   if (bare) {
     const start = org.settings.start;
@@ -299,6 +300,7 @@ function Files() {
               <Inbox open={openIncoming} storage={usage.data} />
             ) : (!bare || org.ready) && org.settingsLoaded && (view !== "home" || display.ready) ? (
               <Directory
+                connectedApps={() => manageApps(true)}
                 search={search}
                 overview={overview}
                 choose={picker.choose}

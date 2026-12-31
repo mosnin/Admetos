@@ -433,7 +433,7 @@ export async function readFitnessRanking(db: D1Database, orgid: string, days: nu
   for (const v of vs.facts) if (parseUrn(v.about)?.kind === "agent") seeds.add(v.about);
   if (!seeds.size) return { agents: [], truncated: cs.truncated || vs.truncated };
 
-  const { groups: all, truncated: cut } = await identities(db, orgid, [...seeds]);
+  const { groups: all, truncated: cut } = await identities(db, orgid, [...seeds], reader);
   // A record the reader may not read is left out of the entry, its URN included, as `readNode` leaves it out.
   const hidden = await hiddenAmong(db, orgid, all.flat(), reader);
   const groups = all.filter((g) => g.some((u) => seeds.has(u))).map((g) => g.filter((u) => !hidden.has(u))).filter((g) => g.length > 0);

@@ -1,3 +1,4 @@
+import { ResidentSpec, residentUrn, type ResidentView } from "@admetos/contracts";
 import { install } from "../src/installations.js";
 import { describe, expect, it } from "vitest";
 import {
@@ -271,8 +272,21 @@ describe("Cloud agent service", () => {
     const run = agentCommands(
       async () => "fake",
       async (url, init) => {
-        calls.push(new Request(url, init));
-        return Response.json({});
+        const req = new Request(url, init);
+        calls.push(req);
+        const path = new URL(req.url).pathname;
+        if (path.endsWith("/turns")) return Response.json({ turns: [] });
+        if (path.endsWith("/proposals")) return Response.json({ proposals: [] });
+        if (path.endsWith("/summon")) return Response.json({ queued: true });
+        if (req.method === "GET") return Response.json({ residents: [] });
+        const resident: ResidentView = {
+          ...ResidentSpec.parse(spec), id, urn: residentUrn(id),
+          state: path.endsWith("/pause") ? "paused" : "draft",
+          version: Number(req.headers.get("if-match") ?? 0) + 1,
+          health: "unknown", running: false, pending: 0,
+          usage: { day: "2026-12-28", turnsToday: 0, microsToday: 0, month: "2026-12", microsMonth: 0 },
+        };
+        return Response.json({ resident });
       },
     );
     const key = crypto.randomUUID();
@@ -298,13 +312,20 @@ describe("Cloud agent service", () => {
     for (const c of calls) {
       expect(c.headers.get("Authorization")).toBe("Bearer fake");
       expect(c.url).toMatch(/^https:\/\/agents\.admetos\.org\/v1\/residents/);
-      expect(c.redirect).toBe("manual");
+      expect(c.redirect).toBe("error");
+      expect(c.credentials).toBe("omit");
+      expect(c.cache).toBe("no-store");
+      expect(c.referrerPolicy).toBe("no-referrer");
     }
     expect(calls[1]!.headers.get("Idempotency-Key")).toEqual(key);
     expect(calls[2]!.headers.get("If-Match")).toBe("2");
     expect(calls[3]!.headers.get("If-Match")).toBe("3");
     expect(calls[3]!.url).toContain(id + "/pause");
     expect(calls[5]!.url).toContain("/turns?limit=100");
+  });
+  it("refuses a malformed success from the agent service", async () => {
+    const run = agentCommands(async () => "fake", async () => Response.json({}));
+    await expect(run({ op: "list" }, "me", false)).rejects.toThrow("invalid_response");
   });
   it("rejects impersonation, unknown operations, unversioned mutations, and excess budgets before a call", async () => {
     const run = agentCommands(async () => {

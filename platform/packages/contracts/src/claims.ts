@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { AgentId, Slug, UserId } from "./ids.js";
 import { EventEnvelope } from "./events.js";
 import { EventObjectData, MAX_LINKS, ObjectUrn, Ref, VerdictOutcome, parseUrn } from "./objects.js";

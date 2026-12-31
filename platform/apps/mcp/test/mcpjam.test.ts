@@ -33,6 +33,7 @@ const sign = (claims: Record<string, unknown>, aud: string, sub: string) =>
 const personToken = (org: OrgClaim) => sign({ client_id: "cl_claude", scope: "openid offline_access org:read context:read context:write", org }, MCP_AUDIENCE, "usr_ada00001");
 
 const OPERATE: CatalogApp = {
+  catalogBinding: "sha256:" + "a".repeat(64), installationBinding: "sha256:" + "b".repeat(64),
   id: "operate",
   name: "Operate",
   mcp: "https://operate.test/api/mcp",

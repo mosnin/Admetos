@@ -238,6 +238,14 @@ function Home({
   const pending = d.items.filter(reviewable);
   const item = d.items.find((x) => x.id === view?.id);
   const base = "/orgs/" + org;
+  const workspaceLinks = example ? null : (
+    <nav className="workspace-links" aria-label="Workspace">
+      <a href={"/dashboard/overview?view=directory&org=" + org}><Icon name="overview" />Overview</a>
+      <a href={"/dashboard/products?org=" + org}><Icon name="home" />Products</a>
+      <a href={base}><Icon name="team" />{d.workspace.personal ? "Workspace settings" : "People and teams"}</a>
+      <a href={"/mcp-keys?org=" + org}><Icon name="key" />AI clients</a>
+    </nav>
+  );
   const decisions = d.items.filter((x) => !!x.approval);
   const active = d.sources.runtime && !(d.incomplete && !list.length);
   const push = (v: View) => {
@@ -1271,6 +1279,7 @@ function Home({
           requests={pending.length}
           open={() => push({ panel: "more" })}
         />
+        {workspaceLinks}
       </div>
       <main id="content" tabIndex={-1} className={"page " + page}>
         {page !== "home" && (
@@ -2168,12 +2177,12 @@ function Home({
       {p === "more" &&
         inspector(
           "More",
-          destinations.slice(main.length).map((id) => (
+          <>{destinations.slice(main.length).map((id) => (
             <RowAction className="row" key={id} onClick={() => go(id)}>
               <Destination id={id} />
               <Icon name="next" />
             </RowAction>
-          )),
+          ))}{workspaceLinks}</>,
         )}
       {p === "registry" &&
         federated &&

@@ -1,0 +1,120 @@
+{
+  "experiment": 1,
+  "target": "es2022",
+  "platform": "browser",
+  "esbuild": "0.28.2",
+  "results": [
+    {
+      "name": "home",
+      "minifiedBytes": 802,
+      "gzipBytes": 520,
+      "sources": 2,
+      "nonAdmetosSources": 0,
+      "ceiling": 4096
+    },
+    {
+      "name": "routing",
+      "minifiedBytes": 6865,
+      "gzipBytes": 3107,
+      "sources": 5,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "rangeDirectory",
+      "minifiedBytes": 3114,
+      "gzipBytes": 1366,
+      "sources": 6,
+      "nonAdmetosSources": 0,
+      "ceiling": 8192
+    },
+    {
+      "name": "ranges",
+      "minifiedBytes": 15612,
+      "gzipBytes": 6202,
+      "sources": 10,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "history",
+      "minifiedBytes": 4539,
+      "gzipBytes": 2195,
+      "sources": 5,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "lab",
+      "minifiedBytes": 10618,
+      "gzipBytes": 4664,
+      "sources": 8,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "gateway",
+      "minifiedBytes": 137043,
+      "gzipBytes": 41627,
+      "sources": 48,
+      "nonAdmetosSources": 20,
+      "ceiling": 196608
+    },
+    {
+      "name": "wire",
+      "minifiedBytes": 1270,
+      "gzipBytes": 726,
+      "sources": 2,
+      "nonAdmetosSources": 0,
+      "ceiling": 4096
+    },
+    {
+      "name": "mcp",
+      "minifiedBytes": 4069,
+      "gzipBytes": 1873,
+      "sources": 4,
+      "nonAdmetosSources": 0,
+      "ceiling": 8192
+    },
+    {
+      "name": "gatewayWithMcp",
+      "minifiedBytes": 141006,
+      "gzipBytes": 42982,
+      "sources": 49,
+      "nonAdmetosSources": 20,
+      "ceiling": 196608
+    },
+    {
+      "name": "discovery",
+      "minifiedBytes": 141707,
+      "gzipBytes": 43023,
+      "sources": 49,
+      "nonAdmetosSources": 20,
+      "ceiling": 196608
+    },
+    {
+      "name": "app",
+      "minifiedBytes": 215553,
+      "gzipBytes": 67173,
+      "sources": 79,
+      "nonAdmetosSources": 35,
+      "ceiling": 327680
+    },
+    {
+      "name": "agent",
+      "minifiedBytes": 175883,
+      "gzipBytes": 54621,
+      "sources": 69,
+      "nonAdmetosSources": 33,
+      "ceiling": 262144
+    },
+    {
+      "name": "model",
+      "minifiedBytes": 180529,
+      "gzipBytes": 56174,
+      "sources": 70,
+      "nonAdmetosSources": 33,
+      "ceiling": 262144
+    }
+  ]
+}

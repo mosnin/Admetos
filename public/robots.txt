@@ -1,3 +1,7 @@
 User-agent: *
 Allow: /
-Sitemap: https://admetos.org/sitemap.xml
+Disallow: /dashboard
+Disallow: /account
+Disallow: /orgs/
+Disallow: /r/
+Sitemap: https://admetos.si/sitemap.xml

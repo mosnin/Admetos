@@ -1,0 +1,32 @@
+{
+  "experiment": 1,
+  "events": 27,
+  "filters": 17657,
+  "comparisons": 476739,
+  "matched": 162,
+  "useful": 52,
+  "frequency": [
+    [
+      1,
+      27
+    ],
+    [
+      3,
+      18
+    ],
+    [
+      9,
+      6
+    ],
+    [
+      27,
+      1
+    ]
+  ],
+  "subsets": 1728,
+  "complete": 27,
+  "singleOmissions": 162,
+  "boundary": 17020,
+  "overLimit": 17020,
+  "outside": 20
+}

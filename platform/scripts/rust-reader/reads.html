@@ -1,0 +1,58 @@
+<h1>Which reads can return data?</h1>
+<p class="lead">Choose a case from 336 recorded calls. Follow the owner’s work and compare what a Rust worker and an MCP caller receive.</p>
+<div class="slab interactive">
+ <div class="read-grid">
+  <label>Caller<select id="case-actor">
+   <option value="person">Person</option><option value="agent">Agent</option>
+  </select></label>
+  <label>Entry point<select id="case-transport">
+   <option value="rust">Rust worker</option><option value="mcp">MCP tool call</option>
+  </select></label>
+  <label>Job in store<select id="case-present">
+   <option value="true">Present</option><option value="false">Absent</option>
+  </select></label>
+  <label>Limit per record<select id="case-limit">
+   <option value="null">Off</option><option value="1">1 in flight</option>
+  </select></label>
+  <label>Already in flight<select id="case-load">
+   <option value="empty">No other read</option><option value="same">This job</option><option value="neighbor">Neighboring job</option>
+  </select></label>
+  <label>Condition<select id="case-condition">
+   <option value="current">All checks pass</option><option value="unenrolled">No enrollment</option>
+   <option value="withdrawn">Access withdrawn</option><option value="key_required">Attempt key required</option>
+   <option value="withdraw_during">Withdraw during read</option>
+   <option value="finish_failed">Finish fails</option><option value="late">Clock fails at close</option>
+  </select></label>
+ </div>
+ <div role="status" aria-atomic="true" id="read-outcome">
+  <ol class="track" id="case-track">
+   <li>Transaction<span></span></li><li>Lookup<span></span></li><li>Owner<span></span></li><li>Caller<span></span></li>
+  </ol>
+  <div class="decision">
+   <strong id="case-title"></strong><p id="case-detail"></p>
+  </div>
+  <dl class="read-replies">
+   <div id="via-rust"><dt>Rust result</dt><dd id="rust-reply"></dd></div>
+   <div id="via-mcp"><dt>MCP response</dt><dd id="mcp-reply"></dd></div>
+  </dl>
+ </div>
+ <div class="read-links">
+  <a id="case-source" href="#files/rust/inventory/reads-1.27.jsonl">Recorded outcome</a>
+  <a id="case-other" href="#reads">Compare entry points</a>
+  <button type="button" id="case-reset">Reset</button>
+ </div>
+</div>
+<p class="fine interactive">These are saved observations of the synthetic Job Desk exercise. The controls select rows in the local file. The page runs no SDK code and sends no request.</p>
+<h2 id="read-examples">Three cases worth comparing</h2>
+<div class="table-wrap" tabindex="0"><table>
+ <thead><tr><th scope="col">Try this</th><th scope="col">Observe</th><th scope="col">Why it matters</th></tr></thead>
+ <tbody>
+  <tr><td><a href="#reads/5">Authorized absence</a></td><td>The owner finishes an empty lookup.</td><td>Only an authorized caller can learn that a job is absent.</td></tr>
+  <tr><td><a href="#reads/35">Withdraw during the read</a></td><td>The lookup ran. The owner discards the unfinished guard.</td><td>Finding a row does not settle whether it may leave.</td></tr>
+  <tr><td><a href="#reads/273">Miss the deadline while full</a></td><td>No transaction opens. The closing clock also fails.</td><td>Uncertainty masks the capacity result.</td></tr>
+ </tbody>
+</table></div>
+<h2 id="read-totals">All 336 cases</h2>
+<p>The exercise covers two callers, two entry points, two record limits, three occupancy states, two possible contents and seven conditions. It compares ordinary unkeyed calls. The displayed MCP vocabulary is specific to the tested tool calls.</p>
+@@DECISIONS@@
+<p><a href="#files/rust/sdk/examples/job/observations.rs">Inspect the example</a> · <a href="#files/rust/checks/observations.py">Check expectations</a> · <a href="#migration--respond-to-failures">Handle a failure</a></p>

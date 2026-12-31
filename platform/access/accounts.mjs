@@ -1,5 +1,5 @@
-// Accounts owns the Apollo presentation and all sign-in forms. Keep the dedicated
-// Spaces workspace selection restricted to the registered Poggle callback.
+// Accounts owns sign-in, presentation, form destinations and session cookies.
+// Poggle only offers the personal choice on its registered callback.
 const pg="https://www.poggle.xyz/app/spaces/callback"
 export function personal(html){
  // Only include choices the identity service already offered to this account.
@@ -11,17 +11,26 @@ export function personal(html){
  if(allowed.length!==1)return html
  return html.replace(match[0],()=>'<ul>'+allowed[0]+'</ul>').replace(/<details[^>]*><summary>Create a workspace<\/summary>[\s\S]*?<\/details>/,'').replace('<h1>Choose a workspace</h1>','<h1>Open your Spaces</h1><p>Poggle stores your private Spaces in your personal workspace.</p>')
 }
-export function render(html,url,client){
- if(url.pathname!=="/select-org" || !html.includes('data-layout="auth"'))return html
- const p=url.searchParams
- return client && p.get('redirect_uri')===pg && p.get('client_id')===client ? personal(html) : html
+
+function personalPicker(url, client) {
+  return !!client && url.pathname === "/select-org" &&
+    url.searchParams.get("redirect_uri") === pg &&
+    url.searchParams.get("client_id") === client
 }
-export default {async fetch(req,env){
- const r=await env.EDGE.fetch(req)
- const url=new URL(req.url)
- if(url.pathname!=="/select-org"||!r.ok||!r.body||!r.headers.get("content-type")?.includes("text/html"))return r
- const headers=new Headers(r.headers)
- for(const k of ["etag","last-modified","content-length","content-encoding"])headers.delete(k)
- headers.set("cache-control","private, no-store")
- return new Response(render(await r.text(),url,env.CLIENT_ID),{status:r.status,statusText:r.statusText,headers})
-}}
+
+export function render(html, url, client) {
+  return personalPicker(url, client) && html.includes('data-layout="auth"') ? personal(html) : html
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url)
+    const response = await env.EDGE.fetch(request)
+    if (request.method !== "GET" || !personalPicker(url, env.CLIENT_ID) ||
+        response.status !== 200 || !response.headers.get("content-type")?.startsWith("text/html")) return response
+    const headers = new Headers(response.headers)
+    for (const key of ["etag", "last-modified", "content-length", "content-encoding"]) headers.delete(key)
+    headers.set("cache-control", "no-store")
+    return new Response(render(await response.text(), url, env.CLIENT_ID), {headers})
+  },
+}

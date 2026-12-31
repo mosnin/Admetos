@@ -1,3 +1,5 @@
+import { credential, privateJson, segment } from "./private-json.js";
+import { serviceBase } from "./request-base.js";
 import { CHANNEL_PATTERN, SubscribeGrant, channelOrg, type EventEnvelope } from "@admetos/contracts";
 
 /**
@@ -56,7 +58,7 @@ export interface RealtimeBrowserFeed {
 
 /** Ably's SSE endpoint. Each message is a nudge to refetch, never data to render. */
 export function ablyBrowserFeed(opts: { baseUrl?: string } = {}): RealtimeBrowserFeed {
-  const base = new URL(opts.baseUrl ?? "https://realtime.ably.io");
+  const base = new URL(serviceBase(opts.baseUrl ?? "https://realtime.ably.io"));
   return {
     origin: base.origin,
     url(token, channels) {
@@ -75,28 +77,27 @@ type Fetch = typeof fetch;
 /** Ably over REST. apiKey is "<keyName>:<keySecret>" and stays server-side. */
 export function ablyProvider(opts: { apiKey: string; fetch?: Fetch; baseUrl?: string }): RealtimeProvider {
   const doFetch = opts.fetch ?? fetch;
-  const base = opts.baseUrl ?? "https://rest.ably.io";
+  const base = serviceBase(opts.baseUrl ?? "https://rest.ably.io");
   const sep = opts.apiKey.indexOf(":");
-  if (sep < 1) throw new Error("Ably key must be keyName:keySecret");
+  if (sep < 1 || sep === opts.apiKey.length - 1 || !credential(opts.apiKey)) throw new Error("Ably key must be keyName:keySecret");
   const keyName = opts.apiKey.slice(0, sep);
   const basic = `Basic ${btoa(opts.apiKey)}`;
 
   return {
     async publish(channel, name, data) {
       assertChannel(channel);
-      const res = await doFetch(`${base}/channels/${encodeURIComponent(channel)}/messages`, {
+      const { status } = await privateJson(doFetch, `${base}/channels/${encodeURIComponent(channel)}/messages`, {
         method: "POST",
         headers: { authorization: basic, "content-type": "application/json" },
         body: JSON.stringify({ name, data }),
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!res.ok) throw new Error(`ably publish failed: ${res.status}`);
+      }, 64 * 1024, 5_000, { discard: true });
+      if (status >= 300) throw new Error(`ably publish failed: ${status}`);
     },
     async issueSubscribeToken(input) {
       const grant = SubscribeGrant.parse(input);
       assertGrantIsSingleOrg(grant);
       const capability = Object.fromEntries(grant.channels.map((c) => [c, ["subscribe"]]));
-      const res = await doFetch(`${base}/keys/${encodeURIComponent(keyName)}/requestToken`, {
+      const { data, status } = await privateJson(doFetch, `${base}/keys/${segment(keyName)}/requestToken`, {
         method: "POST",
         headers: { authorization: basic, "content-type": "application/json" },
         body: JSON.stringify({
@@ -106,11 +107,10 @@ export function ablyProvider(opts: { apiKey: string; fetch?: Fetch; baseUrl?: st
           ttl: grant.ttlSeconds * 1000,
           timestamp: Date.now(),
         }),
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!res.ok) throw new Error(`ably token request failed: ${res.status}`);
-      const body = (await res.json()) as { token: string; expires: number };
-      return { token: body.token, expiresAt: body.expires };
+      }, 64 * 1024, 5_000);
+      if (status !== 200 || !credential(data.token) || typeof data.expires !== "number" ||
+          !Number.isSafeInteger(data.expires) || data.expires <= 0) throw new Error(`ably token request failed: ${status}`);
+      return { token: data.token, expiresAt: data.expires };
     },
   };
 }

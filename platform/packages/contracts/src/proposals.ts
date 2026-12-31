@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { EventEnvelope } from "./events.js";
 import { EventObjectData, ObjectUrn, Ref, MAX_LINKS, parseUrn } from "./objects.js";
 import { MandateId, POLICY_DECISIONS, Sha256Ref, strictness, type PolicyDecisionKind } from "./policy.js";

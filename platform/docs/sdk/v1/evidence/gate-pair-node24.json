@@ -1,0 +1,530 @@
+{
+  "experiment": 1,
+  "node": "v24.22.3",
+  "small": false,
+  "live": {
+    "minLeft": 34,
+    "maxLeft": 70,
+    "entered": 3811,
+    "running": 2,
+    "positions": 103,
+    "released": 3811,
+    "equal": "fits"
+  },
+  "trials": [
+    {
+      "accepted": 16115,
+      "refused": 49930,
+      "splits": 17421,
+      "bucket": [
+        49930,
+        14837,
+        1250,
+        28,
+        0,
+        0
+      ],
+      "mask": "1283520689eaf8760a720a5084784ab41a927efecceb21ab31a91fc86d74d0d9"
+    },
+    {
+      "accepted": 16115,
+      "refused": 49930,
+      "splits": 17421,
+      "bucket": [
+        49930,
+        14837,
+        1250,
+        28,
+        0,
+        0
+      ],
+      "mask": "1c291d2644a7d94b7d4157442b0beba30dd6ba836dc2db50f3184e47bd9feca6"
+    },
+    {
+      "accepted": 37821,
+      "refused": 28224,
+      "splits": 57009,
+      "bucket": [
+        28224,
+        21207,
+        14072,
+        2510,
+        32,
+        0
+      ],
+      "mask": "35a193d378e643ee71fdeb2a8766e49a86672d73df044596d7dcee789ca665e1"
+    },
+    {
+      "accepted": 42303,
+      "refused": 23742,
+      "splits": 64426,
+      "bucket": [
+        23742,
+        23395,
+        15693,
+        3215,
+        0,
+        0
+      ],
+      "mask": "46357e0c6908bfb99f778773f9bda0f6ff3c49b4e4332701bfebe62e5468c70d"
+    },
+    {
+      "accepted": 55516,
+      "refused": 10529,
+      "splits": 102605,
+      "bucket": [
+        10529,
+        21059,
+        23288,
+        9706,
+        1463,
+        0
+      ],
+      "mask": "d2d07f65ad8092c2a670fe6f2c1c1e0c31e8adba7a255bf80ad86e82a4c02b14"
+    },
+    {
+      "accepted": 18458,
+      "refused": 47587,
+      "splits": 19940,
+      "bucket": [
+        47587,
+        17006,
+        1422,
+        30,
+        0,
+        0
+      ],
+      "mask": "fcdd6b44308259710a764da66904387a0c7b8f184517a4f081821c0f2adb6eab"
+    },
+    {
+      "accepted": 6698,
+      "refused": 59347,
+      "splits": 6698,
+      "bucket": [
+        59347,
+        6698,
+        0,
+        0,
+        0,
+        0
+      ],
+      "mask": "c764470b7212582bac20174d3552aa48e840adbc8f8cee9c2f8e4867c77ea60c"
+    }
+  ],
+  "chain": {
+    "rows": 65536,
+    "left": 32768,
+    "gates": 2,
+    "entries": 65536,
+    "maxima": [
+      [
+        32768,
+        1,
+        1
+      ],
+      [
+        32768,
+        1,
+        1
+      ]
+    ],
+    "ms": 664.1790259999998
+  },
+  "population": {
+    "minLeft": 484559360,
+    "maxLeft": 491520000,
+    "selected": 488039680,
+    "gates": 1020,
+    "entries": 8355840,
+    "maxima": [
+      [
+        976080,
+        976080,
+        240
+      ],
+      [
+        984540,
+        984540,
+        121
+      ]
+    ],
+    "loss": [
+      {
+        "minimum": 239941,
+        "maximum": 239520,
+        "lower": [
+          {
+            "scope": "cell",
+            "side": "right",
+            "row": 550
+          },
+          {
+            "scope": "cell",
+            "side": "right",
+            "row": 551
+          },
+          {
+            "scope": "cell",
+            "side": "right",
+            "row": 3130
+          },
+          {
+            "scope": "cell",
+            "side": "right",
+            "row": 3131
+          }
+        ],
+        "upper": [
+          {
+            "scope": "cell",
+            "side": "left",
+            "row": 550
+          },
+          {
+            "scope": "cell",
+            "side": "left",
+            "row": 3130
+          }
+        ]
+      },
+      {
+        "minimum": 240425,
+        "maximum": 240000,
+        "lower": [
+          {
+            "scope": "cell",
+            "side": "right",
+            "row": 550
+          },
+          {
+            "scope": "cell",
+            "side": "right",
+            "row": 551
+          },
+          {
+            "scope": "cell",
+            "side": "right",
+            "row": 3130
+          },
+          {
+            "scope": "cell",
+            "side": "right",
+            "row": 3131
+          }
+        ],
+        "upper": [
+          {
+            "scope": "cell",
+            "side": "left",
+            "row": 550
+          },
+          {
+            "scope": "cell",
+            "side": "left",
+            "row": 3130
+          }
+        ]
+      }
+    ],
+    "headroom": [
+      {
+        "spare": "left",
+        "candidates": [
+          {
+            "loss": null,
+            "minLeft": 484559360,
+            "maxLeft": 492503040,
+            "gates": 1021,
+            "entries": 8364032,
+            "maxima": [
+              [
+                974132,
+                974132,
+                240
+              ],
+              [
+                984540,
+                984540,
+                121
+              ]
+            ]
+          },
+          {
+            "loss": "left",
+            "minLeft": 484559360,
+            "maxLeft": 491520000,
+            "gates": 1020,
+            "entries": 8355840,
+            "maxima": [
+              [
+                976080,
+                976080,
+                240
+              ],
+              [
+                984540,
+                984540,
+                121
+              ]
+            ]
+          },
+          {
+            "loss": "right",
+            "minLeft": 485550592,
+            "maxLeft": 492503040,
+            "gates": 1020,
+            "entries": 8355840,
+            "maxima": [
+              [
+                974132,
+                974132,
+                240
+              ],
+              [
+                986437,
+                986437,
+                121
+              ]
+            ]
+          }
+        ],
+        "low": 485550592,
+        "high": 491520000,
+        "difference": 1837862,
+        "fixed": {
+          "minimum": 240425,
+          "maximum": 240000,
+          "lower": [
+            {
+              "scope": "cell",
+              "side": "right",
+              "row": 550
+            },
+            {
+              "scope": "cell",
+              "side": "right",
+              "row": 551
+            },
+            {
+              "scope": "cell",
+              "side": "right",
+              "row": 3130
+            },
+            {
+              "scope": "cell",
+              "side": "right",
+              "row": 3131
+            }
+          ],
+          "upper": [
+            {
+              "scope": "cell",
+              "side": "left",
+              "row": 550
+            },
+            {
+              "scope": "cell",
+              "side": "left",
+              "row": 3130
+            }
+          ]
+        },
+        "stable": {
+          "forced": 425,
+          "changed": 850,
+          "attempts": [
+            {
+              "loss": "left",
+              "rows": 16384,
+              "hash": "8500049119dbb6eb218f7bde3de29f03e6f4011a2dcac123db63c6d32691a5ea",
+              "gates": 1020,
+              "entries": 8355840,
+              "maxima": [
+                [
+                  976080,
+                  976080,
+                  240
+                ],
+                [
+                  984540,
+                  984540,
+                  121
+                ]
+              ]
+            },
+            {
+              "loss": "right",
+              "rows": 16384,
+              "hash": "e3417848c2a8ee97e3405009403d89515cc69db060bba3f34c0bf668fddb7f1f",
+              "gates": 1020,
+              "entries": 8355840,
+              "maxima": [
+                [
+                  974132,
+                  974132,
+                  240
+                ],
+                [
+                  986437,
+                  986437,
+                  121
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "spare": "right",
+        "candidates": [
+          {
+            "loss": null,
+            "minLeft": 483568128,
+            "maxLeft": 491520000,
+            "gates": 1021,
+            "entries": 8364032,
+            "maxima": [
+              [
+                976080,
+                976080,
+                240
+              ],
+              [
+                982650,
+                982650,
+                121
+              ]
+            ]
+          },
+          {
+            "loss": "left",
+            "minLeft": 483568128,
+            "maxLeft": 490536960,
+            "gates": 1020,
+            "entries": 8355840,
+            "maxima": [
+              [
+                978036,
+                978036,
+                240
+              ],
+              [
+                982650,
+                982650,
+                121
+              ]
+            ]
+          },
+          {
+            "loss": "right",
+            "minLeft": 484559360,
+            "maxLeft": 491520000,
+            "gates": 1020,
+            "entries": 8355840,
+            "maxima": [
+              [
+                976080,
+                976080,
+                240
+              ],
+              [
+                984540,
+                984540,
+                121
+              ]
+            ]
+          }
+        ],
+        "low": 484559360,
+        "high": 490536960,
+        "difference": 1829564,
+        "fixed": {
+          "minimum": 239941,
+          "maximum": 239520,
+          "lower": [
+            {
+              "scope": "cell",
+              "side": "right",
+              "row": 550
+            },
+            {
+              "scope": "cell",
+              "side": "right",
+              "row": 551
+            },
+            {
+              "scope": "cell",
+              "side": "right",
+              "row": 3130
+            },
+            {
+              "scope": "cell",
+              "side": "right",
+              "row": 3131
+            }
+          ],
+          "upper": [
+            {
+              "scope": "cell",
+              "side": "left",
+              "row": 550
+            },
+            {
+              "scope": "cell",
+              "side": "left",
+              "row": 3130
+            }
+          ]
+        },
+        "stable": {
+          "forced": 421,
+          "changed": 842,
+          "attempts": [
+            {
+              "loss": "left",
+              "rows": 16384,
+              "hash": "40668ccb79657ed6e318271cfc4ba3e89fd7c6e33aaa8a3691de43f59d10b0f0",
+              "gates": 1020,
+              "entries": 8355840,
+              "maxima": [
+                [
+                  978036,
+                  978036,
+                  240
+                ],
+                [
+                  982650,
+                  982650,
+                  121
+                ]
+              ]
+            },
+            {
+              "loss": "right",
+              "rows": 16384,
+              "hash": "7f83e1a73fc39c5659292b79fb72db5c037332354c475065599f5405bd2ddb3d",
+              "gates": 1020,
+              "entries": 8355840,
+              "maxima": [
+                [
+                  976080,
+                  976080,
+                  240
+                ],
+                [
+                  984540,
+                  984540,
+                  121
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "planningMs": 86.75611500000014,
+    "allocationAndReviewMs": 5376.235216999998
+  },
+  "trialsMs": 13147.373904,
+  "rssKiB": 419080
+}

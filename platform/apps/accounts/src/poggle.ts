@@ -72,7 +72,7 @@ export function pogglePage(data: string, org: string, params: URLSearchParams): 
     title:"Build context", answer:`Private snapshot · ${date} · ${count} ${count === 1 ? "note" : "notes"}`,
     back:{label:"Poggle",href:product}, stack:true, wide:true,
     actionHtml:primaryLink("Download box",product + "&view=export"),
-    bodyHtml:`<div class="ui-card rounded-surface">${form}</div>` + filters +
+    bodyHtml:`<div class="ui-card">${form}</div>` + filters +
       (listings || emptyState("No matching build notes",primaryLink("Show all notes",base))),
   }), options);
 }

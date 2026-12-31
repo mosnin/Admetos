@@ -1,0 +1,464 @@
+{
+  "node": "v24.22.3",
+  "platform": "linux",
+  "elapsedMs": 330557,
+  "runs": [
+    {
+      "size": 5368709120,
+      "responses": 689,
+      "advances": 41,
+      "parts": 640,
+      "lost": [
+        "PUT",
+        "POST"
+      ],
+      "count": 5368709120,
+      "digest": "d3a71e38ff4e1596730dc167d0ba7921663f4addd0e3ab9dac5ef7af1dc925c0",
+      "checksum": "e9eb1d8e24008c1cff544e772879f346b0257619ff40524bc10a9ca8ac9a5e24",
+      "groups": [
+        {
+          "method": "POST",
+          "status": 201,
+          "n": 1
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 2
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 16
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "PUT",
+          "status": 200,
+          "n": 15
+        },
+        {
+          "method": "POST",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 3
+        },
+        {
+          "method": "POST",
+          "status": 200,
+          "n": 1
+        },
+        {
+          "method": "GET",
+          "status": 200,
+          "n": 1
+        }
+      ]
+    }
+  ],
+  "state": {
+    "versions": 1,
+    "files": 1,
+    "credited": 5368709120,
+    "reserved": 0,
+    "parts": 0
+  }
+}

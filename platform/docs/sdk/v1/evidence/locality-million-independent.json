@@ -1,0 +1,274 @@
+{
+  "assignments": [
+    {
+      "cycles": 6,
+      "depth": 12,
+      "greedy": 9616,
+      "identity": 494,
+      "moved": 4087,
+      "optimum": 10598,
+      "proof": "da063d8fce8a5f4f6ee5fce55c6ad6bbb50464f1c1634d078a51c6afca4e3c65",
+      "score": 43420015,
+      "steps": 4093
+    },
+    {
+      "cycles": 3,
+      "depth": 9,
+      "greedy": 8272,
+      "identity": 3854,
+      "moved": 511,
+      "optimum": 8662,
+      "proof": "32106a20f8b530fd03825a0f53f5004720bf7c5150f86e7d514e19b38b06129b",
+      "score": 4443607,
+      "steps": 514
+    },
+    {
+      "cycles": 5,
+      "depth": 6,
+      "greedy": 33983,
+      "identity": 31407,
+      "moved": 64,
+      "optimum": 34466,
+      "proof": "4f2638d52ad8ebad32614a30b9550f345c047e8771e3eb0fbf1c45f997deb519",
+      "score": 2240290,
+      "steps": 69
+    },
+    {
+      "cycles": 2,
+      "depth": 2,
+      "greedy": 501149,
+      "identity": 499125,
+      "moved": 4,
+      "optimum": 501336,
+      "proof": "6b7d67e18d7730db2d56202ccb28f5292f9214b31d9fe5d0e4d8e0b2c899bf9a",
+      "score": 2506680,
+      "steps": 6
+    },
+    {
+      "cycles": 0,
+      "depth": 0,
+      "greedy": 2000000,
+      "identity": 2000000,
+      "moved": 0,
+      "optimum": 2000000,
+      "proof": "6bafd304c03d482ed59cc1a8f318935b28c3388a16be6efbaa5aa1766f90f0b5",
+      "score": 4000001,
+      "steps": 0
+    }
+  ],
+  "controls": {
+    "beatsGreedy": 142,
+    "beatsIdentity": 335,
+    "binary": 528,
+    "cases": 533,
+    "invalid": 3
+  },
+  "experiment": 1,
+  "profiles": 1000000,
+  "result": {
+    "agents": {
+      "digest": "9ab77c23f656235c6c93d7e607e91103ffcb0be1d6204be1055158f63ce262c3",
+      "empty": 16767220,
+      "largest": 2,
+      "smallest": 0,
+      "total": 10000
+    },
+    "cuts": [
+      {
+        "delegated": {
+          "bound": 8059,
+          "columnBound": 9312,
+          "diagonal": 247,
+          "links": 959023,
+          "maxFrom": 1000,
+          "maxTo": 296,
+          "peak": 4,
+          "rowBound": 8059
+        },
+        "depth": 12,
+        "personal": {
+          "bound": 8698,
+          "columnBound": 8710,
+          "diagonal": 247,
+          "links": 971210,
+          "maxFrom": 302,
+          "maxTo": 296,
+          "peak": 4,
+          "rowBound": 8698
+        },
+        "total": {
+          "bound": 10823,
+          "columnBound": 11396,
+          "diagonal": 494,
+          "links": 1874572,
+          "maxFrom": 1272,
+          "maxTo": 592,
+          "peak": 5,
+          "rowBound": 10823
+        }
+      },
+      {
+        "delegated": {
+          "bound": 5597,
+          "columnBound": 6138,
+          "diagonal": 1864,
+          "links": 254152,
+          "maxFrom": 3300,
+          "maxTo": 2138,
+          "peak": 20,
+          "rowBound": 5597
+        },
+        "depth": 9,
+        "personal": {
+          "bound": 5584,
+          "columnBound": 5591,
+          "diagonal": 1990,
+          "links": 256406,
+          "maxFrom": 2111,
+          "maxTo": 2138,
+          "peak": 15,
+          "rowBound": 5584
+        },
+        "total": {
+          "bound": 8889,
+          "columnBound": 9237,
+          "diagonal": 3854,
+          "links": 261960,
+          "maxFrom": 5361,
+          "maxTo": 4276,
+          "peak": 25,
+          "rowBound": 8889
+        }
+      },
+      {
+        "delegated": {
+          "bound": 17945,
+          "columnBound": 18902,
+          "diagonal": 15516,
+          "links": 4096,
+          "maxFrom": 17700,
+          "maxTo": 15896,
+          "peak": 320,
+          "rowBound": 17945
+        },
+        "depth": 6,
+        "personal": {
+          "bound": 18041,
+          "columnBound": 18079,
+          "diagonal": 15891,
+          "links": 4096,
+          "maxFrom": 15855,
+          "maxTo": 15896,
+          "peak": 304,
+          "rowBound": 18041
+        },
+        "total": {
+          "bound": 34762,
+          "columnBound": 35408,
+          "diagonal": 31407,
+          "links": 4096,
+          "maxFrom": 33382,
+          "maxTo": 31792,
+          "peak": 579,
+          "rowBound": 34762
+        }
+      },
+      {
+        "delegated": {
+          "bound": 250891,
+          "columnBound": 253077,
+          "diagonal": 249990,
+          "links": 16,
+          "maxFrom": 252600,
+          "maxTo": 250461,
+          "peak": 63386,
+          "rowBound": 250891
+        },
+        "depth": 2,
+        "personal": {
+          "bound": 251139,
+          "columnBound": 251373,
+          "diagonal": 249135,
+          "links": 16,
+          "maxFrom": 251100,
+          "maxTo": 250461,
+          "peak": 63001,
+          "rowBound": 251139
+        },
+        "total": {
+          "bound": 501452,
+          "columnBound": 503384,
+          "diagonal": 499125,
+          "links": 16,
+          "maxFrom": 503200,
+          "maxTo": 500922,
+          "peak": 126318,
+          "rowBound": 501452
+        }
+      },
+      {
+        "delegated": {
+          "bound": 1000000,
+          "columnBound": 1000000,
+          "diagonal": 1000000,
+          "links": 1,
+          "maxFrom": 1000000,
+          "maxTo": 1000000,
+          "peak": 1000000,
+          "rowBound": 1000000
+        },
+        "depth": 0,
+        "personal": {
+          "bound": 1000000,
+          "columnBound": 1000000,
+          "diagonal": 1000000,
+          "links": 1,
+          "maxFrom": 1000000,
+          "maxTo": 1000000,
+          "peak": 1000000,
+          "rowBound": 1000000
+        },
+        "total": {
+          "bound": 2000000,
+          "columnBound": 2000000,
+          "diagonal": 2000000,
+          "links": 1,
+          "maxFrom": 2000000,
+          "maxTo": 2000000,
+          "peak": 2000000,
+          "rowBound": 2000000
+        }
+      }
+    ],
+    "delegated": {
+      "digest": "32248b728f328cce850f32909c49a48653b49bf26bd2395edbde632600a25d71",
+      "empty": 15818193,
+      "largest": 4,
+      "smallest": 0,
+      "total": 1000000
+    },
+    "peak": 4,
+    "people": {
+      "digest": "09b977a36e682ab520c26c066d0ad2c9fb5a65c9273e68bba00b54de3f76a50d",
+      "empty": 15806310,
+      "largest": 4,
+      "smallest": 0,
+      "total": 1000000
+    },
+    "personal": {
+      "digest": "ccdffcffe526be6e36d0cf5a0e3cb87c05027446a41eec157d4f6643f868ea81",
+      "empty": 15806006,
+      "largest": 4,
+      "smallest": 0,
+      "total": 1000000
+    },
+    "profiles": {
+      "digest": "8297915953ea366f92e1f757d922687b45cbb24939307867224987ff2a56e59b",
+      "empty": 0,
+      "largest": 296,
+      "smallest": 185,
+      "total": 1000000
+    },
+    "sharedHomes": 557
+  }
+}

@@ -2,6 +2,68 @@
 
 The offline suite an Admetos app passes before it is listed, first party or third party alike. It runs in your own CI, against your own handlers and manifest, with no network and no Admetos account: a mock issuer signs the tokens, the suite signs the webhooks, and a recording fake of the bus answers your publishes.
 
+For a throttled [per-request MCP](../../docs/sdk/v1/mcp.md) exchange, `mcpRateLimitProblems(response)` checks HTTP 429, a whole-second wait, no-store, valid error framing and code `32029`. Use `rateLimitedResponseProblems(response)` for the existing HTTP and handshake profiles.
+
+Use `npm run demo:web` to exercise two browsers on the [generated website](../../docs/sdk/v1/web.md). `webFixture(manifest)` gives an offline OAuth client, its matching test issuer, a synthetic person, an authorization response and a signed logout Request. Only import it in tests. The starter uses its actual browser session for workspace-end checks.
+
+Use `npm run demo:webhook` to test an interrupted webhook activation and a signed membership withdrawal. The [host setup](../../docs/sdk/v1/registration.md) explains the vault and current installation required for a pilot.
+
+Use `npm run demo:inbox` to recover one incoming message around a SQLite restart using an explicit acknowledgement in the [local example](../../docs/sdk/v1/adoption.md). It requires no Messaging permission.
+
+Use `npm run demo:worker` to commit a local count through `@admetos/sdk/consumers`, lose an acknowledgement and recognize the duplicate after a SQLite restart. The fixture supplies the remote side. The [worker checks](../../docs/sdk/v1/pull-checks.md) also exercise the installed client against local D1.
+
+The generated project includes `npm run demo:graph` for a trusted host, a synthetic source and a reviewed write through a separately configured example. See [the shared-record guide](../../docs/sdk/v1/shared.md) for what the host, gateway and subscribers can see.
+
+## Create a product
+
+To [create a portable app](../../docs/sdk/v1/project.md) without installing a sample, start at the root of a verified kit and run `node create.mjs ../reports --template read`. Run `npm ci --offline --ignore-scripts --no-audit --no-fund` and `npm test` inside the new project. Keep `vendor/` with it. For a machine-readable plan, add `--dry-run --json`. Replace `--dry-run` with `--expect` and the reviewed digest to create exactly those files. The installed CLI accepts the same review options. Use `--packs <kit-packs> --portable` to include the lock and six archives.
+
+To add just one status tool, use the kit's `job-desk/` project. After installation, `npx --no-install admetos-create ../reports --template read --packs ../packs` generates a sibling with one read, product permission checks and signed access updates. See [the first read](../../docs/sdk/v1/first-read.md) or `architecture/first-read.md` in the kit. The demo commands below belong to the default `notes` project.
+
+Preview 0.10.0-rc.1 includes `admetos-create` alongside the existing `admetos-conformance` command. From an installed developer kit's `field-notes/` directory, generate a private sibling project. Use Node 22 or 24 and keep the matching local packages together.
+
+```sh
+npx --no-install admetos-create ../team-log --id team-log --origin https://log.example.org --packs ../packs
+cd ../team-log
+npm install --offline --ignore-scripts --no-audit --no-fund
+npm test
+```
+
+After installation use `npm run dev` to try tools as one synthetic agent. Its initial access is read only. Use `npm run dev -- --edit` to open an editable test process. For an MCP client use `node dev.mjs --stdio` after building. Append `--modern` for a local process that also accepts the [per-request tools profile](../../docs/sdk/v1/mcp.md). The `@admetos/conformance/stdio` adapter runs your SDK handlers with a local test issuer. It does not start a network service or contact Accounts. Keep external effects disabled. See the [terminal and client guide](../../docs/sdk/v1/local.md).
+
+The generator claims a fresh directory and writes sources. It does no installation, registration or deployment. The kit includes three third-party dependencies under `packs/vendor/` for offline installs. A directory containing only Admetos tarballs uses npm for those dependencies. Omit `--packs` to pin the same three versions for an organization with configured registry access. Replace the sample issuer, ownership, policy, storage and delivery schedule before running a service.
+
+See the [quickstart](../../docs/sdk/v1/quickstart.md) or `architecture/quickstart.md` in the kit. Keep the checks below wired to your own handlers as the app changes.
+
+## Review an existing server
+
+Compare a local product manifest and one complete, paginated `tools/list` result with an optional private SDK build. Concatenate only the descriptors into a single `{"tools":[…]}` JSON file under one caller and revision. Use the local product names.
+
+```sh
+npx --no-install admetos-conformance --review-catalog manifest.json list.json .admetos/contract.v1.json --json
+```
+
+The default treats missing names as unobserved. Add `--inventory` only for an unfiltered product build. Exit 0 means a report was produced. Exit 2 indicates invalid inputs. No report approves a migration. Keep the files private. See [the review guide](../../docs/sdk/v1/adoption.md) for the `reviewCatalog` API, interpretation, limits and handler checks.
+
+Compare two local manifests for the same app before changing a registration. Pin a separately approved baseline. Treat a `www` subdomain and its parent as distinct. The comparison includes exact callback paths, endpoint-to-filter bindings and object templates.
+
+```sh
+npx --no-install admetos-conformance --compare-routes approved.json candidate.json --json
+```
+
+Exit 0 means the routes are identical. Exit 1 flags a change and exit 2 indicates invalid or incomparable files. Check both nonzero codes. See [rollout review](../../docs/sdk/v1/assurance.md) for `reviewManifestRoutes`, the independent policy review and agent checks.
+
+## Check the next build
+
+Keep the generated `.admetos/contract.v1.json` in private release storage. It describes the complete catalog, including tools individual callers cannot see. Use a reviewed baseline from the same application.
+
+```sh
+npm run build
+npx --no-install admetos-conformance --compare ../reviewed-v1.json .admetos/contract.v1.json --json
+```
+
+This offline command returns 0 for identical declarations, 1 for any change, 2 for unreadable or incomparable inputs. `@admetos/conformance/review` exports `captureAppContract`, `formatAppContract`, `readAppContract` and `compareAppContracts` for build tools. The [review guide](../../docs/sdk/v1/versions.md) explains policy pins, directional schema checks and unresolved cases. Check grants, handlers and old clients separately before rollout.
+
 ## Run it in your tests
 
 Give `runConformance` your manifest and thin adapters over your real handlers. Every rule the adapters let it run gives one result, `ok` or a failure that says what to fix. A rule your manifest promises (a back-channel logout URI, an MCP endpoint, a subscription to Accounts lifecycle events) fails when its adapter is missing; anything else without an adapter is skipped, unless you supply `notApplicable` (below).
@@ -74,7 +136,7 @@ Supplying `notApplicable`, even `{}`, also turns on full accounting: every rule 
 
 When an operator retires a signing key that may be stolen, Accounts drops it from the JWKS and publishes `com.admetos.accounts.signing_key.retired` (data: the kid) to every workspace. A verifier that cached the JWKS still holds the key, so a product that subscribes to the event must make its verifier refuse the kid when it arrives (`token.retired-kid-refused`). The mock issuer publishes a second key for this, `iss.retiringKid` (`RETIRING_KID`), and signs with it when asked (`iss.accessToken({ audience, kid: iss.retiringKid })`). The suite checks that a token from that key is accepted, delivers the event, then checks that a token from it is refused and one from the default key still accepted. The issuer keeps publishing the retired key throughout, as a cached set would.
 
-A verifier on `iss.jwks` cannot forget a kid. Build it on the issuer's JWKS with the SDK's key set, which caches as in production, and pass the event to `forgetRetiredKey`:
+Pass a verified retirement event to `forgetRetiredKey`. The TypeScript SDK records the refusal on the resolver instance. That includes a fixed resolver such as `iss.jwks`. To exercise the production caching path, use `issuerKeys` with the mock fetch function.
 
 ```ts
 import { admetosVerifier, appAudience, forgetRetiredKey, issuerKeys } from "@admetos/sdk";
@@ -83,7 +145,7 @@ const verifier = admetosVerifier({ issuer: iss.issuer, audience: appAudience(man
 forgetRetiredKey(event, verifier);
 ```
 
-Build a fresh verifier for each run: one that already forgot the kid refuses it before the event, and the rule says so. The rule does not apply when the manifest does not subscribe to the event (a wildcard such as `com.admetos.accounts.*` subscribes to it). A product that subscribes but verifies no Admetos tokens offline names it not applicable, alone or through `TOKEN_RULES`.
+Start each run with a fresh issuer and resolver. Another verifier sharing the same resolver in this SDK instance already refuses that kid before the event. The SDK does not rewrite the public keys or protect code that verifies outside the SDK. In production, distribute the signed notice to each process, handle any failure before acknowledging delivery, and load current keys and retirement state before serving after a restart. The rule does not apply when the manifest does not subscribe to the event (a wildcard such as `com.admetos.accounts.*` subscribes to it). A product that subscribes but verifies no Admetos tokens offline names it not applicable, alone or through `TOKEN_RULES`.
 
 ### The end of a workspace's access
 
@@ -110,6 +172,8 @@ Accounts publishes `installation.removed` after the installation is gone, and th
 Every token a check expects accepted carries the scopes Accounts would grant your app: a person's token every scope in `auth.scopes`, an agent's token `auth.agents.scopes`. The hostile tokens carry them too, so each is refused for the flaw it has, not for a missing scope. Name the scopes your protected call needs in `requiredScopes` (and `requiredAgentScopes` for agents) and the suite also sends a token that grants every declared scope but those, which must be refused. The call needs at least one of the scopes you name; name one to check it alone.
 
 ### Snapshots and bookkeeping
+
+Return a stable, complete JSON view from an isolated store after the delivery finishes its work. The suite captures a canonical representation at each observation, including before any later delivery can mutate shared objects. For wrong-workspace events and another app's removal, it checks each delivery before reading access again. An access check may record the use of a key. Test that behavior separately. Keep authorization records in the snapshot.
 
 `snapshot` is everything the app holds. The redelivery and cross-org checks compare it before and after a delivery, so a ledger of the (org, event id) pairs the app received would count as a change, though recording an ignored event is right. Put that ledger under its own top-level key and name it in `bookkeeping`; those checks then compare the snapshot without it. Only delivery bookkeeping may be listed: memberships, profiles, sessions, tokens and work records are the state those checks exist to watch. The erasure check still searches the whole snapshot, bookkeeping included, for the erased person's name, each part of it and their email.
 
@@ -204,7 +268,7 @@ In the crash scenario every call `change` makes to the platform throws, as if th
 | `clients.tool-names` | Every listed tool's federated name, `<app>_<tool>`, is letters, digits, `_` and `-`, at most 64 (`CLIENT_TOOL_NAME`). The gateway leaves any other name off `/<slug>/all`, because Claude and ChatGPT refuse the whole list over one bad name (ADR 0058). Needs `mcpTools`. |
 | `clients.tool-schemas` | Every listed tool's input schema is `type: "object"` with no top-level `oneOf`, `anyOf`, `allOf`, `not` or `enum`, which tool-calling APIs refuse. Needs `mcpTools`. |
 | `clients.tool-annotations` | Every listed tool says `readOnlyHint`, and one that writes says `destructiveHint`, so a client can tell which calls to ask about. Needs `mcpTools`. |
-| `clients.claude`, `clients.claude-code`, `clients.chatgpt`, `clients.grok`, `clients.browser`, `clients.modern` | With `mcpEndpoint`: each replays one client adding the endpoint as a remote connector (`CLIENT_PROFILES`, `checkMcpClient`). OAuth profiles need a 401 whose `WWW-Authenticate` names protected resource metadata for this exact URL, naming an authorization server (and, with `authorizationServer`, both discovery documents with S256 and registration). The browser profile needs a preflight that allows `authorization`, `content-type` and `mcp-protocol-version`, CORS on every answer, `WWW-Authenticate` exposed and no credentials. The modern profile needs a 400 that is not error `-32022` for a version the endpoint does not speak. Every profile then needs initialize to answer the version it asked for, `notifications/initialized` 2xx, `tools/list` names a client accepts and object schemas, and one read-only call (or `mcpEndpoint.call`) answered with content. |
+| `clients.claude`, `clients.claude-code`, `clients.chatgpt`, `clients.grok`, `clients.browser`, `clients.modern` | With `mcpEndpoint`: each replays one client adding the endpoint as a remote connector (`CLIENT_PROFILES`, `checkMcpClient`). OAuth profiles need a 401 whose `WWW-Authenticate` names protected resource metadata for this exact URL, naming an authorization server (and, with `authorizationServer`, both discovery documents with S256 and registration). The browser profile needs a preflight that allows `authorization`, `content-type` and `mcp-protocol-version`, CORS on every answer, `WWW-Authenticate` exposed and no credentials. The modern profile checks `server/discover` with per-request metadata. A success must lead to a per-request list and call. It tries a handshake only on a 400 without a recognized revision, capability or header error. Handshake callers check the version and `notifications/initialized`. Every profile checks portable names, object schemas and a read-only call (or `mcpEndpoint.call`) answered with content. |
 | `claims.events-valid` | With `claimEvents`, for a manifest that publishes `claim.made` or `claim.graded` (ADR 0030): one of each type declared, each a valid object event whose subject is the claim's URN, carrying the claim, a claim card, and a verdict the claimant, the chain it acted for and an agent of the claimant's own type did not give. A claim's `capability` is a tool `mcp.tools` declares. A person grader is an Admetos subject or the app's own member URN (ADR 0061). |
 | `claims.linked-person-graded-by-subject` | With `linkedPersonClaimEvents(subject)`, for a manifest that publishes `claim.graded` (ADR 0061): a person the app has linked to the Admetos subject `LINKED_SUBJECT` grades a claim, and every person grader on what it published is that subject, never the app's own id for them. |
 | `proposals.events-valid` | With `proposalEvents`, for a manifest that publishes `proposal.*` events (ADR 0048): one of each type declared, each a valid object event whose subject is the proposal's URN (a `proposal` declared `is: "work"`), carrying the proposal whole with the replay of this candidate against this version, in the state its verb names. An acceptance carries the version it made (parent the proposal's `from`), and a decider who could accept it: never the proposer unless a person, an agent only under a mandate and only for a change the replay shows purely stricter. |
@@ -239,6 +303,16 @@ It needs no adapter and no network, so it runs offline in any product's tests. `
 
 
 ## Changes
+
+0.10.0-rc.1 preview
+
+- Use the new /assurance import for the stateful application profile and reviewCatalogViews from /review to compare role-specific listings. See the [security and migration guide](../../docs/sdk/v1/assurance.md) before rollout.
+
+0.9.0 preview
+
+- By default `admetos-create` scaffolds a typed app with a server, recoverable caller, bounded agent host and offline test. A real publisher exercises ten delivery rules. Strict conformance accounts for each inapplicable manifest feature explicitly.
+- `--compare` and the new `/review` import expose local contract v1 comparisons. The starter keeps its private file outside the discovery directory.
+- The conformance CLI and prior adapter APIs remain available. The packages are aligned at one preview version. The [protocol guide](../../docs/sdk/v1/protocol.md) explains the product responsibilities outside a conformance run.
 
 0.8.0
 

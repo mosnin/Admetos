@@ -13,7 +13,8 @@ import type { DriveAt } from "../../client/port";
 import type { DriveFolderView, DriveItem, DrivePlace, DriveSpaceChoice, DriveUsageView } from "../../client/types";
 import { Add, Folder, Upload } from "../../components/icons";
 import { Load } from "../../components/load";
-import { Button, InputField, Modal, inputCls } from "../../components/ui";
+import { dashboardPilot, workspacePage } from "../../lib/dashboard";
+import { Button, InputField, Modal, inputCls, buttonCls } from "../../components/ui";
 import { useClient, type Resource } from "../../lib/data";
 import { appName, now } from "../../lib/format";
 import { useShell } from "../../shell";
@@ -59,6 +60,7 @@ const MeetingLinks=lazy(()=>import("./projects").then(m=>({default:m.MeetingLink
 const Imports=lazy(()=>import("./imports"));
 const Capture=lazy(()=>import("./capture"));
 interface Props {
+  connectedApps: () => void;
   review:import("./intake").Review;
   search:(query:string,previous?:string)=>void;
   overview: boolean;
@@ -256,6 +258,9 @@ export function Directory(props: Props) {
         </div>
         {!!offerFolder && currentChoice && (
           <Button variant="primary" size="sm" onClick={() => props.chooseFolder?.(currentChoice)}>Choose this folder</Button>
+        )}
+        {view === "apps" && !props.choose && !props.chooseFolder && (
+          <Button onClick={props.connectedApps}>Connected apps</Button>
         )}
         {!props.choose && !props.chooseFolder && collection && sources.length > 0 && <Button onClick={highlights}>Highlights</Button>}
         {!props.choose&&!props.chooseFolder&&!outside&&view==="home"&&home.startsWith("team:")&&!at.folder&&<Button onClick={()=>openRoles(true)}>Team roles</Button>}
@@ -634,7 +639,9 @@ function Contents(
         </div>
       )}
       {canDrop && !!usage.data?.maxFileBytes && <small>Up to {displayBytes(usage.data.maxFileBytes)} per file</small>}
-      {view !== "home" && <Button onClick={() => go({ space: home })}>Go to My files</Button>}
+      {view === "apps" && !props.choose && !props.chooseFolder && dashboardPilot && viewer ? (
+        <a className={buttonCls("primary")} href={workspacePage(viewer.workspace.slug, "products")}>Browse products</a>
+      ) : view !== "home" && <Button onClick={() => go({ space: home })}>Go to My files</Button>}
     </div>
   );
   return (

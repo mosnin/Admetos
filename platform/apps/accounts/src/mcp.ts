@@ -13,6 +13,8 @@ import {
   AGENT_ROLE,
   AgentTokenClaims,
   EXCHANGED_TOKEN_TTL_SECONDS,
+  InstallationLifetime,
+  argumentsHash,
   MCP_ACCESS_KEY_CLIENT,
   MCP_AUDIENCE,
   MCP_GATEWAY_APP,
@@ -24,9 +26,9 @@ import {
   parseScopes,
   type ToolPolicyDeclaration,
 } from "@admetos/contracts";
-import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, type AgentPrincipal } from "./agents.js";
+import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, agentScopesInOrg, type AgentPrincipal } from "./agents.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
-import { activeInstallation, findApp, installedTools, list, listInstallations } from "./installations.js";
+import { activeInstallation, findApp, installedProducts, installedTools, list, type Installation } from "./installations.js";
 import { findOrgClaim, type Db } from "./org.js";
 import type { AuditLog } from "./audit.js";
 import type { AccessKeyCheck } from "./access-keys.js";
@@ -42,9 +44,15 @@ import type { AccessKeyCheck } from "./access-keys.js";
  * subject now, not as it was when the token was issued.
  */
 
-export type Subject =
+/** Stable only through renewal of the same live authority. Stays in Accounts. */
+export type GatewayAuthority =
+  | { kind: "consent" | "access-key" | "dock"; id: string }
+  | { kind: "agent"; id: string; installation: { id: string; generation: number } };
+
+export type Subject = { authority: GatewayAuthority } & (
   | { kind: "person"; userId: string; org: OrgClaim; scopes: string[]; clientId: string; exp: number }
-  | { kind: "agent"; agentId: string; name: string; org: OrgClaim; scopes: string[]; clientId: string; app: string; exp: number };
+  | { kind: "agent"; agentId: string; name: string; org: OrgClaim; scopes: string[]; clientId: string; app: string; exp: number }
+);
 
 export class Refused extends Error {
   constructor(
@@ -71,7 +79,7 @@ export async function verifyGatewayToken(token: string, jwks: JWTVerifyGetKey, i
  * still consented to for that org, or an agent still bound to the org, not
  * revoked, with Govern still installed there with `agents:act`.
  */
-export async function resolveSubject(db: Db, payload: JWTPayload, accessKeys?: AccessKeyCheck): Promise<Subject> {
+export async function resolveSubject(db: Db, payload: JWTPayload, accessKeys?: AccessKeyCheck, membershipVersionOf?: MembershipVersionOf): Promise<Subject> {
   const claimed = OrgClaim.safeParse(payload.org);
   if (!claimed.success) throw new Refused("invalid_grant", "the subject token names no organization");
   const scopes = parseScopes(typeof payload.scope === "string" ? payload.scope : "");
@@ -92,9 +100,10 @@ export async function resolveSubject(db: Db, payload: JWTPayload, accessKeys?: A
       throw new Refused("invalid_grant", `${AGENT_AUTHORITY_APP} is no longer installed with ${AGENT_AUTHORITY_SCOPE} in that organization`);
     }
     const current = await db.findOne<{ id: string; slug: string; name: string }>({ model: "organization", where: [{ field: "id", value: org.id }] });
-    if (!current) throw new Refused("invalid_grant", "unknown organization");
+    if (!current || current.slug !== org.slug) throw new Refused("invalid_grant", "unknown organization");
     return {
       kind: "agent",
+      authority: { kind: "agent", id: principal.id, installation: InstallationLifetime.parse({ id: authority.id, generation: authority.generation }) },
       agentId: principal.agentId,
       name: principal.name,
       org: OrgClaim.parse({ id: current.id, slug: current.slug, name: current.name, role: AGENT_ROLE }),
@@ -111,26 +120,34 @@ export async function resolveSubject(db: Db, payload: JWTPayload, accessKeys?: A
   }
   const user = await db.findOne<{ id: string; emailVerified?: boolean | number | null }>({ model: "user", where: [{ field: "id", value: payload.sub }] });
   if (!user || !user.emailVerified) throw new Refused("invalid_grant", "unknown user or unverified email address");
-  const org = await findOrgClaim(db, claimed.data.id, user.id);
-  if (!org) throw new Refused("invalid_grant", "not a member of the organization");
+  const member = await findOrgClaim(db, claimed.data.id, user.id);
+  if (!member) throw new Refused("invalid_grant", "not a member of the organization");
+  // Gateway policy was evaluated with the signed membership. Do not combine
+  // its role or teams with the current downstream grant after a change.
+  const org = await stampVersion(member, user.id, membershipVersionOf);
+  const teams = (claim: OrgClaim) => JSON.stringify([...new Set(claim.teams)].sort());
+  if (org.slug !== claimed.data.slug || org.role !== claimed.data.role || (membershipVersionOf &&
+      (org.membershipVersion !== claimed.data.membershipVersion || teams(org) !== teams(claimed.data)))) {
+    throw new Refused("invalid_grant", "membership changed, obtain a current gateway token");
+  }
   // A key the person minted for a client that cannot sign in (ADR 0059): the key must still be usable now.
   if (clientId === MCP_ACCESS_KEY_CLIENT) {
     const keyId = typeof payload.key === "string" ? payload.key : "";
     const why = accessKeys && keyId ? await accessKeys(keyId, user.id, org.id) : "access keys are not accepted here";
     if (why) throw new Refused("invalid_grant", why);
-    return { kind: "person", userId: user.id, org, scopes, clientId, exp };
+    return { kind: "person", userId: user.id, org, scopes, clientId, exp, authority: { kind: "access-key", id: keyId } };
   }
   // The agent layer, reading as the person who summoned a specialist (ADR 0027, A4): its dock session must still be live.
   if (await isAgentLayerClient(db, clientId)) {
     if (scopes.length !== 1 || scopes[0] !== AGENTS_GATEWAY_SCOPE) throw new Refused("invalid_grant", `the agent layer carries ${AGENTS_GATEWAY_SCOPE} alone`);
     const sid = typeof payload.sid === "string" ? payload.sid : undefined;
-    if (!(await liveDockSession(db, clientId, user.id, org.id, sid))) throw new Refused("invalid_grant", "the dock session has ended");
-    return { kind: "person", userId: user.id, org, scopes, clientId, exp };
+    if (!sid || !(await liveDockSession(db, clientId, user.id, org.id, sid))) throw new Refused("invalid_grant", "the dock session has ended");
+    return { kind: "person", userId: user.id, org, scopes, clientId, exp, authority: { kind: "dock", id: sid } };
   }
   // The MCP client the person signed in through: still registered and enabled,
   // and still holding their consent for this org (consent is per user, client and org).
   if (!(await isMcpClient(db, clientId))) throw new Refused("invalid_grant", "the client is unknown or disabled");
-  const consent = await db.findOne({
+  const consent = await db.findOne<{ id: string; scopes: unknown }>({
     model: "oauthConsent",
     where: [
       { field: "userId", value: user.id },
@@ -138,8 +155,12 @@ export async function resolveSubject(db: Db, payload: JWTPayload, accessKeys?: A
       { field: "referenceId", value: org.id },
     ],
   });
-  if (!consent) throw new Refused("invalid_grant", "consent for the client was revoked");
-  return { kind: "person", userId: user.id, org, scopes, clientId, exp };
+  if (!consent?.id) throw new Refused("invalid_grant", "consent for the client was revoked");
+  // A narrower consent invalidates the earlier token. The gateway must
+  // never evaluate policy with a wider scope set than the live grant.
+  const granted = new Set(list(consent.scopes));
+  if (scopes.some(scope => !granted.has(scope))) throw new Refused("invalid_grant", "consent changed, obtain a current gateway token");
+  return { kind: "person", userId: user.id, org, scopes, clientId, exp, authority: { kind: "consent", id: consent.id } };
 }
 
 /**
@@ -151,11 +172,15 @@ export async function downstreamScopes(
   db: Db,
   subject: Subject,
   appId: string,
-): Promise<{ name: string; mcpUrl?: string; mcpTools?: ToolPolicyDeclaration[]; scopes: string[] }> {
+): Promise<{ name: string; mcpUrl?: string; mcpTools?: ToolPolicyDeclaration[]; scopes: string[]; catalogBinding?: string; installationBinding?: string }> {
   const app = await findApp(db, appId);
   if (!app) throw new Refused("invalid_target", "unknown app");
   const installed = await activeInstallation(db, subject.org.id, appId);
   if (!installed) throw new Refused("invalid_target", "that app is not installed in the organization");
+  return grantedScopes(subject, app, installed);
+}
+
+async function grantedScopes(subject: Subject, app: NonNullable<Awaited<ReturnType<typeof findApp>>>, installed: Installation) {
   let ceiling: string[] = installed.scopes;
   if (subject.kind === "agent") {
     if (!app.agentScopes?.length) throw new Refused("invalid_target", "that app accepts no agent tokens");
@@ -163,11 +188,28 @@ export async function downstreamScopes(
   }
   // The declarations the org pinned at install, never looser than the app's current ones (ADR 0026).
   const { effective } = await installedTools(installed, app.mcpTools ?? []);
+  const scopes = subject.scopes.filter((s) => ceiling.includes(s));
+  // An equality precondition for the gateway, issued by Accounts. No
+  // installation identifier need leave Accounts. Scope and declaration
+  // order are immaterial. No bearer, clock or nonce belongs in the binding.
+  const installationBinding = app.mcpUrl && scopes.length ? await argumentsHash({
+    version: "admetos.mcp.installation-binding.v1",
+    org: subject.org.id, app: installed.appId, endpoint: app.mcpUrl,
+    installation: InstallationLifetime.parse({ id: installed.id, generation: installed.generation }),
+    tools: [...effective].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+  }) : undefined;
+  const catalogBinding = installationBinding ? await argumentsHash({
+    version: "admetos.mcp.catalog-binding.v1", installationBinding, authority: subject.authority,
+    role: subject.org.role, membershipVersion: subject.org.membershipVersion,
+    teams: [...new Set(subject.org.teams)].sort(), client: subject.clientId, kind: subject.kind,
+    principal: subject.kind === "person" ? subject.userId : subject.agentId,
+    scopes: [...new Set(scopes)].sort(),
+  }) : undefined;
   return {
     name: app.name,
     ...(app.mcpUrl ? { mcpUrl: app.mcpUrl } : {}),
     mcpTools: effective,
-    scopes: subject.scopes.filter((s) => ceiling.includes(s)),
+    scopes, catalogBinding, installationBinding,
   };
 }
 
@@ -177,6 +219,10 @@ export interface CatalogEntry {
   name: string;
   /** The app's MCP endpoint, from its manifest. */
   mcp: string;
+  /** Opaque equality precondition for exchange. Never an access credential. */
+  catalogBinding: string;
+  /** The lifetime, endpoint and tool pin, independent of who may take a call back. */
+  installationBinding: string;
   /** The scopes an exchanged token would carry there now. */
   scopes: string[];
   /**
@@ -188,12 +234,23 @@ export interface CatalogEntry {
 }
 
 /** The org's installed apps that declare an MCP endpoint and that this subject could reach with at least one scope. */
-export async function mcpCatalog(db: Db, subject: Subject): Promise<CatalogEntry[]> {
+export async function mcpCatalog(db: Db, subject: Subject, only?: string): Promise<CatalogEntry[]> {
   const out: CatalogEntry[] = [];
-  for (const installation of await listInstallations(db, subject.org.id)) {
-    const reach = await downstreamScopes(db, subject, installation.appId).catch(() => undefined);
-    if (reach?.mcpUrl && reach.scopes.length) {
-      out.push({ id: installation.appId, name: reach.name, mcp: reach.mcpUrl, scopes: reach.scopes, tools: reach.mcpTools ?? [] });
+  async function include(id: string, lookup: ReturnType<typeof downstreamScopes>) {
+    const reach = await lookup.catch((err) => {
+      if (err instanceof Refused) return undefined;
+      throw err;
+    });
+    if (reach?.mcpUrl && reach.scopes.length && reach.catalogBinding && reach.installationBinding) {
+      out.push({ id, name: reach.name, mcp: reach.mcpUrl, scopes: reach.scopes, tools: reach.mcpTools ?? [],
+        catalogBinding: reach.catalogBinding, installationBinding: reach.installationBinding });
+    }
+  }
+  if (only !== undefined) {
+    await include(only, downstreamScopes(db, subject, only));
+  } else {
+    for await (const { installation, app } of installedProducts(db, subject.org.id)) {
+      await include(installation.appId, grantedScopes(subject, app, installation));
     }
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));
@@ -262,16 +319,19 @@ export function tokenExchangeGrant(
     }
     const db = ctx.context.adapter;
     const issuer = jwtOptions.jwt?.issuer ?? "";
-    if (graph) return graphToken(ctx, jwtOptions, await jwks(), issuer, subjectToken, "scope" in body ? str("scope") : undefined, accessKeys);
+    if (graph) return graphToken(ctx, jwtOptions, await jwks(), issuer, subjectToken, "scope" in body ? str("scope") : undefined, accessKeys, membershipVersionOf);
     const appId = resource.slice(APP_AUDIENCE_PREFIX.length);
 
     let subject: Subject;
-    let reach: { scopes: string[] };
+    let reach: Awaited<ReturnType<typeof downstreamScopes>>;
     let claims: JWTPayload | undefined;
     try {
       claims = await verifyGatewayToken(subjectToken, await jwks(), issuer);
-      subject = await resolveSubject(db, claims, accessKeys);
+      subject = await resolveSubject(db, claims, accessKeys, membershipVersionOf);
       reach = await downstreamScopes(db, subject, appId);
+      if ("admetos_catalog_binding" in body && (!reach.catalogBinding || body.admetos_catalog_binding !== reach.catalogBinding)) {
+        throw new Refused("invalid_target", "the catalog entry has changed");
+      }
     } catch (err) {
       if (err instanceof Refused) {
         // A token this issuer signed but that no longer resolves (a removed member, a revoked agent) is audited in its workspace.
@@ -293,7 +353,7 @@ export function tokenExchangeGrant(
     const payload =
       subject.kind === "agent"
         ? { ...common, sub: `agent:${subject.agentId}`, client_id: subject.clientId, app: subject.app, org: subject.org, agent: { id: subject.agentId, name: subject.name } }
-        : { ...common, sub: subject.userId, client_id: subject.clientId, org: await stampVersion(subject.org, subject.userId, membershipVersionOf) };
+        : { ...common, sub: subject.userId, client_id: subject.clientId, org: subject.org };
     const accessToken = await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload });
     return {
       access_token: accessToken,
@@ -302,6 +362,7 @@ export function tokenExchangeGrant(
       expires_in: exp - iat,
       expires_at: exp,
       scope: scopes.join(" "),
+      ...("admetos_catalog_binding" in body ? { admetos_catalog_binding: reach.catalogBinding } : {}),
       refresh_token: undefined,
       id_token: undefined,
     } as Awaited<ReturnType<OAuthExtensionGrantHandler>>;
@@ -322,15 +383,21 @@ async function graphToken(
   subjectToken: string,
   asked: string | undefined,
   accessKeys?: AccessKeyCheck,
+  membershipVersionOf?: MembershipVersionOf,
 ): Promise<Awaited<ReturnType<OAuthExtensionGrantHandler>>> {
   let subject: Subject;
   try {
-    subject = await resolveSubject(ctx.context.adapter, await verifyGatewayToken(subjectToken, jwks, issuer), accessKeys);
+    subject = await resolveSubject(ctx.context.adapter, await verifyGatewayToken(subjectToken, jwks, issuer), accessKeys, membershipVersionOf);
   } catch (err) {
     if (err instanceof Refused) throw grantError(err.code, err.message);
     throw err;
   }
-  if (!subject.scopes.includes(GATEWAY_GRAPH_SCOPE)) throw grantError("invalid_scope", `the subject does not hold ${GATEWAY_GRAPH_SCOPE}`);
+  // A gateway credential can outlive the last installation granting an
+  // agent this read. Graph has no per-product exchange to check it later.
+  if (!subject.scopes.includes(GATEWAY_GRAPH_SCOPE) ||
+      (subject.kind === "agent" && !(await agentScopesInOrg(ctx.context.adapter, subject.org.id, GATEWAY_GRAPH_SCOPE)).length)) {
+    throw grantError("invalid_scope", `the subject does not hold ${GATEWAY_GRAPH_SCOPE}`);
+  }
   if (asked !== undefined && !(parseScopes(asked) as string[]).includes(GATEWAY_GRAPH_SCOPE)) {
     throw grantError("invalid_scope", `only ${GATEWAY_GRAPH_SCOPE} is issued for the events audience`);
   }

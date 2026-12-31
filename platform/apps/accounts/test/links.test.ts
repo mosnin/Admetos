@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { clientAppMetadata } from "../src/apps.js";
 import { ManifestRejected } from "../src/clients.js";
 import { ISSUER, manifest, operatorBrowser, register, setup, type Env } from "./helpers.js";
 
@@ -102,6 +103,14 @@ describe("objects in manifests", () => {
 
 describe("openers (ADR 0053 decision 25)", () => {
   // Listing them needs a session in the workspace and an installation: setup.test.ts.
+  it("applies manifest opener constraints to stored registrations", () => {
+    const saved = (url: string) => ({ admetos: { appId: "notes", firstParty: true,
+      opens: [{ label: "Notes", types: ["text/*"], url }] } });
+    expect(clientAppMetadata(saved("https://notes.example/file/{urn}"))?.opens).toHaveLength(1);
+    expect(clientAppMetadata(saved("https://notes.example/file"))).toBeUndefined();
+    expect(clientAppMetadata(saved("https://notes.example/file/{urn}/../other"))).toBeUndefined();
+  });
+
   it("refuses a manifest whose opener lacks {urn}", async () => {
     const env = await setup();
     const opens = [{ label: "Notes page", types: ["text/*"], url: "https://notes.example.com/open" }];

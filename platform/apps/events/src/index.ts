@@ -12,6 +12,7 @@ import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@adm
 import { durableObjectLimiter, memoryLimiter, type LimitPolicy, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { DEFAULT_BUS_LIMITS, busLimits, inflightLimitFor, parseHopLimits, parseInflightLimits, type BusLimitClass } from "./limits.js";
 import { tickBackpressure } from "./backpressure.js";
+import { pruneWebhooks } from "./webhook-store.js";
 import { pruneReceipts } from "./receipts.js";
 import { forget } from "./forget.js";
 import { durableObjectQuietTimers, type QuietTimers } from "./quiet.js";
@@ -225,6 +226,7 @@ async function tick(env: Env): Promise<void> {
   const bp = await tickBackpressure(env.DB, env.EVENTS_QUEUE, Date.now(), (org) => inflightLimitFor(limits, org));
   if (bp.probes || bp.released || bp.shed) log.info("backpressure", { ...bp });
   await pruneReceipts(env.DB, Date.now());
+  await pruneWebhooks(env.DB, Date.now());
   const forgot = await forget(env.DB, Date.now());
   if (forgot.purged || forgot.erased) log.info("forgot", { ...forgot });
 }

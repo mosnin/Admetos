@@ -331,13 +331,14 @@ async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, c
     params.set("scope", "org:read");
     return forward(auth, req, params);
   }
-  // Product attachments and explicit per-file selections are the only
-  // machine use of the Files resource. The provider checks the client's
-  // link and scope ceiling. machineOrgClaim requires a current installation.
-  if (resources.includes(DRIVE_AUDIENCE)) {
-    if (resources.length !== 1) return tokenError("invalid_target", "request the Files audience on its own");
-    if (params.has("scope") && params.get("scope") !== DRIVE_APP_SCOPE)
-      return tokenError("invalid_scope", "installed products use drive:app alone for Files");
+  // ADR 0053. This product audience is distinct from the shared refresh grants above.
+  // The provider still checks the link and client ceiling. The claim hook separately
+  // checks the requested audience, exact scope and current installation after authentication.
+  if (own !== DRIVE_AUDIENCE && resources.includes(DRIVE_AUDIENCE)) {
+    if (resources.length !== 1) return tokenError("invalid_target", "request the Drive audience on its own");
+    if (params.has("scope") && params.get("scope") !== DRIVE_APP_SCOPE) {
+      return tokenError("invalid_scope", "the attachment grant carries drive:app alone");
+    }
     params.set("scope", DRIVE_APP_SCOPE);
     return forward(auth, req, params);
   }

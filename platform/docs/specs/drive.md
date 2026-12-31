@@ -11,7 +11,7 @@ A workspace's files: what people keep, what products attach and what agents read
 - Audience `urn:admetos:app:drive`.
 - Scopes:
   - `drive:read` and `drive:write`, for people and agents.
-  - `drive:app`, for an installed app's machine token, which works in its own space only.
+  - `drive:app`, for an installed app's machine token, which works in its own space only. A confidential product declares this scope, obtains a grant in the installing organization and requests it alone with `client_credentials` and `resource=urn:admetos:app:drive`. See [machine tokens](tokens.md) and the [server SDK](../sdk/v1/attachments.md). Bind every display to a current product decision and the reviewed version.
 
 ## HTTP
 

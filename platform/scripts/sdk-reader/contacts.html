@@ -1,0 +1,32 @@
+<figure class="screen survey" data-squircle id="contacts-lab" aria-label="Explore directory placement">
+  <div class="demand-inputs">
+    <label>Profiles read by people and agents
+      <select id="contacts-size" data-squircle>
+        <option value="five">5 profiles · 1 agent</option>
+        <option value="million">1 million · 10,000 agents</option>
+        <option selected value="billion">1 billion · 10 million agents</option>
+      </select>
+    </label>
+    <label>Groups per side
+      <select id="contacts-depth" data-squircle>
+        <option value="0">1</option>
+        <option value="2">4</option>
+        <option value="6">64</option>
+        <option value="9">512</option>
+        <option selected value="12">4,096</option>
+      </select>
+    </label>
+  </div>
+  <div role="status" aria-atomic="true">
+    <dl class="stats">
+      <div><dt>Reads</dt><dd id="contacts-count"></dd></div>
+      <div><dt>Most local</dt><dd id="contacts-percent"></dd></div>
+      <div><dt>Groups moved</dt><dd id="contacts-moved"></dd></div>
+      <div><dt>Move steps</dt><dd id="contacts-steps"></dd></div>
+    </dl>
+    <p class="chart-title">Reads staying on one machine</p>
+    <div id="contacts-bars"></div>
+    <p class="lab-result" id="contacts-summary"></p>
+  </div>
+  <figcaption>The longest bar shows the most local reads any one-to-one assignment can keep. Each profile has two reads. The move count assumes one available spare position. <a id="contacts-evidence" href="#data~evidence/locality-billion-independent.json">Inspect counts and assignments</a>.</figcaption>
+</figure>

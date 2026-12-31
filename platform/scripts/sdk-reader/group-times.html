@@ -1,0 +1,34 @@
+<figure class="screen survey" id="group-times" data-squircle aria-label="Read delays from the installed application">
+  <div class="writer-inputs">
+    <label>Runtime and store
+      <select id="gt-system" data-squircle>
+        <option value="22-sqlite">Node 22 · SQLite</option>
+        <option value="22-memory">Node 22 · Memory</option>
+        <option value="24-sqlite">Node 24 · SQLite</option>
+        <option value="24-memory">Node 24 · Memory</option>
+      </select>
+    </label>
+    <label>Callers arriving together
+      <select id="gt-n" data-squircle>
+        <option value="1">1 caller</option><option value="8">8 callers</option><option value="64" selected>64 callers</option>
+      </select>
+    </label>
+    <label>Private data in the job row
+      <select id="gt-width" data-squircle>
+        <option value="1024">1 KiB</option><option value="65536" selected>64 KiB</option>
+      </select>
+    </label>
+    <label>Measure
+      <select id="gt-measure" data-squircle>
+        <option value="last">Median time to last reply</option>
+        <option value="tail">95th percentile per caller</option>
+        <option value="loads">Median product loads</option>
+      </select>
+    </label>
+  </div>
+  <div role="status" aria-atomic="true">
+    <div id="gt-bars"></div>
+    <p id="gt-finding"></p>
+  </div>
+  <figcaption>The first number on a grouped row is its size limit. Full groups schedule a microtask. Each row uses ten local repetitions from <a href="#data~evidence/group-elapsed-node22.json">Node 22</a> or <a href="#data~evidence/group-elapsed-node24.json">Node 24</a>. The 95th percentile pools individual callers. No network or live deployment is involved.</figcaption>
+</figure>

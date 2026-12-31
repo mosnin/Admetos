@@ -1,0 +1,40 @@
+{
+  "orders": [
+    {
+      "dispatches": {
+        "held": 1,
+        "interrupt.after": 1,
+        "op": 4
+      },
+      "first": "node",
+      "separate_logs_allow_duplicate": true
+    },
+    {
+      "dispatches": {
+        "held": 1,
+        "interrupt.after": 1,
+        "op": 4
+      },
+      "first": "python",
+      "separate_logs_allow_duplicate": true
+    }
+  ],
+  "package": "0.9.0",
+  "race": {
+    "hosts": 4,
+    "outcomes": {
+      "claimed": 48,
+      "observe": 144
+    }
+  },
+  "runVersion": 1,
+  "vectors": {
+    "binary64": 65536,
+    "bindings": 1024,
+    "comparisons": 4096,
+    "contract": "sha256:952223391f339fd7fa9e011f63a40693a4ee40eef12cc496413698c39d7c9907",
+    "descriptors": 3,
+    "digest": "ee886171164299fba3bec9975f0963b06d7dcd5be728e2b3da4f5042e47ce552",
+    "homes": 1024
+  }
+}

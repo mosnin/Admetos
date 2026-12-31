@@ -1,0 +1,45 @@
+{
+  "config": {
+    "copies": 1024,
+    "expected": {
+      "identified": 1000000000,
+      "placed": 1000000000,
+      "rows": 1000000000,
+      "total": 1000000000
+    },
+    "layout": {
+      "depth": 12,
+      "geometryVersion": 1,
+      "revision": 1,
+      "splits": []
+    },
+    "limits": {
+      "perCell": 244,
+      "perWorkspace": 1000,
+      "total": 1000000
+    },
+    "unavailable": 24
+  },
+  "experiment": 1,
+  "outcome": {
+    "empty": 0,
+    "histogram": "571d540c4f8c2fa423767d24ba6a9c05878eb63f80bc7324990a6c2599b96305",
+    "largest": 246192,
+    "review": {
+      "available": 1000,
+      "kind": "shortfall",
+      "minimum": 1009,
+      "peak": {
+        "perCell": 246192,
+        "perWorkspace": 1,
+        "total": 1000000000
+      },
+      "required": {
+        "perCell": 1009,
+        "perWorkspace": 1,
+        "total": 1000
+      }
+    },
+    "smallest": 242491
+  }
+}

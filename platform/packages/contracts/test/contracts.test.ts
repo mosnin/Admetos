@@ -9,6 +9,7 @@ import {
   SCOPES,
   assertPublisherOwnsEvent,
   manifestProblems,
+  receiveFilters,
   RESERVED_APP_IDS,
   TypeFilter,
   FIRST_PARTY_SERVICE_IDS,
@@ -119,6 +120,7 @@ describe("event envelope", () => {
 describe("scopes", () => {
   it("drops scopes the platform does not enumerate", () => {
     expect(parseScopes("openid root:everything email openid")).toEqual(["openid", "email"]);
+    expect(parseScopes("constructor __proto__ org:read toString")).toEqual(["org:read"]);
   });
   it("names the bus audience as an absolute URI no app audience can equal", () => {
     expect(new URL(EVENTS_AUDIENCE).protocol).toBe("urn:");
@@ -292,6 +294,25 @@ describe("app manifest", () => {
     },
     events: { publishes: [{ type: "com.admetos.operate.task.created" }] },
   };
+  it("allows event consumers without webhooks and counts distinct grant filters once", () => {
+    const consumes = Array.from({ length: 50 }, (_, i) => `com.admetos.folder${i}.*`);
+    const withEvents = (events: unknown) => AppManifest.parse({
+      ...manifest, auth: { ...manifest.auth, scopes: [...manifest.auth.scopes, "events:subscribe"] }, events,
+    });
+    expect(AppManifest.parse(manifest).events).not.toHaveProperty("consumes");
+    expect(manifestProblems(withEvents({ consumes }))).toEqual([]);
+    expect(manifestProblems(AppManifest.parse({ ...manifest, events: { consumes } }))).toEqual([
+      "subscribes to events without events:subscribe scope",
+    ]);
+    const endpoint = "https://operate.to/events";
+    const covered = withEvents({ consumes, subscribes: [{ filter: consumes[0], endpoint }] });
+    expect(manifestProblems(covered)).toEqual([]);
+    expect(receiveFilters(covered.events)).toEqual(consumes);
+    expect(manifestProblems(withEvents({ consumes, subscribes: [{ filter: "com.admetos.example.*", endpoint }] })))
+      .toEqual(["events: at most 50 distinct receive filters across subscribes and consumes"]);
+    expect(() => withEvents({ consumes: ["other.activity.*"] })).toThrow();
+  });
+
   it("parses and has no problems", () => {
     const m = AppManifest.parse(manifest);
     expect(manifestProblems(m)).toEqual([]);

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { agentRegistryClient } from "@admetos/sdk/agents";
 import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { CALL_APPROVAL_EVENT_TYPES, MAX_QUIET_SECONDS, QUIET_TYPE, type CallApprovalReactor, QuietNotice, ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, accountsUrn, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
+import { ConsumerBatch, ConsumerBinding, CALL_APPROVAL_EVENT_TYPES, MAX_QUIET_SECONDS, QUIET_TYPE, type CallApprovalReactor, QuietNotice, ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, accountsUrn, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, appAudience, createEvent, memoryProvider, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
 import { createApp, type QueueMessage } from "../src/app.js";
 import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
@@ -175,7 +176,7 @@ function harness(
   const inflightLimits = opts.inflightLimits ?? {};
 
   const posts: { url: string; body: string; signature: string | null; traceparent: string | null }[] = [];
-  let respond: (url: string) => Response = () => new Response("ok");
+  let respond: (url: string) => Response | Promise<Response> = () => new Response("ok");
   const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     posts.push({ url: String(input), body: String(init?.body), signature: headers.get(WEBHOOK_SIGNATURE_HEADER), traceparent: headers.get("traceparent") });
@@ -223,7 +224,7 @@ function harness(
     drainOutbox: () => drainOutbox(d1, queue, now),
     pruneOutbox: () => pruneOutbox(d1, now()),
     tick: () => tickBackpressure(d1, queue, now(), (org) => inflightLimitFor(inflightLimits, org)),
-    setResponse: (fn: (url: string) => Response) => (respond = fn),
+    setResponse: (fn: (url: string) => Response | Promise<Response>) => (respond = fn),
   };
 }
 
@@ -807,11 +808,12 @@ describe("webhook secrets at rest", () => {
     expect(h.raw.prepare("SELECT count(*) AS n FROM subscriptions").get()).toMatchObject({ n: 1 });
 
     await h.drainOnce(); // fanout needs no key
-    expect((await h.drainOnce()).retried).toHaveLength(1);
+    const { retried } = await h.drainOnce();
+    expect(retried).toHaveLength(1);
     // Legacy plaintext rows fail closed too: a missing key is a misconfiguration, not a downgrade.
     h.raw.prepare("UPDATE subscriptions SET secret = ? WHERE id = ?").run("whsec_legacyplaintext", id);
-    const eventId = (h.raw.prepare("SELECT id FROM events").get() as { id: string }).id;
-    h.sent.push({ body: { kind: "deliver", orgid: ORG_A.id, eventId, subscriptionId: id }, attempts: 2 });
+    // A retry retains its original reservation, just as it does on the service queue.
+    h.sent.push({ body: retried[0]!.body, attempts: 2 });
     expect((await h.drainOnce()).retried).toHaveLength(1);
     expect(h.posts).toEqual([]);
   });
@@ -1142,6 +1144,14 @@ describe("the shared graph", () => {
       expect.objectContaining({ rel: "from", urn: CALL, is: "meeting", title: "Weekly", object: { is: "meeting", title: "Weekly sync" } }),
     ]);
     expect((out.json.outgoing as { object?: unknown }[])[0]!.object).toBeUndefined();
+    expect((await links(`urn=${TASK}&view=full`)).json).toEqual(out.json);
+    const compact = (await links(`urn=${TASK}&view=related`)).json;
+    expect(compact.outgoing).toEqual([
+      { rel: "about", urn: CONTACT, is: "person", title: "Ada", time: at(2) },
+      { rel: "from", urn: CALL, object: { is: "meeting", title: "Weekly sync" }, time: at(2) },
+    ]);
+    expect(compact.next).toEqual(out.json.next);
+    expect((await links(`urn=${TASK}&view=unknown`)).status).toBe(400);
     const back = await links(`urn=${CALL}`);
     expect(back.json.incoming).toEqual([expect.objectContaining({ rel: "from", urn: TASK, object: { is: "work", title: "Send the deck", state: "open" } })]);
     expect(back.json.outgoing).toEqual([]);
@@ -1151,6 +1161,7 @@ describe("the shared graph", () => {
     expect((first.json.outgoing as { urn: string }[]).map((l) => l.urn)).toEqual([CONTACT]);
     expect(first.json.incoming).toBeUndefined();
     const cursor = (first.json.next as { outgoing: string }).outgoing;
+    expect((await links(`urn=${TASK}&view=related&direction=outgoing&limit=1`)).json.next).toEqual(first.json.next);
     const second = await links(`urn=${TASK}&direction=outgoing&limit=1&after=${cursor}`);
     expect((second.json.outgoing as { urn: string }[]).map((l) => l.urn)).toEqual([CALL]);
     expect((second.json.next as { outgoing: string | null }).outgoing).toBeNull();
@@ -1268,6 +1279,27 @@ describe("the Graph: nodes, neighbours, search (ADR 0067)", () => {
     const around = await get(`/v1/graph/neighbours?urn=${CONTACT}`);
     expect(around.json).toMatchObject({ root: MEMBER, truncated: false });
     expect(around.json.edges).toEqual([{ from: TASK, rel: "about", to: MEMBER }]);
+  });
+
+  it("offers a brief projection with the same root names, edge set and cut as the default view", async () => {
+    await seed();
+    const base = `/v1/graph/neighbours?urn=${CONTACT}&depth=2`;
+    for (const limit of [2, 60]) {
+      const path = base + "&limit=" + limit;
+      const regular = (await get(path)).json;
+      expect((await get(path + "&view=full")).json).toEqual(regular);
+      const compact = (await get(path + "&view=brief")).json;
+      expect(compact).toEqual({
+        ...regular,
+        nodes: (regular.nodes as { id: string; depth: number; card?: unknown; urns: string[] }[]).map(
+          ({ id, depth, urns, card }) => depth === 0 ? { id, depth, urns } : { id, depth, card },
+        ),
+      });
+      expect(compact.truncated).toBe(limit === 2);
+      expect((compact.nodes as unknown[])[0]).toEqual({ id: MEMBER, depth: 0, urns: [MEMBER, CONTACT] });
+      expect(JSON.stringify(compact)).not.toContain("Ada Lovelace");
+    }
+    expect((await get(base + "&view=invalid")).status).toBe(400);
   });
 
   it("walks neighbours breadth first, to the depth asked and no further", async () => {
@@ -1525,7 +1557,10 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
     }
     const member = await get("member", `/v1/graph/nodes/${OPEN}`);
     expect((member.json.claims as { urn: string }[]).map((c) => c.urn)).toEqual(["urn:admetos:operate:claim:public1"]);
-    expect((await get("owner", `/v1/graph/nodes/${OPEN}`)).json.claims).toHaveLength(MAX_CLAIMS);
+    const own = await get("owner", `/v1/graph/nodes/${OPEN}`);
+    expect(own.json.claims).toHaveLength(MAX_CLAIMS);
+    expect(own.json.truncated).toBe(true);
+    expect(member.json.truncated).toBeUndefined();
   });
 
   it("does not let restricted neighbours use up a step of the neighbourhood", async () => {
@@ -2225,6 +2260,57 @@ describe("failed deliveries", () => {
     expect(subRow(id)).toMatchObject({ consecutive_failures: 0, failing_since: null });
   });
 
+  it("marks and audits only the replay that actually fits and leaves a full subscription retryable", async () => {
+    const id = await subscribe();
+    const events = await publish(3);
+    h.setResponse(() => new Response("down", {status:410}));
+    await h.drain();
+    const ids = (h.raw.prepare("SELECT seq FROM dead_letters ORDER BY seq").all()).map(r => `dl_${r.seq}`);
+    expect(ids).toHaveLength(3);
+    h.raw.prepare("UPDATE subscriptions SET paused_until=? WHERE id=?").run(h.state.clock+60_000, id);
+    h.raw.prepare(`WITH RECURSIVE old(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM old WHERE i<9999)
+      INSERT INTO held_deliveries(orgid,subscription_id,event_id,held_at)
+      SELECT ?,?,'waiting'||i,? FROM old`).run(ORG_A.id,id,h.state.clock);
+    const auth = await subTok();
+    const replay = () => h.call("POST", `/v1/subscriptions/${id}/redeliver`, auth);
+    expect((await replay()).json.redelivered).toEqual([ids[0]]);
+    expect((await replay()).json.redelivered).toEqual([]);
+    expect((await h.call("POST", `/v1/failed-deliveries/${ids[2]}/redeliver`, auth)).json.redelivered).toEqual([]);
+    expect(h.sent).toHaveLength(0);
+    expect(h.raw.prepare("SELECT event_id AS id FROM held_deliveries ORDER BY seq DESC LIMIT 1").get())
+      .toEqual({id:events[0]!.id});
+    expect(h.raw.prepare("SELECT redelivered_at AS at,status FROM dead_letters ORDER BY seq").all())
+      .toEqual([{at:h.state.clock,status:410},{at:null,status:410},{at:null,status:410}]);
+    h.raw.prepare("DELETE FROM held_deliveries WHERE event_id LIKE 'waiting%'").run();
+    expect((await replay()).json.redelivered).toEqual(ids.slice(1));
+    expect(h.raw.prepare("SELECT dead_letters AS ids FROM redelivery_audit ORDER BY rowid").all())
+      .toEqual([{ids:JSON.stringify(ids.slice(0,1))},{ids:JSON.stringify(ids.slice(1))}]);
+  });
+
+  it("rolls a replay back with its audit, and recovers an admitted replay after a queue outage", async () => {
+    const id = await subscribe();
+    await publish(1);
+    h.setResponse(() => new Response("down", {status:410}));
+    await h.drain();
+    const auth = await subTok();
+    const replay = () => h.call("POST", `/v1/subscriptions/${id}/redeliver`, auth);
+    h.raw.exec("CREATE TRIGGER unavailable BEFORE INSERT ON redelivery_audit BEGIN SELECT RAISE(ABORT,'no audit'); END");
+    expect((await replay()).status).toBeGreaterThanOrEqual(500);
+    expect(h.sent).toHaveLength(0);
+    expect(h.raw.prepare("SELECT count(*) AS n FROM held_deliveries").get()).toEqual({n:0});
+    expect(h.raw.prepare("SELECT redelivered_at AS at FROM dead_letters").get()).toEqual({at:null});
+    h.raw.exec("DROP TRIGGER unavailable");
+    h.state.queueDown = true;
+    expect((await replay()).json.redelivered).toHaveLength(1);
+    expect(h.raw.prepare("SELECT count(*) AS n FROM redelivery_audit").get()).toEqual({n:1});
+    expect(h.raw.prepare("SELECT count(*) AS n FROM held_deliveries WHERE inflight_at IS NULL").get()).toEqual({n:1});
+    h.state.queueDown = false;
+    expect((await h.tick()).released).toBe(1);
+    h.setResponse(() => new Response("ok"));
+    await h.drain();
+    expect(h.raw.prepare("SELECT count(*) AS n FROM dead_letters").get()).toEqual({n:0});
+  });
+
   it("redelivers a subscription's outstanding failures in one call", async () => {
     const id = await subscribe();
     await publish(3);
@@ -2293,7 +2379,7 @@ describe("failed deliveries", () => {
     expect(await h.tick()).toEqual({ probes: 0, released: 0, shed: 0 });
     h.state.clock += PAUSE_BASE_MS;
     expect((await h.tick()).probes).toBe(1);
-    expect(h.sent).toEqual([{ body: { kind: "deliver", orgid: ORG_A.id, eventId: held[0]!.id, subscriptionId: id, probe: true }, attempts: 1 }]);
+    expect(h.sent).toEqual([{ body: { kind: "deliver", orgid: ORG_A.id, eventId: held[0]!.id, subscriptionId: id, probe: true, claim: expect.any(String) }, attempts: 1 }]);
     // One attempt, still failing: paused again for longer, and the held row stays.
     expect((await h.drainOnce()).retried).toEqual([]);
     expect(h.posts).toHaveLength(1);
@@ -2682,6 +2768,96 @@ describe("event safety (ADR 0024)", () => {
       return r.json as { events: Pulled[]; full: boolean; lag: Record<string, unknown> };
     };
 
+    const request = {
+      consumerVersion: 1, appId: "operate", orgId: ORG_A.id, start: "beginning",
+      maxAttempts: 2, leaseSeconds: 30, filter: "com.admetos.operate.*",
+    };
+    const position = "/v1/consumers/work/instance";
+    it("checks the intended caller before creation and preserves the exact active settings", async () => {
+      const auth = await subTok();
+      for (const mismatch of [{ appId: "stored" }, { orgId: ORG_B.id }]) {
+        expect((await h.call("PUT", position, auth, { ...request, ...mismatch })).status).toBe(403);
+      }
+      expect((await h.call("PUT", position, auth, { ...request, consumerVersion: 2 })).status).toBe(400);
+      expect((await h.call("GET", position, auth)).status).toBe(404);
+      const created = await h.call("PUT", position, auth, request);
+      expect(created.status).toBe(201);
+      const binding = ConsumerBinding.parse(created.json.binding);
+      expect(created.json.created).toBe(true);
+      const again = await h.call("PUT", position, auth, { ...request, start: "now" });
+      expect(again).toMatchObject({ status: 200, json: { binding, created: false } });
+      const list = await h.call("GET", "/v1/consumers?view=bindings", auth);
+      expect(list.json).toEqual({ consumerVersion: 1, appId: request.appId, orgId: request.orgId, bindings: [binding] });
+      for (const changed of [{ maxAttempts: 3 }, { leaseSeconds: 31 }, { filter: "com.admetos.accounts.*" }]) {
+        expect((await h.call("PUT", position, auth, { ...request, ...changed })).status).toBe(409);
+      }
+      const record = await h.call("GET", position, auth);
+      expect(record.json.binding).toEqual(binding);
+      expect(await h.call("GET", position + "/" + binding.id, auth)).toEqual(record);
+    });
+
+    it("cannot settle, read, replay, pull or delete a replacement that reuses a name", async () => {
+      const auth = await subTok();
+      const init = async () => ConsumerBinding.parse((await h.call("PUT", position, auth, request)).json.binding);
+      const original = await init(), old = position + "/" + original.id;
+      const event = agentEv("agt_alpha00001", "task.created", "urn:a");
+      await publishAs("agt_alpha00001", [event]);
+      const batch = ConsumerBatch.parse((await h.call("POST", old + "/pull", auth, {})).json);
+      expect(batch.binding).toEqual(original);
+      expect(batch.events[0]?.event.id).toBe(event.id);
+      const ids = batch.events.map(l => l.id);
+      expect((await h.call("DELETE", old, auth)).json).toEqual({ removed: original });
+      const next = await init(), fresh = position + "/" + next.id;
+      expect(next.id).not.toBe(original.id);
+      for (const [method, suffix, body] of [
+        ["GET", ""], ["GET", "/dead-letters"], ["POST", "/pull", {}], ["POST", "/ack", { ids }],
+        ["POST", "/nack", { ids }], ["POST", "/extend", { ids }], ["POST", "/redeliver", {}],
+        ["POST", "/dead-letters/dl_1/redeliver", {}], ["DELETE", ""],
+      ] as const) expect((await h.call(method, old + suffix, auth, body)).status).toBe(404);
+      expect((await h.call("GET", fresh, await subTok("stored"))).status).toBe(404);
+      expect((await h.call("GET", fresh, await subTok("operate", ORG_B))).status).toBe(404);
+      const leases = ConsumerBatch.parse((await h.call("POST", fresh + "/pull", auth, {})).json);
+      expect(leases.events[0]?.event.id).toBe(event.id);
+      expect((await h.call("POST", fresh + "/ack", auth, { ids })).json).toEqual({ binding: next, acked: [], stale: ids });
+      const mine = leases.events.map(l => l.id);
+      expect((await h.call("POST", fresh + "/ack", auth, { ids: mine })).json).toEqual({ binding: next, acked: mine, stale: [] });
+    });
+
+    it("binds the complete failure and redelivery cycle and stops on withdrawal", async () => {
+      const auth = await subTok();
+      const binding = ConsumerBinding.parse((await h.call("PUT", position, auth, { ...request, maxAttempts: 1 })).json.binding);
+      const path = position + "/" + binding.id;
+      await publishAs("agt_alpha00001", [agentEv("agt_alpha00001", "task.created", "urn:a")]);
+      const grab = async () => ConsumerBatch.parse((await h.call("POST", path + "/pull", auth, {})).json);
+      const ids = (await grab()).events.map(e => e.id);
+      expect((await h.call("POST", path + "/extend", auth, { ids })).json).toEqual({ binding, extended: ids, stale: [] });
+      expect((await h.call("POST", path + "/nack", auth, { ids })).json).toEqual({ binding, nacked: ids, stale: [] });
+      expect((await grab()).lag.deadLettered).toBe(1);
+      const dead = await h.call("GET", path + "/dead-letters?limit=1", auth);
+      expect(dead.json).toMatchObject({ binding, failures: [{ id: "dl_1", attempts: 1 }], next: "dl_1" });
+      expect((await h.call("POST", path + "/dead-letters/dl_1/redeliver", auth, {})).json)
+        .toEqual({ binding, redelivered: ["dl_1"] });
+      expect((await h.call("POST", path + "/redeliver", auth, {})).json).toEqual({ binding, redelivered: [] });
+      const back = (await grab()).events[0]!;
+      expect(back.attempt).toBe(1);
+      h.state.installs.set(`${ORG_A.id}/operate`, { scopes: ["events:subscribe"], subscribes: ["com.admetos.other.*"] });
+      for (const verb of ["pull", "ack", "nack", "extend", "redeliver"]) {
+        expect((await h.call("POST", path + "/" + verb, auth, { ids: [back.id] })).status).toBe(403);
+      }
+      expect((await h.call("GET", path + "/dead-letters", auth)).status).toBe(403);
+      expect((await h.call("GET", "/v1/consumers?view=bindings", auth)).json.bindings).toEqual([]);
+    });
+
+    it("admits at most one creator per name and twenty distinct positions even across races", async () => {
+      const auth = await subTok();
+      const competing = await Promise.all([request, { ...request, maxAttempts: 4 }].map(r => h.call("PUT", position, auth, r)));
+      expect(competing.map(r => r.status).sort()).toEqual([201, 409]);
+      const many = await Promise.all(Array.from({ length: 21 }, (_, i) => h.call("PUT", `/v1/consumers/job-${i}/instance`, auth, request)));
+      expect(many.filter(r => r.status === 201)).toHaveLength(19);
+      expect(many.filter(r => r.status === 409)).toHaveLength(2);
+      expect((await h.call("GET", "/v1/consumers?view=bindings", auth)).json.bindings).toHaveLength(20);
+    });
+
     it("hands out one event per subject at a time, in order, and acks move the floor", async () => {
       expect((await h.call("PUT", "/v1/consumers/work", await subTok(), { filter: "com.admetos.operate.*", maxAttempts: 2, leaseSeconds: 30 })).status).toBe(201);
       const [a1, a2, b1] = [agentEv("agt_alpha00001", "task.created", "urn:a"), agentEv("agt_alpha00001", "task.updated", "urn:a"), agentEv("agt_alpha00001", "task.created", "urn:b")];
@@ -3069,6 +3245,134 @@ describe("event safety, the deferred slice (ADR 0024 amendment)", () => {
       hx.sent.unshift(...keep);
     };
 
+    it("keeps the first reservation when an entire fan-out is replayed", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 1 } });
+      await subscribe(hx);
+      const events = await publishN(hx, 2);
+      const again = hx.sent.find(m => m.body.kind === "fanout")!;
+      await fanouts(hx);
+      const first = deliveries(hx)[0]!;
+      expect(first.body).toMatchObject({ kind: "deliver", claim: expect.any(String) });
+      hx.sent.push(again, again);
+      await fanouts(hx);
+      expect(deliveries(hx)).toEqual([first]);
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 1, held: 1 });
+      await hx.drain();
+      expect(hx.posts.map(p => JSON.parse(p.body).id)).toEqual(events.map(e => e.id));
+    });
+
+    it("accepts a pre-migration queue message with its original unmarked row", async () => {
+      const hx = harness();
+      const id = await subscribe(hx);
+      const [event] = await publishN(hx, 1);
+      await fanouts(hx);
+      // On upgrade existing rows get SQL NULL. Queued deliveries keep their old shape.
+      hx.raw.prepare("UPDATE held_deliveries SET delivery_claim = NULL WHERE subscription_id = ?").run(id);
+      hx.sent.splice(0, hx.sent.length, { body: {
+        kind: "deliver", orgid: ORG_A.id, eventId: event!.id, subscriptionId: id,
+      }, attempts: 1 });
+      await hx.drain();
+      expect(hx.posts).toHaveLength(1);
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 0, held: 0 });
+    });
+
+    it("ignores a stale message or dead letter after recovery and keeps the current slot", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 1 } });
+      const id = await subscribe(hx);
+      const [event] = await publishN(hx, 2);
+      await fanouts(hx);
+      const prior = hx.sent.shift()!;
+      hx.state.clock += INFLIGHT_STALE_MS;
+      expect((await hx.tick()).released).toBe(1);
+      const active = hx.sent.shift()!;
+      expect(active.body).not.toEqual(prior.body);
+      hx.sent.push(prior, { body: {
+        kind: "deliver", orgid: ORG_A.id, eventId: event!.id, subscriptionId: id,
+      }, attempts: 2 });
+      await hx.drainOnce();
+      expect(hx.posts).toHaveLength(0);
+      expect(hx.sent).toEqual([]);
+      hx.sent.push(prior);
+      await hx.drainDeadLetterQueue();
+      expect(hx.raw.prepare("SELECT count(*) AS n FROM dead_letters").get()).toMatchObject({ n: 0 });
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 1, held: 1 });
+      hx.sent.push(active);
+      await hx.drain();
+      expect(hx.posts).toHaveLength(2);
+    });
+
+    it.each([
+      [400, 200], [200, 410], [500, 200], [410, 409],
+    ])("settles only once when HTTP %d returns after HTTP %d on a duplicate", async (late, first) => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 1 } });
+      const id = await subscribe(hx);
+      await publishN(hx, 2);
+      await fanouts(hx);
+      const original = hx.sent[0]!;
+      let entered!: () => void, answer!: (r: Response) => void;
+      const started = new Promise<void>(resolve => { entered = resolve; });
+      const pending = new Promise<Response>(resolve => { answer = resolve; });
+      hx.setResponse(() => { entered(); return pending; });
+      const finishingLast = hx.drainOnce();
+      await started;
+      hx.sent.push(original);
+      hx.setResponse(() => new Response("current", { status: first }));
+      expect((await hx.drainOnce()).retried).toEqual([]);
+      const current = hx.sent[0]!;
+      answer(new Response("late", { status: late }));
+      expect((await finishingLast).retried).toEqual([]);
+      expect(hx.sent).toEqual([current]);
+      expect(current.body).not.toEqual(original.body);
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 1, held: 0 });
+      expect(hx.raw.prepare("SELECT status FROM deliveries ORDER BY created_at,rowid").all())
+        .toEqual([{ status: first }, { status: late }]);
+      const failed = first >= 400;
+      expect(hx.raw.prepare("SELECT status FROM dead_letters").all()).toEqual(failed ? [{ status: first }] : []);
+      expect(hx.raw.prepare("SELECT consecutive_failures AS n FROM subscriptions WHERE id=?").get(id))
+        .toEqual({ n: failed ? 1 : 0 });
+    });
+
+    it("recognizes only the newest probe for a paused delivery", async () => {
+      const hx = harness();
+      const id = await subscribe(hx);
+      hx.raw.prepare("UPDATE subscriptions SET paused_until = ?, pause_count = 1 WHERE id = ?").run(hx.state.clock, id);
+      await publishN(hx, 1);
+      await fanouts(hx);
+      expect((await hx.tick()).probes).toBe(1);
+      const old = hx.sent.shift()!;
+      hx.state.clock = Number(hx.raw.prepare("SELECT paused_until AS until FROM subscriptions WHERE id=?").get(id)!.until);
+      expect((await hx.tick()).probes).toBe(1);
+      const current = hx.sent.shift()!;
+      hx.sent.push(old);
+      await hx.drainOnce();
+      expect(hx.posts).toHaveLength(0);
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 0, held: 1 });
+      hx.sent.push(current);
+      await hx.drain();
+      expect(hx.posts).toHaveLength(1);
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 0, held: 0 });
+    });
+
+    it("does not start a delayed probe after an operator resumed the same subscription", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 1 } });
+      const id = await subscribe(hx);
+      hx.raw.prepare("UPDATE subscriptions SET paused_until = ?, pause_count = 1 WHERE id = ?").run(hx.state.clock, id);
+      await publishN(hx, 2);
+      await fanouts(hx);
+      expect((await hx.tick()).probes).toBe(1);
+      const probe = hx.sent.shift()!;
+      expect(probe.body).toMatchObject({ kind: "deliver", probe: true });
+      expect((await hx.call("POST", "/v1/subscriptions/"+id+"/enable", await subTok("stored"))).status).toBe(200);
+      const pending = hx.sent.splice(0);
+      hx.sent.push(probe);
+      await hx.drainOnce();
+      expect(hx.posts).toHaveLength(0);
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 1, held: 1 });
+      hx.sent.push(...pending);
+      await hx.drain();
+      expect(hx.posts).toHaveLength(2);
+    });
+
     it("parses INFLIGHT_LIMITS like HOP_LIMITS, and defaults conservatively", () => {
       expect(DEFAULT_INFLIGHT_LIMIT).toBe(10);
       expect(parseInflightLimits(undefined)).toEqual({});
@@ -3089,6 +3393,27 @@ describe("event safety, the deferred slice (ADR 0024 amendment)", () => {
       expect(hx.posts.map((p) => JSON.parse(p.body).id)).toEqual(events.map((e) => e.id));
       expect(await lagOf(hx)).toEqual({ held: 0, oldestHeldAt: null, inFlight: 0 });
       expect(hx.raw.prepare("SELECT count(*) AS n FROM held_deliveries").get()).toEqual({ n: 0 });
+    });
+
+    it("releases each matching endpoint in sequence while another waits through a pause", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 2 } });
+      const id = await subscribe(hx);
+      const filters = ["com.admetos.*.task.*", "com.admetos.operate.task.created", "com.admetos.operate.*"];
+      for (const [i, filter] of filters.entries()) {
+        const reply = await hx.call("POST", "/v1/subscriptions", await subTok("stored"),
+          { filter, endpoint: `https://hooks.example.com/watch-${i}` });
+        expect(reply.status).toBe(201);
+      }
+      hx.raw.prepare("UPDATE subscriptions SET paused_until = ?, pause_count = 1 WHERE id = ?").run(hx.state.clock + PAUSE_BASE_MS, id);
+      const ids = (await publishN(hx, 9)).map((e) => e.id);
+      const received = (path: string) => hx.posts.filter((p) => new URL(p.url).pathname === path).map((p) => JSON.parse(p.body).id);
+      await hx.drain();
+      for (const i of filters.keys()) expect(received(`/watch-${i}`)).toEqual(ids);
+      expect(received("/a")).toEqual([]);
+      await hx.call("POST", `/v1/subscriptions/${id}/enable`, await subTok("stored"));
+      await hx.drain();
+      expect(received("/a")).toEqual(ids);
+      expect(hx.posts).toHaveLength(4 * ids.length);
     });
 
     it("keeps a retrying delivery's slot, and frees it when it dead-letters", async () => {
@@ -3659,6 +3984,27 @@ describe("the agent registry (ADR 0055)", () => {
     expect(await listing(await token({ app: "podium", org: { ...ORG_A, role: "app" } as unknown as OrgClaim, scope: "events:read", sub: "podium" }))).toContain(HIDDEN);
     // A member outside it is told the record is not there, not that they may not hold it.
     expect((await h.call("POST", "/v1/agents/holds", await person(MEMBER, "usr_someone01"), { urn: HIDDEN, kind: "pause", reason: "owner" })).status).toBe(404);
+  });
+
+  it("uses the SDK for registry isolation, reversible pauses and irreversible stops", async () => {
+    await seed();
+    const client = (org: OrgClaim) => agentRegistryClient({
+      url: "https://events.example", token: () => person(org),
+      fetch: (async (input, init) => h.app.request(String(input), init)) as typeof fetch,
+    });
+    const admin = client(ORG_A);
+    const pause = { urn: OPERATE, kind: "pause", reason: "admin" } as const;
+    expect((await client(ORG_B).list()).agents).toEqual([]);
+    await expect(client(MEMBER).hold(pause)).rejects.toMatchObject({ status: 403 });
+    expect((await admin.hold(pause)).changed).toBe(true);
+    expect((await admin.hold(pause)).changed).toBe(false);
+    const state = async () => (await admin.list()).agents.find((row) => row.title === "Triage")?.status;
+    expect(await state()).toBe("paused");
+    await admin.release(OPERATE);
+    expect(await state()).toBe("active");
+    await admin.hold({ ...pause, kind: "stop" });
+    await expect(admin.release(OPERATE)).rejects.toMatchObject({ status: 409 });
+    expect(await state()).toBe("stopped");
   });
 
   it("lets an org admin hold an agent, announces it once, and shows it in the registry", async () => {

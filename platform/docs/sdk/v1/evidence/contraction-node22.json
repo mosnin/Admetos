@@ -1,0 +1,245 @@
+{
+  "experiment": 3,
+  "node": "v22.24.0",
+  "sdk": "0.9.0",
+  "platform": "linux",
+  "arch": "x64",
+  "outcomes": {
+    "home": 198738,
+    "records": 104,
+    "whole": 104,
+    "rangePeak": 13,
+    "principal": {
+      "person": 52,
+      "agent": 52
+    },
+    "stops": [
+      {
+        "phase": "copy",
+        "copied": 110,
+        "committed": false,
+        "parentRows": 367,
+        "sizes": [
+          0,
+          0
+        ]
+      },
+      {
+        "phase": "before",
+        "copied": 370,
+        "committed": false,
+        "parentRows": 367,
+        "sizes": [
+          0,
+          0
+        ]
+      },
+      {
+        "phase": "after",
+        "copied": 370,
+        "committed": true,
+        "parentRows": 0,
+        "sizes": [
+          185,
+          185
+        ]
+      }
+    ],
+    "decisions": 7,
+    "growth": {
+      "heldAt": 103,
+      "steps": 7,
+      "maxDepth": 3,
+      "affectedRecords": 104,
+      "recordCopies": "312",
+      "unchanged": 416,
+      "committedCopies": 1134
+    },
+    "files": {
+      "activeRows": [
+        48,
+        48,
+        48,
+        48,
+        49,
+        49,
+        49,
+        49
+      ],
+      "checks": 19,
+      "committedRecords": 312,
+      "committedRows": 1134,
+      "emptyFiles": 4,
+      "files": 15,
+      "kinds": {
+        "agent": 1,
+        "event": 104,
+        "installation": 1,
+        "member": 1,
+        "operation": 104,
+        "receipt-retirement": 52,
+        "record": 104
+      },
+      "leaves": [
+        13,
+        13,
+        13,
+        13,
+        13,
+        13,
+        13,
+        13
+      ],
+      "pivots": [
+        13,
+        26,
+        39,
+        52,
+        65,
+        78,
+        91
+      ],
+      "scheduled": 260,
+      "source": 367,
+      "sumActive": 388
+    },
+    "contraction": {
+      "steps": [
+        {
+          "active": 7,
+          "records": 26,
+          "left": 49,
+          "right": 48,
+          "shared": 3,
+          "target": 94,
+          "sourceBytes": 52504,
+          "sharedBytes": 581,
+          "targetBytes": 51923
+        },
+        {
+          "active": 6,
+          "records": 26,
+          "left": 49,
+          "right": 48,
+          "shared": 3,
+          "target": 94,
+          "sourceBytes": 52509,
+          "sharedBytes": 581,
+          "targetBytes": 51928
+        },
+        {
+          "active": 5,
+          "records": 52,
+          "left": 94,
+          "right": 94,
+          "shared": 3,
+          "target": 185,
+          "sourceBytes": 103851,
+          "sharedBytes": 581,
+          "targetBytes": 103270
+        },
+        {
+          "active": 4,
+          "records": 26,
+          "left": 49,
+          "right": 48,
+          "shared": 3,
+          "target": 94,
+          "sourceBytes": 52512,
+          "sharedBytes": 581,
+          "targetBytes": 51931
+        },
+        {
+          "active": 3,
+          "records": 26,
+          "left": 49,
+          "right": 48,
+          "shared": 3,
+          "target": 94,
+          "sourceBytes": 52533,
+          "sharedBytes": 581,
+          "targetBytes": 51952
+        },
+        {
+          "active": 2,
+          "records": 52,
+          "left": 94,
+          "right": 94,
+          "shared": 3,
+          "target": 185,
+          "sourceBytes": 103883,
+          "sharedBytes": 581,
+          "targetBytes": 103302
+        },
+        {
+          "active": 1,
+          "records": 104,
+          "left": 185,
+          "right": 185,
+          "shared": 3,
+          "target": 367,
+          "sourceBytes": 206572,
+          "sharedBytes": 581,
+          "targetBytes": 205991
+        }
+      ],
+      "stops": [
+        {
+          "phase": "copy",
+          "copied": 110,
+          "committed": false,
+          "left": 185,
+          "right": 185,
+          "target": 0
+        },
+        {
+          "phase": "first",
+          "copied": 367,
+          "committed": false,
+          "left": 185,
+          "right": 185,
+          "target": 0
+        },
+        {
+          "phase": "before",
+          "copied": 367,
+          "committed": false,
+          "left": 185,
+          "right": 185,
+          "target": 0
+        },
+        {
+          "phase": "after",
+          "copied": 367,
+          "committed": true,
+          "left": 0,
+          "right": 0,
+          "target": 367
+        }
+      ],
+      "files": {
+        "bytesCopied": 620297,
+        "checks": 29,
+        "emptyFiles": 7,
+        "files": 22,
+        "inputBytes": 624364,
+        "inputRows": 1134,
+        "joins": 7,
+        "recordsCopied": 312,
+        "rowsCopied": 1113,
+        "sourceRows": 367,
+        "witnesses": 14
+      }
+    },
+    "served": [
+      104
+    ],
+    "sends": 312,
+    "verified": 104,
+    "otherActorMisses": 104,
+    "replayed": 104,
+    "retired": 104,
+    "delivered": 104,
+    "remaining": 108
+  }
+}

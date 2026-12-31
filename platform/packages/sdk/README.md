@@ -1,11 +1,68 @@
 # @admetos/sdk
 
-Helpers for products on Admetos: OIDC relying-party helpers (`/auth`), event
-creation and publishing (`/events`), webhook signing (`/webhooks`), the
-realtime port (`/realtime`), manifest checks (`/manifest`), shared-model
-records and links (`/objects`), the outbound URL guard (`/ssrf`) and logs with
-a trace id (`/trace`). Standard protocols underneath; nothing here is required
-to integrate.
+**0.10.0-rc.1 preview.** Build an installed product, serve typed tools and let people and authorized agents use them through the workspace gateway. The ESM package runs on Fetch and Web Crypto. Pair it with the same versions of `@admetos/contracts` and `@admetos/conformance`.
+
+To add one tool to an existing product, start with [one read](../../docs/sdk/v1/first-read.md) in the repository or `architecture/first-read.md` in the kit. `admetos-create --template read` generates a status lookup, signed access updates, a typed caller and a test for a person and an admitted agent.
+
+For [one agent read](../../docs/sdk/v1/residents.md), keep the job with the host. Pass a private `{ idempotencyKey, accept }` to `turn.read(name, input, binding)` or `offer.respond(calls, binding)` to check the exact returned record before exposing selected fields. The key travels with the request. Persist attempt and recovery decisions in the host when reads can have consequences.
+
+For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/quickstart.md) in the source repository or `architecture/quickstart.md` in the local developer kit. The kit installs the three tarballs together. Its generated project runs after dependency installation without a workspace or credentials. Use `npm run dev` to try the [local agent](../../docs/sdk/v1/local.md) from a terminal.
+
+## Choose a surface
+
+| Import under `@admetos/sdk` | What to use |
+|---|---|
+| `/app` | Define the product contract once with `defineApp`. Install handlers with `serveApp`. Use `routeApp` for private owner bindings. |
+| `/ratelimit` | Check the caller and the [workspace allowance](../../docs/sdk/v1/protocol.md) together. Keep one authority per shared decision when scaling. |
+| `/meter` | [Charge for a report](../../docs/sdk/v1/meter.md) from an authorized backend. Save the request, submit once and inspect a lost reply separately. |
+| `/attachments` | [Add a product file](../../docs/sdk/v1/attachments.md) with `attachmentSpace`. Persist a private reservation, resume only missing parts and serve a reviewed version from the app's Drive space. |
+| `/reads` | [Read one busy job](../../docs/sdk/v1/reads.md) with `groupReads`. Share a common product observation across concurrent requests. Keep each caller's access checks independent. |
+| `/mcp` | Opt into [MCP 2026-07-28](../../docs/sdk/v1/mcp.md) with `mcp: mcp20260728`. The three handshake revisions remain the default. |
+| `/gateway` | Use `connectGateway` for discovery and typed calls. Handle pending, refused, failed and uncertain outcomes explicitly. |
+| `/graph` | Use `workspaceGraph` for a labelled card, a bounded brief or a page of relationships. See [Share a record](../../docs/sdk/v1/shared.md) and try `npm run demo:graph`. |
+| `/http` | Count streamed bytes with `readUtf8` and handle typed `AdmetosError` failures. |
+| `/discovery` | Use `installedApps`, `searchAppTools` and `describeAppTool` on the default connection. `requireCatalogMatch` compares a reviewed selection with one visible page. |
+| `/agent` | Use `openAgentTurn` for a verified agent or `openModelTurn` for a limited model interface. Review exact calls privately and submit at most one record change. Only a separate host uses [`resumeAgentChange`](../../docs/sdk/v1/approvals.md). |
+| `/metrics` | [Observe a running app](../../docs/sdk/v1/metrics.md), separate late work from replies and collect bounded OTLP metrics. |
+| `/web` | [Run short browser sessions](../../docs/sdk/v1/web.md) with application authorization, form checks and Accounts logout. Try `npm run demo:web`. |
+| `/signin` · `/auth` | Complete user sign-in with PKCE. Validate tokens and obtain server credentials. |
+| `/lifecycle` | Maintain current installation and enrollment. Keep [membership](../../docs/sdk/v1/directory.md) local or use a private directory. Group only independent checks and enforce product rules again in the transaction. |
+| `/storage` · `/records` | Commit one ordered record with receipt and outbox. Optionally publish a complete view. Use `commitLog` in a separate trusted caller to recover uncertain replies. |
+| `/consumers` | [Run a pull worker](../../docs/sdk/v1/consumers.md), pin the exact position and share a durable inbox with webhooks. Try `npm run demo:worker`. |
+| `/subscriptions` | [Set up a webhook](../../docs/sdk/v1/registration.md). Save one private key, activate the exact binding and inspect it after an interrupted reply. |
+| `/outbox` · `/inbox` | Publish on a durable schedule and apply verified deliveries atomically at the consumer. |
+| `/alarms` | Cover local producers with one durable timer per active actor. Use `wake` for bounded maintenance and `repair` after a move. The host must deliver alarms and monitor exhausted retries. |
+| `/archive` | [Move product records](../../docs/sdk/v1/portability.md) between approved workspaces with a canonical file, streaming checks and isolated SQLite import. Offline Node host only. |
+| `/owners` | Initialize, verify and subdivide a dedicated SQLite record writer. [Price and recover a return to fewer writers](../../docs/sdk/v1/contraction.md) during a maintenance window. |
+| `/writer-transfer` | [Move one writer to two independent destinations](../../docs/sdk/v1/transfer.md). Private Node maintenance calls with durable checkpoints, cancellation before commitment and verified activation. |
+| `/ranges` | Route by exact key inside a home. Review boundary accuracy, peak load, migration budgets and local concurrency against [ordered ranges](../../docs/sdk/v1/ranges.md). |
+| `/range-pages` | Index an immutable dense activity source in a private Node maintenance worker. Keep this synchronous import off the request path. |
+| `/fleet` | [Size a batch](../../docs/sdk/v1/demand.md) of unassigned work across identical gates. Use [`planGatePair`](../../docs/sdk/v1/gate-pair.md) during a rollout to check two prefix layouts and explicit side restrictions. Only a single surviving gate can stand for a running request. Use `verifyGateConflict` to check the decision behind a shortfall. Review one hard budget across independent deployments. Plan an intermediate cut or hold the change, then bind and retire an inventoried gate. See [fleet admission](../../docs/sdk/v1/fleet.md). |
+| `/geometry` · `/capacity` · `/layouts` | Choose a permanent address, review resource ceilings across disjoint ranges, [compare costs over time](../../docs/sdk/v1/history.md), check admission and retain reviewed changes. |
+
+```ts
+import { geometry, homeName } from "@admetos/sdk/geometry";
+
+const small = geometry();
+const note = "urn:admetos:field-notes:note:42";
+const before = small.route("org_example1", note);
+const after = small.split(before.cell).route("org_example1", note);
+console.log(homeName(before.home), after.home === before.home); // same owner address
+```
+
+Use the full workspace and URN at storage and authorization boundaries. Many records share a home. A cell split changes local load control. Use `ownerFor` and `ownsRecord` together when different private writers share a home. Moving a physical writer requires a separate migration.
+
+Existing helpers remain available for events (`/events`), webhook signing (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), records and links (`/objects`), the outbound URL guard (`/ssrf`), traces (`/trace`), agent administration (`/agents`) and other platform services.
+
+## Record evidence
+
+A normal record operation retains its receipt. Use `collection.prepare(ctx)` in an authorized read to obtain a unique `operationKey` with the version and value. The key binds one caller, grant and record position. Keep it stable across the entire operation. Setting `retainPreparedForMs` on `records` schedules only these receipts. A trusted maintenance task may use `retireReceipts` to remove eligible evidence in bounded pages.
+
+Reserve the `adm.r1.` prefix. Every writer must enforce its binding even if cleanup is later disabled. Preserve increasing versions across deletion, fresh installation lifetimes and the durable caller log. Never roll back to a writer without this check. An absent receipt still leaves the outcome unresolved. Review the [operating rules](../../docs/sdk/v1/operations.md) before enabling cleanup.
+
+## Upgrading
+
+Adopt the three packages together. Token and event requests require the final endpoint and avoid ambient credentials and redirects. The gateway changes in the same source tree retain validated operation keys for new held calls. Reconcile old held work with the product before relying on that behavior. Review the [version history](../../docs/sdk/v1/versions.md) and [operating guide](../../docs/sdk/v1/operations.md) before a pilot.
 
 ## Verifying tokens
 
@@ -44,6 +101,7 @@ Validate its successful value against the route schema. Pass `{ allowEmpty: true
 as the third argument only where a zero-byte body means `null`. Both functions
 consume the body once and return `invalid` for an incomplete or malformed body.
 Keep file downloads and large objects streaming.
+Pin the issuer and its keys in the host. Route verified Accounts retirements to `forgetRetiredKey(event, admetos)` and to every independent resolver. A verifier with injected keys records retirements on the resolver function even without a cache hook. Bind each key to its identifier, keep hooks synchronous and use one resolver per issuer. Replay durable retirements before opening a fresh instance. See the [retirement procedure](../../docs/sdk/v1/assurance.md#keep-signing-key-retirements-effective).
 
 ## Publishing an event
 

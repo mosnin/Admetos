@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>What is Sign in with Admetos? · Admetos</title>
+  <meta name="description" content="How account access, workspaces and agent identity work across Admetos.">
+  <meta property="og:title" content="What is Sign in with Admetos? · Admetos">
+  <meta property="og:description" content="How account access, workspaces and agent identity work across Admetos.">
+  <meta property="og:url" content="https://admetos.si/learn/what-is-sign-in-with-admetos/">
+  <meta property="og:image" content="https://admetos.si/brand/admetos-mark.png">
+  <link rel="canonical" href="https://admetos.si/learn/what-is-sign-in-with-admetos/">
+  <link rel="icon" type="image/png" href="/admetos-mark-96.png">
+  <link rel="alternate" type="application/rss+xml" title="Admetos updates" href="/feed.xml">
+  <script src="/appearance.js"></script>
+  <link rel="stylesheet" href="/src/site.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body data-page="document">
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast"><div class="wrap mast-inner">
+  <a class="wordmark" href="/" aria-label="Admetos home"><img src="/admetos-mark-96.png" width="30" height="30" alt="">Admetos</a>
+  <nav aria-label="Main"><a href="/products/">Products</a><a href="/dashboard/files">Files</a><a href="/agents/">Agents</a><a href="/developers/">Developers</a><a href="/research/">Research</a>
+    <details class="flyout"><summary>Platform<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m7 10 5 5 5-5"/></svg></summary>
+      <div class="flyout-panel"><a class="" href="/product/accounts/">Accounts</a><a class="" href="/dashboard/files">Files</a><a class="" href="/product/organizations/">Workspaces</a><a class="" href="/product/agents/">Agents</a><a class="" href="/product/events/">Events</a><a class="" href="/product/sdk/">SDK</a><a class="" href="/product/app-store/">App directory</a><a class="" href="/security/">Security</a></div>
+    </details><a href="/about/">Company</a>
+  </nav>
+  <div class="mast-actions"><a class="signin" href="https://admetos.si/dashboard">Sign in</a><a class="action" href="https://admetos.si/signup">Get started<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
+    <details class="phone-nav"><summary aria-label="Menu"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h18M3 16h18"/></svg></summary>
+      <nav aria-label="Mobile"><a href="/products/">Products</a><a href="/dashboard/files">Files</a><a href="/agents/">Agents</a><a href="/developers/">Developers</a><a href="/research/">Research</a><a href="/product/accounts/">Accounts</a><a href="/dashboard/files">Files</a><a href="/about/">Company</a><a href="https://help.admetos.si">Help</a><a href="https://admetos.si/dashboard">Sign in</a></nav>
+    </details>
+  </div>
+</div></header>
+<main id="main"><div class="wrap reading">
+          <header><a class="back" href="/learn/">← Learn</a><h1>What is Sign in with Admetos?</h1><time datetime="2026-12-07">December 7, 2026</time></header>
+          <div class="document"><article><p>Sign in with Admetos is the login every Admetos product offers. You create one Admetos account, and that account signs you in to Operate, Company OS, Stored and every other product in the ecosystem. Each product keeps its own domain, its own interface and its own data. The account is shared; the product is not.</p>
+<h2 id="it-is-standard-openid-connect">It is standard OpenID Connect</h2>
+<p>Admetos Accounts is an OAuth 2.1 and OpenID Connect provider at <code>accounts.admetos.org</code>. A product signs you in the way any OIDC relying party does:</p>
+<ol>
+<li>The product sends you to Admetos with an authorization request that uses PKCE (S256) and a redirect URI registered exactly.</li>
+<li>You sign in and, if you belong to more than one organization, choose which one this session is for.</li>
+<li>Admetos sends you back with a one-time code that lasts five minutes.</li>
+<li>The product exchanges the code for tokens and checks them against Admetos’s published signing keys.</li>
+</ol>
+<p>Because the protocol is standard, a product does not need Admetos code to sign you in. The Admetos SDK only removes boilerplate. A product that is self-hosted or spun out can point its OIDC client at a different issuer and nothing else changes.</p>
+<h2 id="what-a-product-learns-about-you">What a product learns about you</h2>
+<p>Only what the scopes approved for it allow. <code>openid</code> signs you in, <code>profile</code> adds your name and avatar, <code>email</code> adds your email address and <code>org:read</code> adds your organization’s name, members and installed apps. Scopes come from a closed list: a product cannot ask for anything the platform does not define.</p>
+<h2 id="one-organization-per-token">One organization per token</h2>
+<p>Every access token belongs to exactly one organization and carries your role in it: owner, admin or member. If you belong to three organizations you hold three tokens, never one token for all of them. Products filter every read and write by that organization, which is what keeps one team’s data away from another’s.</p>
+<h2 id="moving-between-products">Moving between products</h2>
+<p>When you go from one product to another, the second product asks Admetos silently (<code>prompt=none</code>) whether you are already signed in. If you are, you land signed in without typing a password again.</p>
+<h2 id="signing-out">Signing out</h2>
+<p>When you sign out, Admetos sends a back-channel logout token to every product that received tokens in your session. Each one ends its own session, so signing out of one product signs you out of all of them.</p>
+<h2 id="tokens-that-stay-where-they-belong">Tokens that stay where they belong</h2>
+<p>Access tokens are JWTs that last 15 minutes and name one app as their audience, so a token issued for one product never verifies at another. Refresh tokens rotate every time they are used, and a reused refresh token is refused.</p></article><nav aria-label="On this page"><b>On this page</b><a class="" href="#it-is-standard-openid-connect">It is standard OpenID Connect</a><a class="" href="#what-a-product-learns-about-you">What a product learns about you</a><a class="" href="#one-organization-per-token">One organization per token</a><a class="" href="#moving-between-products">Moving between products</a><a class="" href="#signing-out">Signing out</a><a class="" href="#tokens-that-stay-where-they-belong">Tokens that stay where they belong</a></nav></div>
+          <a class="back" href="/learn/">← Learn</a>
+        </div></main>
+<footer class="footer"><div class="wrap">
+  <div class="footer-main"><div><a class="wordmark" href="/" aria-label="Admetos home"><img src="/admetos-mark-96.png" width="30" height="30" alt="">Admetos</a><p>Software for people and agents.</p></div>
+    <div><h2>Platform</h2><a class="" href="/product/accounts/">Accounts</a><a class="" href="/dashboard/files">Files</a><a class="" href="/product/organizations/">Workspaces</a><a class="" href="/product/agents/">Agents</a><a class="" href="/product/events/">Events</a><a class="" href="/product/sdk/">SDK</a><a class="" href="/product/app-store/">App directory</a></div><div><h2>Solutions</h2><a class="" href="/solutions/teams/">Teams</a><a class="" href="/solutions/builders/">Builders</a><a class="" href="/solutions/agents/">Agent operators</a><a class="" href="/products/">Products</a><a class="" href="/agents/">Connect an agent</a></div><div><h2>Resources</h2><a class="" href="https://docs.admetos.si">Documentation</a><a class="" href="https://help.admetos.si">Help center</a><a class="" href="/learn/">Learn</a><a class="" href="/changelog/">Changelog</a><a class="" href="/security/">Security</a><a class="" href="/legal/">Legal</a></div><div><h2>Company</h2><a class="" href="/about/">About Admetos</a><a class="" href="/research/">Research</a><a class="" href="/news/">News</a><a class="" href="/careers/">Careers</a><a class="" href="/investors/">Investors</a><a class="" href="/contact/">Contact</a></div>
+  </div>
+  <div class="footer-bottom"><span>© Admetos</span><a class="" href="/legal/terms/">Terms</a><a class="" href="/legal/privacy/">Privacy</a><a class="" href="/legal/cookies/">Cookies</a>
+    <button type="button" hidden data-theme-switch aria-label="Switch color theme"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15A9 9 0 1 1 9 4a8 8 0 0 0 11 11"/></svg><span>Theme</span></button>
+  </div>
+</div></footer>
+</body></html>

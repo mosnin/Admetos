@@ -1,0 +1,3370 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "runtime": {
+    "wrangler": "4.171.0",
+    "miniflare": "5.20261201.0-beta",
+    "workerd": "1.20261201.1"
+  },
+  "implementation": "f52f56ddf9d23fc3cafb68ad9797c950e67c243bb09782f6f18ead2fecaf3d01",
+  "migration": "58aa0e14d5714a7f1c99869072950e61ff8afcf4d7403381b183aec6abad5066",
+  "selected": [
+    "CREATE INDEX held_deliveries_subscription ON held_deliveries (orgid, subscription_id, seq)",
+    "CREATE INDEX held_delivery_order ON held_deliveries (orgid, subscription_id, inflight_at)"
+  ],
+  "layouts": {
+    "sequence": [
+      "CREATE INDEX held_deliveries_subscription ON held_deliveries (orgid, subscription_id, seq)"
+    ],
+    "separate": [
+      "CREATE INDEX held_deliveries_subscription ON held_deliveries (orgid, subscription_id, seq)",
+      "CREATE INDEX held_delivery_claims ON held_deliveries (orgid, subscription_id, inflight_at) WHERE inflight_at IS NOT NULL"
+    ],
+    "combined": [
+      "CREATE INDEX held_delivery_order ON held_deliveries (orgid, subscription_id, inflight_at)"
+    ],
+    "both": [
+      "CREATE INDEX held_deliveries_subscription ON held_deliveries (orgid, subscription_id, seq)",
+      "CREATE INDEX held_delivery_order ON held_deliveries (orgid, subscription_id, inflight_at)"
+    ],
+    "registered": [
+      "CREATE INDEX held_delivery_order ON held_deliveries (orgid, subscription_id, inflight_at)"
+    ],
+    "compatible": [
+      "CREATE INDEX held_deliveries_subscription ON held_deliveries (orgid, subscription_id, seq)",
+      "CREATE INDEX held_delivery_order ON held_deliveries (orgid, subscription_id, inflight_at)"
+    ]
+  },
+  "rows": [
+    {
+      "layout": "sequence",
+      "depth": 0,
+      "cap": 1,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 17,
+          "written": 5
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 9,
+          "written": 3
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 0,
+      "cap": 10,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 36,
+          "written": 4
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 27,
+          "written": 3
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 10,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 0,
+      "cap": 100,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 216,
+          "written": 4
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 207,
+          "written": 3
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 100,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 1,
+      "cap": 1,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 20,
+          "written": 4
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 19,
+          "written": 6
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 1,
+      "cap": 10,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 38,
+          "written": 4
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 55,
+          "written": 6
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 10,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 1,
+      "cap": 100,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 218,
+          "written": 4
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 415,
+          "written": 6
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 100,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 64,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 146,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 1840,
+          "written": 96
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 34,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 64,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 164,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 2416,
+          "written": 96
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 43,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 64,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 344,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 8176,
+          "written": 96
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 133,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 1024,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 2066,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 32560,
+          "written": 96
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 994,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 1024,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 2084,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 33136,
+          "written": 96
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1003,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 1024,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 2264,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 38896,
+          "written": 96
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1093,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 10000,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 20016,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 319760,
+          "written": 96
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 9969,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 1,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 10000,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 20034,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 320336,
+          "written": 96
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 9978,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 1,
+        "counted": null
+      }
+    },
+    {
+      "layout": "sequence",
+      "depth": 10000,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 20214,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 326096,
+          "written": 96
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 10068,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 1,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 0,
+      "cap": 1,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 17,
+          "written": 4
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 9,
+          "written": 4
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 0,
+      "cap": 10,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 35,
+          "written": 4
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 26,
+          "written": 4
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 10,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 0,
+      "cap": 100,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 215,
+          "written": 4
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 206,
+          "written": 4
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 100,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 1,
+      "cap": 1,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 18,
+          "written": 4
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 18,
+          "written": 8
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 1,
+      "cap": 10,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 36,
+          "written": 4
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 52,
+          "written": 8
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 10,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 1,
+      "cap": 100,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 216,
+          "written": 4
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 412,
+          "written": 8
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 100,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 64,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 81,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 288,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 34,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 64,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 99,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 832,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 43,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 64,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 279,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 6592,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 133,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 1024,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 1041,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 288,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 994,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 1024,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 1059,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 832,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1003,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 1024,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 1239,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 6592,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1093,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 10000,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 10016,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 288,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 9969,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 1,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 10000,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 10034,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 832,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 9978,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 1,
+        "counted": null
+      }
+    },
+    {
+      "layout": "separate",
+      "depth": 10000,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 10214,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 6592,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 10068,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 1,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 0,
+      "cap": 1,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 16,
+          "written": 4
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 9,
+          "written": 4
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 0,
+      "cap": 10,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 25,
+          "written": 4
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 17,
+          "written": 4
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 10,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 0,
+      "cap": 100,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 115,
+          "written": 4
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 107,
+          "written": 4
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 100,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 1,
+      "cap": 1,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 18,
+          "written": 4
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 18,
+          "written": 8
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 1,
+      "cap": 10,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 27,
+          "written": 4
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 34,
+          "written": 8
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 10,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 1,
+      "cap": 100,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 117,
+          "written": 4
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 214,
+          "written": 8
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 100,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 64,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 81,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 288,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 34,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 64,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 90,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 544,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 43,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 64,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 180,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 3424,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 133,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 1024,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 1041,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 288,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 994,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 1024,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 1050,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 544,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1003,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 1024,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 1140,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 3424,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1093,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 10000,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 10016,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 288,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 9969,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 1,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 10000,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 10025,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 544,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 9978,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 1,
+        "counted": null
+      }
+    },
+    {
+      "layout": "combined",
+      "depth": 10000,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 10115,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 3424,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 10068,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 1,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 0,
+      "cap": 1,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 16,
+          "written": 5
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 9,
+          "written": 4
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 0,
+      "cap": 10,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 25,
+          "written": 5
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 17,
+          "written": 4
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 10,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 0,
+      "cap": 100,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 115,
+          "written": 5
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 107,
+          "written": 4
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 100,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 1,
+      "cap": 1,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 18,
+          "written": 5
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 18,
+          "written": 8
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 1,
+      "cap": 10,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 27,
+          "written": 5
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 34,
+          "written": 8
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 10,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 1,
+      "cap": 100,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 117,
+          "written": 5
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 214,
+          "written": 8
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 100,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 64,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 81,
+          "written": 5
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 288,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 34,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 64,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 90,
+          "written": 5
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 544,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 43,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 64,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 180,
+          "written": 5
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 3424,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 133,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 1024,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 1041,
+          "written": 5
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 288,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 994,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 1024,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 1050,
+          "written": 5
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 544,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1003,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 1024,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 1140,
+          "written": 5
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 3424,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1093,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 10000,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 10016,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 288,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 9969,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 1,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 10000,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 10025,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 544,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 9978,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 1,
+        "counted": null
+      }
+    },
+    {
+      "layout": "both",
+      "depth": 10000,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 10115,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 3424,
+          "written": 128
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 10068,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 1,
+        "counted": null
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 0,
+      "cap": 1,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 19,
+          "written": 5
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 10,
+          "written": 5
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": 0
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 0,
+      "cap": 10,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 26,
+          "written": 5
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 18,
+          "written": 5
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 10,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": 0
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 0,
+      "cap": 100,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 116,
+          "written": 5
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 108,
+          "written": 5
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 100,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": 0
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 1,
+      "cap": 1,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 17,
+          "written": 5
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 20,
+          "written": 10
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": 0
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 1,
+      "cap": 10,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 26,
+          "written": 5
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 36,
+          "written": 10
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 10,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": 0
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 1,
+      "cap": 100,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 116,
+          "written": 5
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 216,
+          "written": 10
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 100,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": 0
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 64,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 17,
+          "written": 5
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 320,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 34,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": 33
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 64,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 26,
+          "written": 5
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 576,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 43,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": 33
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 64,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 116,
+          "written": 5
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 3456,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 133,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": 33
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 1024,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 17,
+          "written": 5
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 320,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 994,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": 993
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 1024,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 26,
+          "written": 5
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 576,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1003,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": 993
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 1024,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 116,
+          "written": 5
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 3456,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1093,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": 993
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 10000,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 15,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 320,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 9969,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 1,
+        "counted": 9968
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 10000,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 24,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 576,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 9978,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 1,
+        "counted": 9968
+      }
+    },
+    {
+      "layout": "registered",
+      "depth": 10000,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 5
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 114,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 3456,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 10068,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 1,
+        "counted": 9968
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 0,
+      "cap": 1,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 19,
+          "written": 6
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 10,
+          "written": 5
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": 0
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 0,
+      "cap": 10,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 26,
+          "written": 6
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 18,
+          "written": 5
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 10,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": 0
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 0,
+      "cap": 100,
+      "steps": 1,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 116,
+          "written": 6
+        },
+        "drain": {
+          "calls": 2,
+          "statements": 2,
+          "read": 108,
+          "written": 5
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 100,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": 0
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 1,
+      "cap": 1,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 17,
+          "written": 6
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 20,
+          "written": 10
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": 0
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 1,
+      "cap": 10,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 26,
+          "written": 6
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 36,
+          "written": 10
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 10,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": 0
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 1,
+      "cap": 100,
+      "steps": 2,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 116,
+          "written": 6
+        },
+        "drain": {
+          "calls": 4,
+          "statements": 4,
+          "read": 216,
+          "written": 10
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 100,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": 0
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 64,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 17,
+          "written": 6
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 320,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 34,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": 33
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 64,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 26,
+          "written": 6
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 576,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 43,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": 33
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 64,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 116,
+          "written": 6
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 3456,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 133,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": 33
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 1024,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 17,
+          "written": 6
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 320,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 994,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 0,
+        "counted": 993
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 1024,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 26,
+          "written": 6
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 576,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1003,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 0,
+        "counted": 993
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 1024,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 116,
+          "written": 6
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 3456,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 0
+      },
+      "state": {
+        "total": 1093,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 0,
+        "counted": 993
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 10000,
+      "cap": 1,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 15,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 320,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 9969,
+        "active": 1,
+        "tagged": 1,
+        "overflow": 1,
+        "counted": 9968
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 10000,
+      "cap": 10,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 24,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 576,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 9978,
+        "active": 10,
+        "tagged": 10,
+        "overflow": 1,
+        "counted": 9968
+      }
+    },
+    {
+      "layout": "compatible",
+      "depth": 10000,
+      "cap": 100,
+      "steps": 32,
+      "stats": {
+        "cold": {
+          "calls": 1,
+          "statements": 1,
+          "read": 4,
+          "written": 6
+        },
+        "arrival": {
+          "calls": 3,
+          "statements": 4,
+          "read": 114,
+          "written": 4
+        },
+        "drain": {
+          "calls": 64,
+          "statements": 64,
+          "read": 3456,
+          "written": 160
+        }
+      },
+      "result": {
+        "sent": 0,
+        "shed": 1
+      },
+      "state": {
+        "total": 10068,
+        "active": 100,
+        "tagged": 100,
+        "overflow": 1,
+        "counted": 9968
+      }
+    }
+  ]
+}

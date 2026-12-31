@@ -1,8 +1,6 @@
 {
-  "name": "admetos-login",
+  "name": "admetos-access",
   "private": true,
   "type": "module",
-  "scripts": {
-    "build": "node build.mjs"
-  }
+  "scripts": { "build": "node build.mjs" }
 }

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { AgentId, Slug, UserId } from "./ids.js";
 import type { Scope } from "./scopes.js";
 import { ACCOUNTS_EVENT_TYPES, type AccountsEventType } from "./events.js";

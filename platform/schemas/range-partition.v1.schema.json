@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "rangeVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "appId": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"
+    },
+    "prefix": {
+      "type": "string",
+      "maxLength": 24,
+      "pattern": "^[01]*$"
+    },
+    "boundaries": {
+      "maxItems": 65535,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "home": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 16777215
+              }
+            },
+            "required": [
+              "home"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "home": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 16777215
+              },
+              "orgId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "subject": {
+                "type": "string",
+                "maxLength": 256
+              }
+            },
+            "required": [
+              "home",
+              "orgId",
+              "subject"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "rangeVersion",
+    "appId",
+    "prefix",
+    "boundaries"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,38 @@
+<h1>Placement explorer</h1>
+<p class="lead">A key keeps its workspace and full record URN. The first bits of its 24-bit home choose a routing cell. <span class="interactive">Change the cut to see which values move together.</span></p>
+<div class="slab interactive">
+ <div class="select-line"><label for="record-key">Example key</label><select id="record-key"></select></div>
+ <div class="level"><label for="depth">Prefix length <output id="level" for="depth">12 bits</output></label>
+  <input id="depth" type="range" min="0" max="24" step="1" value="12">
+ </div>
+ <div id="key-summary" role="status">
+  <div class="bits" aria-hidden="true"></div>
+  <dl class="figures"><div><dt>Stable home</dt><dd id="home"></dd></div>
+   <div><dt>Routing prefix</dt><dd id="prefix"></dd></div>
+   <div><dt>Cells at this depth</dt><dd id="cells"></dd></div></dl>
+  <p id="key-detail"></p>
+ </div>
+ <button type="button" id="collision">Show a shared home</button>
+</div>
+<p>Compare <a href="#files/rust/geometry/tests/fixtures/geometry-v1.json">eight checked addresses</a>. Profiles 3642 and 6899 in <code>org_example1</code> share home <code>v1/2960cf</code>. Even at full depth those records need separate storage keys and permissions. A deeper prefix cannot separate them.</p>
+<h2 id="population">Where is the most work?</h2>
+<p>In a synthetic population of a billion profiles, one million popular records carry 8,991 units of demand each. The other 999 million carry one each. Compare the busiest cell under equal and concentrated demand.</p>
+<div class="slab interactive">
+ <div class="select-line"><label for="population-depth">Equal-depth cells</label><select id="population-depth"></select></div>
+ <div id="peaks" role="status">
+  <p class="scale-label">Peak work relative to the mean</p>
+  <div class="scale"><span>Equal demand</span><meter id="uniform-bar" min="0" max="64" value="1" aria-label="Equal demand"></meter><b id="uniform">1×</b></div>
+  <div class="scale"><span>Popular records</span><meter id="skew-bar" min="0" max="64" value="1" aria-label="Popular records"></meter><b id="skew">1×</b></div>
+  <p id="peak-detail"></p>
+ </div>
+</div>
+<p>Each ratio compares the busiest cell with the average at that depth. <span class="interactive">Both bars use a fixed scale of 64 times the mean.</span> The busiest cell by population may differ from the busiest one by demand. Deeper cuts spread load across more cells while leaving less room to average out a popular record.</p>
+<div class="paper" id="census-print"></div>
+<h2 id="movement">What changes when one cell splits?</h2>
+<div class="movement">
+ <div><span>One prefix split</span><b>244,247</b><small>0.0244% reassigned</small></div>
+ <div><span>Modulo 4,096 to 4,097</span><b>999,755,753</b><small>99.9756% reassigned</small></div>
+</div>
+<p>The original 4,096 cells had a maximum of 245,818 profiles. Splitting the all-zero prefix produced children of 122,120 and 122,127 profiles. These counts describe a particular set of keys. They do not predict a service’s throughput, storage cost or latency.</p>
+<p>Start with one cell. Increase capacity only where measured demand and state justify it. A single busy record still needs an owner, bounded work and a plan for overload. Review <a href="#capacity">capacity controls</a> and <a href="#api/admetos_sdk::admission::Gate">local admission</a> before trying a change.</p>
+<p class="fine">Sources · <a href="#files/rust/geometry/tests/fixtures/geometry-crosscheck.json">Demand table</a> · <a href="#files/rust/geometry/tests/fixtures/geometry-linux-x64.json">Placement counts</a> · <a href="#files/rust/geometry/examples/census.rs">Native census</a></p>

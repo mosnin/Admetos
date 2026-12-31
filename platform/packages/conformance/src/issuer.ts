@@ -1,5 +1,5 @@
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWK, type JWTVerifyGetKey } from "jose";
-import { ADMETOS_ISSUER, AGENT_ROLE, agentSubject, type OrgClaim } from "@admetos/contracts";
+import { ADMETOS_ISSUER, AGENT_ROLE, AGENT_TOKEN_TTL_SECONDS, agentSubject, type OrgClaim } from "@admetos/contracts";
 
 /**
  * A local stand-in for Admetos Accounts. Apps use it in their own tests so
@@ -59,7 +59,11 @@ export function orgClaim(id: string, role: OrgClaim["role"]): OrgClaim {
 }
 
 export async function mockIssuer(issuer = ADMETOS_ISSUER): Promise<MockIssuer> {
-  const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
+  return fixtureIssuer(issuer, await generateKeyPair("ES256", { extractable: true }));
+}
+
+/** Internal factory for the in-process fixtures. No signing keys leave the test issuer. */
+export async function fixtureIssuer(issuer: string, { privateKey, publicKey }: Awaited<ReturnType<typeof generateKeyPair>>): Promise<MockIssuer> {
   const retiring = await generateKeyPair("ES256", { extractable: true });
   const jwk: JWK = { ...(await exportJWK(publicKey)), kid: "conformance", alg: "ES256", use: "sig" };
   const retiringJwk: JWK = { ...(await exportJWK(retiring.publicKey)), kid: RETIRING_KID, alg: "ES256", use: "sig" };
@@ -84,17 +88,21 @@ export async function mockIssuer(issuer = ADMETOS_ISSUER): Promise<MockIssuer> {
       };
       if (o.org !== null) payload.org = o.org ?? TEST_ORG;
       if (o.act) payload.act = o.act;
+      const issued = Math.floor(Date.now() / 1000);
       return new SignJWT(payload)
         .setProtectedHeader({ alg: "ES256", kid: retire ? RETIRING_KID : "conformance", typ: o.typ ?? "at+jwt" })
         .setIssuer(o.issuer ?? issuer)
         .setSubject(o.sub ?? "usr_test0001")
         .setAudience(o.audience)
         .setJti(crypto.randomUUID())
-        .setIssuedAt()
-        .setExpirationTime(o.expiresIn ?? "5m")
+        .setIssuedAt(issued)
+        .setExpirationTime(o.expiresIn ?? issued + 300)
         .sign(retire ? retiring.privateKey : privateKey);
     },
     async agentToken(o) {
+      // Use one observation like Accounts. A second clock read at an
+      // epoch boundary could make a five-minute fixture last 301 seconds.
+      const issued = Math.floor(Date.now() / 1000);
       const agent = o.agent ?? TEST_AGENT;
       const org = o.org === undefined || o.org === TEST_ORG.id ? { ...TEST_ORG, role: AGENT_ROLE } : orgClaim(o.org, AGENT_ROLE);
       return new SignJWT({ client_id: "govern", app: "govern", scope: o.scope ?? "org:read", org, agent })
@@ -103,17 +111,19 @@ export async function mockIssuer(issuer = ADMETOS_ISSUER): Promise<MockIssuer> {
         .setSubject(agentSubject(agent.id))
         .setAudience(o.audience)
         .setJti(crypto.randomUUID())
-        .setIssuedAt()
-        .setExpirationTime(o.expiresIn ?? "5m")
+        .setIssuedAt(issued)
+        .setExpirationTime(o.expiresIn ?? issued + AGENT_TOKEN_TTL_SECONDS)
         .sign(privateKey);
     },
     async logoutToken(o) {
+      const issued = Math.floor(Date.now() / 1000);
       return new SignJWT({ events: { "http://schemas.openid.net/event/backchannel-logout": {} }, ...(o.sid ? { sid: o.sid } : {}) })
         .setProtectedHeader({ alg: "ES256", kid: "conformance", typ: "logout+jwt" })
         .setIssuer(issuer)
         .setAudience(o.audience)
         .setJti(crypto.randomUUID())
-        .setIssuedAt()
+        .setIssuedAt(issued)
+        .setExpirationTime(issued + 120)
         .setSubject(o.sub ?? "usr_test0001")
         .sign(privateKey);
     },

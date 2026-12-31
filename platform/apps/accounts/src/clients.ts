@@ -2,8 +2,6 @@ import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import {
   ACCOUNTS_AUDIENCE,
   ACCOUNTS_SCOPES,
-  DRIVE_APP_SCOPE,
-  DRIVE_AUDIENCE,
   WEB_APP,
   AGENT_AUTHORITY_APP,
   AGENT_LAYER_APP,
@@ -18,6 +16,8 @@ import {
   BILLING_SCOPES,
   CONNECTIONS_AUDIENCE,
   CONNECTIONS_SCOPES,
+  DRIVE_APP_SCOPE,
+  DRIVE_AUDIENCE,
   MCP_AUDIENCE,
   MCP_GATEWAY_APP,
   POLICY_AUDIENCE,
@@ -36,15 +36,13 @@ import {
   EVENTS_SCOPES,
   manifestProblems,
   needsEventsAudience,
-  pendingToolChanges,
   SCOPES,
-  toolChanges,
   type Scope,
-  type ToolChange,
 } from "@admetos/contracts";
+import { prepareToolReview, registrationRevision, toolReviewId, type RegisteredWebClient } from "./tool-release.js";
 import { appAudience, clientAppMetadata, type AppMetadata } from "./apps.js";
 import { isOperator, type Auth, type AuthEnv } from "./auth.js";
-import { findApp, findOrg, install, installationsOfApp, machineScopes, type Installation } from "./installations.js";
+import { findApp, findOrg, install, machineScopes, type Installation } from "./installations.js";
 
 export class ManifestRejected extends Error {
   constructor(readonly problems: string[]) {
@@ -70,6 +68,8 @@ export interface RegisteredApp {
   researchAudience?: string;
   /** `MESSAGING_AUDIENCE` when the manifest requests a messaging scope: the clients may then ask for a messaging token (ADR 0037). */
   messagingAudience?: string;
+  /** An installed product's confidential backend may request only its attachment space at Drive. */
+  driveAudience?: string;
   /** `ACCOUNTS_AUDIENCE` for the Admetos app's web client: setup as JSON for a person (ADR 0051). */
   accountsAudience?: string;
   created: boolean;
@@ -77,12 +77,8 @@ export interface RegisteredApp {
   rotated?: boolean;
   /** The public client for the app's CLI, desktop app or agents, when the manifest declares `auth.native`. */
   native?: { clientId: string; redirectUris: string[] };
-  /**
-   * Installations whose tool declarations this registration changed (ADR
-   * 0026): what changed against the last registration, and how many changes
-   * now wait for that org's admin. For the audit log.
-   */
-  toolChanges?: { orgId: string; installationId: string; changes: ToolChange[]; pending: number }[];
+  /** An actual web policy change was captured with its workspace audience (ADR 0026). */
+  toolsPublished?: true;
 }
 
 export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
@@ -120,7 +116,7 @@ export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
  * `headers` must carry a platform operator's session: the provider plugin
  * ties client management to a signed-in, privileged principal.
  */
-export async function registerAppFromManifest(auth: Auth, input: unknown, opts: { headers: Headers; rotateSecret?: boolean; signInOnly?: boolean }): Promise<RegisteredApp> {
+export async function registerAppFromManifest(auth: Auth, input: unknown, opts: { headers: Headers; rotateSecret?: boolean; signInOnly?: boolean; operator?: { actorId: string; ip: string; reviewed?: string } }): Promise<RegisteredApp> {
   const parsed = AppManifest.safeParse(input);
   if (!parsed.success) throw new ManifestRejected(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
   const manifest = parsed.data;
@@ -142,7 +138,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   }
   if (problems.length) throw new ManifestRejected(problems);
 
-  const scopes = manifest.auth.scopes.filter((s): s is Scope => s in SCOPES);
+  const scopes = manifest.auth.scopes.filter((s): s is Scope => Object.hasOwn(SCOPES, s));
   const audience = appAudience(manifest.id);
   const agentScopes = manifest.auth.agents ? machineScopes(manifest.auth.agents.scopes) : undefined;
   const metadata: { admetos: AppMetadata } = {
@@ -156,6 +152,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
       ...(manifest.objects.length ? { objects: manifest.objects } : {}),
       ...(manifest.fileActions ? { fileActions: manifest.fileActions } : {}),
       ...(manifest.opens.length ? { opens: manifest.opens } : {}),
+      ...(manifest.events.consumes?.length ? { consumes: [...new Set(manifest.events.consumes)] } : {}),
       ...(manifest.events.subscribes.length ? { subscribes: [...new Set(manifest.events.subscribes.map((s) => s.filter))] } : {}),
     },
   };
@@ -166,19 +163,17 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // The agent layer, first-party (ADR 0027): the one client linked to the agents audience (A3) and to the specialists service audience (A1, A2).
   const agentLayer = manifest.id === AGENT_LAYER_APP && manifest.publisher.firstParty;
   const db = (await auth.$context).adapter;
-  // What the app declared before this registration, to tell each installation what moved.
-  const previousTools = (await findApp(db, manifest.id))?.mcpTools ?? [];
 
   const headers = opts.headers;
-  if (!(await db.findOne({ model: "oauthResource", where: [{ field: "identifier", value: audience }] }))) {
-    await auth.api.adminCreateOAuthResource({ headers, body: { identifier: audience, name: manifest.name } });
-  }
-  // A Files attachment is a confidential server-to-server operation. Link
-  // only the product's web client, without changing Drive's own resource
-  // which also serves signed-in people and delegated agents.
-  const attachmentClient = audience !== DRIVE_AUDIENCE && scopes.includes(DRIVE_APP_SCOPE);
-  if (attachmentClient && !(await db.findOne({ model: "oauthResource", where: [{ field: "identifier", value: DRIVE_AUDIENCE }] }))) {
-    await auth.api.adminCreateOAuthResource({ headers, body: { identifier: DRIVE_AUDIENCE, name: "Files" } });
+  // Drive is itself an installed product. Its OAuth resource must also serve Drive's own
+  // sign-in. Never replace that resource's allowed scopes with an attachment-only ceiling.
+  const attachments = audience !== DRIVE_AUDIENCE && scopes.includes(DRIVE_APP_SCOPE);
+  const products = [{ identifier: audience, name: manifest.name }];
+  if (attachments) products.push({ identifier: DRIVE_AUDIENCE, name: "Admetos Files" });
+  for (const product of products) {
+    if (!(await db.findOne({ model: "oauthResource", where: [{ field: "identifier", value: product.identifier }] }))) {
+      await auth.api.adminCreateOAuthResource({ headers, body: product });
+    }
   }
   const bus = needsEventsAudience(scopes);
   if (bus) await ensureEventsResource(auth, db, headers);
@@ -222,7 +217,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // The gateway asks the policy decision point with a service token of its own (ADR 0026): its web client is linked to that audience.
   // The agent layer's web client is linked to the agents audience, to Govern's specialists audience and to the
   // gateway's, where it reads as the person who summoned a specialist (ADR 0027, bus.ts agentsGatewayRefresh); its native client to none.
-  const webResources = [...resources, ...(attachmentClient ? [DRIVE_AUDIENCE] : []), ...(webApp || agentLayer ? [ACCOUNTS_AUDIENCE] : []), ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE, MCP_AUDIENCE] : [])];
+  const webResources = [...resources, ...(attachments ? [DRIVE_AUDIENCE] : []), ...(webApp || agentLayer ? [ACCOUNTS_AUDIENCE] : []), ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE, MCP_AUDIENCE] : [])];
   const web = await upsertClient(auth, db, headers, manifest.id, webResources, "web", {
     ...fields,
     grant_types: opts.signInOnly ? (scopes.includes("offline_access") ? fields.grant_types : ["authorization_code"]) : [
@@ -233,7 +228,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     ],
     client_credentials_scopes: opts.signInOnly ? [] : [...machineScopes(scopes), ...(mcpGateway ? [POLICY_SCOPE] : []), ...(agentLayer ? [SPECIALISTS_SCOPE] : [])],
     token_endpoint_auth_method: "client_secret_basic",
-  }, opts.signInOnly);
+  }, opts.signInOnly, opts.operator);
 
   let rotated: string | undefined;
   if (!web.created && opts.rotateSecret) {
@@ -273,33 +268,13 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     ...(connections ? { connectionsAudience: CONNECTIONS_AUDIENCE } : {}),
     ...(research ? { researchAudience: RESEARCH_AUDIENCE } : {}),
     ...(messaging ? { messagingAudience: MESSAGING_AUDIENCE } : {}),
+    ...(attachments ? { driveAudience: DRIVE_AUDIENCE } : {}),
     ...(webApp ? { accountsAudience: ACCOUNTS_AUDIENCE } : {}),
     created: web.created,
     ...(rotated ? { rotated: true } : {}),
     ...(native ? { native } : {}),
-    ...(await installationToolChanges(db, manifest.id, previousTools, manifest.mcp?.tools ?? [])),
+    ...(web.toolsPublished ? { toolsPublished: true } : {}),
   };
-}
-
-/**
- * Each active installation's view of a re-registration that changed the
- * app's tool declarations. Nothing is applied here: the pin stays as the org
- * granted it, the gateway reads the stricter of pin and manifest, and what
- * would loosen it waits for an org admin (installations.ts `approveTools`).
- */
-async function installationToolChanges(
-  db: Awaited<Auth["$context"]>["adapter"],
-  appId: string,
-  previous: NonNullable<AppMetadata["mcpTools"]>,
-  current: NonNullable<AppMetadata["mcpTools"]>,
-): Promise<Pick<RegisteredApp, "toolChanges">> {
-  const changes = toolChanges(previous, current);
-  if (!changes.length) return {};
-  const out: NonNullable<RegisteredApp["toolChanges"]> = [];
-  for (const i of await installationsOfApp(db, appId)) {
-    out.push({ orgId: i.organizationId, installationId: i.id, changes, pending: pendingToolChanges(i.tools ?? [], current).length });
-  }
-  return out.length ? { toolChanges: out } : {};
 }
 
 interface ClientFields {
@@ -313,7 +288,7 @@ interface ClientFields {
   application_type: "web" | "native";
   skip_consent: boolean;
   enable_end_session: boolean;
-  metadata: { admetos: AppMetadata };
+  metadata: { admetos: AppMetadata; admetosReview?: string };
   /** The ceiling for client-credentials tokens; confidential clients only. */
   client_credentials_scopes?: string[];
   token_endpoint_auth_method: "client_secret_basic" | "none";
@@ -332,31 +307,52 @@ async function upsertClient(
   applicationType: "web" | "native",
   fields: ClientFields,
   createOnly = false,
-): Promise<{ clientId: string; clientSecret?: string; created: boolean }> {
+  operator?: { actorId: string; ip: string; reviewed?: string },
+): Promise<{ clientId: string; clientSecret?: string; created: boolean; toolsPublished?: true }> {
   const { token_endpoint_auth_method, ...update } = fields;
-  const existing = await db.findOne<{ clientId: string }>({
-    model: "oauthClient",
+  const existing = await db.findOne<RegisteredWebClient>({
+    model: "oauthClient", select: ["clientId", "uri", "metadata"],
     where: [
       { field: "softwareId", value: appId },
       { field: "applicationType", value: applicationType },
     ],
   });
+  if (applicationType === "web" && operator?.reviewed !== undefined && operator.reviewed !== await registrationRevision(existing)) {
+    throw new ManifestRejected(["The registration changed since review. Review the current application before submitting again."]);
+  }
   if (existing) {
     if (createOnly) throw new ManifestRejected(["This app is already registered. Its settings are unchanged."]);
     const clientId = existing.clientId;
+    let toolsPublished = false;
+    if (applicationType === "web") {
+      const actorId = operator?.actorId ?? (await auth.api.getSession({ headers }))?.user.id;
+      if (!actorId) throw new ManifestRejected(["operator required"]);
+      const before = clientAppMetadata(existing.metadata);
+      if (!before || before.appId !== appId) throw new ManifestRejected(["cannot verify the existing web registration"]);
+      const revision = toolReviewId(existing.metadata);
+      const review = await prepareToolReview(auth.security.db, {
+        actorId, ip: operator?.ip ?? null, appId, clientId, revision,
+        previous: before.mcpTools ?? [], declarations: fields.metadata.admetos.mcpTools ?? [],
+      });
+      // No private comparison, operator information or IP travels in client metadata.
+      update.metadata = { ...update.metadata, admetosReview: review.id };
+      toolsPublished = review.changed;
+    }
     await auth.api.adminUpdateOAuthClient({ headers, body: { client_id: clientId, update } });
     const links = await db.findMany<{ resourceId: string }>({ model: "oauthClientResource", where: [{ field: "clientId", value: clientId }] });
     const linked = new Set(links.map((l) => l.resourceId));
     for (const identifier of resources) {
       if (!linked.has(identifier)) await auth.api.adminLinkClientResource({ headers, params: { identifier, client_id: clientId } });
     }
-    // Remove the managed Files link when an app drops drive:app. Drive itself keeps its own audience.
-    for (const identifier of [...SHARED_AUDIENCES, DRIVE_AUDIENCE]) {
+    // Drive's own client always keeps its product audience. Manage a contributor's
+    // attachment link only on its confidential client. Other manual links stay.
+    const managed = applicationType === "web" ? [...SHARED_AUDIENCES, DRIVE_AUDIENCE] : SHARED_AUDIENCES;
+    for (const identifier of managed) {
       if (linked.has(identifier) && !resources.includes(identifier)) {
         await auth.api.adminUnlinkClientResource({ headers, params: { identifier, client_id: clientId } });
       }
     }
-    return { clientId, created: false };
+    return { clientId, created: false, ...(toolsPublished ? { toolsPublished: true } : {}) };
   }
   const client = await auth.api.adminCreateOAuthClient({
     headers,

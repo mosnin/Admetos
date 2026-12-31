@@ -1,0 +1,230 @@
+/**
+ * Dedicated SQLite record owners. An immutable physical subdivision is
+ * independent of admission groups. All maintenance calls are private.
+ */
+import {
+  AppId, HOME_BITS, OwnerBinding, OwnerReview, OwnerSplit, canonicalJson,
+} from "@admetos/contracts";
+import { freezeJson } from "./definition.js";
+import type { RecordAddress } from "./geometry.js";
+import { guard, headerKey, homeBits } from "./owner-rows.js";
+import { RangeBinding, RangeCut, RangeSplit, WriterBinding, WriterSplit, rangeChild } from "./owner-range.js";
+import { scanSplit } from "./owner-scan.js";
+import { storageSchema } from "./sqlite-schema.js";
+import {
+  assertSchema, attach, count, dedicated, insertHead, objects, ownerRows, OwnerUnavailable, readHead, requireJournal, write,
+} from "./owner-db.js";
+import { sqliteStore, type AtomicStore, type SQLiteConnection, type Transaction } from "./storage.js";
+
+export { OwnerBinding, OwnerReview, OwnerSplit, RangeBinding, RangeCut, RangeSplit, WriterBinding, WriterSplit };
+export { writerIndex, type WriterIndex } from "./owner-range.js";
+export { JoinReview, WriterJoin, WriterPair } from "@admetos/contracts";
+export { recoverWriters, replayWriters, type WriterChange, type WriterHistory, type WriterRecovery } from "./owner-history.js";
+
+export { inspectWriter, type WriterMeasure } from "./owner-measure.js";
+export type { JoinPlan, JoinStep, JoinWindow, WriterLoad } from "./owner-plan.js";
+export { joinWriters, type JoinOptions } from "./owner-join.js";
+export { OwnerUnavailable, writerChange } from "./owner-db.js";
+
+export interface OwnerIndex {
+  readonly leaves: readonly OwnerBinding[];
+  locate(point: RecordAddress): OwnerBinding;
+}
+
+/** Reconstruct a complete, non-overlapping directory from trusted decisions in any order. */
+export function ownerIndex(root: OwnerBinding, changes: readonly OwnerSplit[] = []): OwnerIndex {
+  const initial = freezeJson(OwnerBinding.parse(root));
+  if (initial.prefix !== "") throw new TypeError("Expected a root owner");
+  const leaves = new Map([[initial.prefix, initial]]);
+  const ids = new Set([initial.ownerId]);
+  const confirmed = changes.map((c) => OwnerSplit.parse(c)).sort((a, b) => a.parent.prefix.length - b.parent.prefix.length);
+  for (const { parent, left, right } of confirmed) {
+    if (leaves.get(parent.prefix)?.ownerId !== parent.ownerId || parent.treeId !== initial.treeId ||
+        parent.appId !== initial.appId || ids.has(left.ownerId) || ids.has(right.ownerId)) {
+      throw new TypeError("Inconsistent owner history");
+    }
+    leaves.delete(parent.prefix);
+    for (const child of [left, right]) {
+      leaves.set(child.prefix, freezeJson(child));
+      ids.add(child.ownerId);
+    }
+  }
+  return Object.freeze<OwnerIndex>({
+    leaves: Object.freeze([...leaves.values()].sort((a, b) => a.prefix < b.prefix ? -1 : 1)),
+    locate({ orgId, subject, home }) {
+      const bits = homeBits(initial.appId, orgId, subject);
+      if (parseInt(bits, 2) !== home) throw new TypeError("Unexpected home");
+      for (let i = 0; i <= HOME_BITS; i++) {
+        const leaf = leaves.get(bits.slice(0, i));
+        if (leaf) return leaf;
+      }
+      throw new OwnerUnavailable();
+    },
+  });
+}
+
+type DB = SQLiteConnection;
+type Side = "adm_left" | "adm_right";
+
+/** Authorize once on a fresh, empty, dedicated file. Retain the root binding outside this file. */
+export function initializeOwner(db: DB, appId: string): OwnerBinding {
+  dedicated(db);
+  const id = crypto.randomUUID();
+  const root = freezeJson(OwnerBinding.parse({
+    ownerVersion: 1, geometryVersion: 1, appId: AppId.parse(appId), treeId: id, ownerId: id, prefix: "",
+  }));
+  return write(db, () => {
+    if (objects(db, "main").length) throw new Error("Expected a new empty owner database");
+    for (const sql of storageSchema("main")) db.exec(sql);
+    insertHead(db, "main", root);
+    return root;
+  });
+}
+
+/** Read a retained decision using the expected binding. Null means the exact owner is still a leaf. */
+export function ownerDecision(db: DB, binding: OwnerBinding): OwnerSplit | null {
+  const decision = writerDecision(db, OwnerBinding.parse(binding));
+  if (decision?.splitVersion === 2) throw new OwnerUnavailable();
+  return decision;
+}
+
+/** Read the exact decision, including an opt-in transition from prefix to range ownership. */
+export function writerDecision(db: DB, binding: WriterBinding): WriterSplit | null {
+  dedicated(db);
+  assertSchema(db, "main");
+  return readHead(db, WriterBinding.parse(binding));
+}
+
+/** Only for records, their outbox and local lifecycle state. Keep the raw connection private. */
+export function openOwner(db: DB, expected: OwnerBinding): AtomicStore {
+  return openWriter(db, OwnerBinding.parse(expected));
+}
+
+/** Guard every transaction against a stale identity and every row against a foreign interval. */
+export function openWriter(db: DB, expected: WriterBinding): AtomicStore {
+  const binding = freezeJson(WriterBinding.parse(expected));
+  if (writerDecision(db, binding)) throw new OwnerUnavailable();
+  const header = canonicalJson(binding);
+  const store = sqliteStore(db);
+  return Object.freeze<AtomicStore>({
+    transaction<T>(work: (tx: Transaction) => T): T {
+      return store.transaction((tx) => {
+        // Check inside BEGIN IMMEDIATE, even for a cached handle or a scheduled retry.
+        if (tx.get(headerKey) !== header) throw new OwnerUnavailable();
+        return work(guard(binding, tx));
+      });
+    },
+  });
+}
+
+export interface SplitOptions {
+  /** Admin-approved reference and caps. The reference is scoped to this parent. */
+  review: OwnerReview;
+  /** Private absolute path for a fresh file on this host. Preserve a deterministic mapping for recovery. */
+  pathFor(child: OwnerBinding): string;
+}
+
+function target(db: DB, name: Side) {
+  if (objects(db, name).length) throw new Error("Expected a fresh destination");
+  for (const sql of storageSchema(name)) db.exec(sql);
+  assertSchema(db, name);
+  const into = name + ".admetos_sdk_v1";
+  const insert = db.prepare("INSERT INTO " + into + " SELECT * FROM main.admetos_sdk_v1 WHERE k = ?");
+  const compare = db.prepare("SELECT 1 FROM main.admetos_sdk_v1 s JOIN " + into +
+    " d ON d.k=s.k AND d.v=s.v AND d.queue IS s.queue AND d.at IS s.at WHERE s.k=?");
+  return {
+    copy(key: string) {
+      insert.run(key);
+      if (compare.all(key).length !== 1) throw new Error("Incomplete physical copy");
+    },
+  };
+}
+
+function copyRows(db: DB, parent: WriterBinding, review: OwnerReview, cut?: RangeCut) {
+  const left = target(db, "adm_left"), right = target(db, "adm_right");
+  const { counts } = scanSplit(db, parent, review, cut, ({ key }, side) => {
+    if (side !== "right") left.copy(key);
+    if (side !== "left") right.copy(key);
+  });
+  if (count(db, "adm_left") !== counts.left || count(db, "adm_right") !== counts.right) {
+    throw new Error("Physical row count mismatch");
+  }
+  return counts;
+}
+
+/**
+ * One offline, on-host SQLite subdivision. All three files must be dedicated, on reliable local storage,
+ * with DELETE journals and FULL or EXTRA sync. Stop ingress and schedulers, drain leases and make a
+ * consistent backup first. A committed split permanently retires this writer and moves its data.
+ * Reopen and read ownerDecision after any interruption. Never activate a child by file existence.
+ */
+export function splitOwner(db: DB, expected: OwnerBinding, options: SplitOptions): OwnerSplit {
+  const parent = freezeJson(OwnerBinding.parse(expected));
+  const review = freezeJson(OwnerReview.parse(options.review));
+  if (parent.prefix.length === HOME_BITS) throw new RangeError("Cannot subdivide a single home");
+  const result = subdivide(db, parent, review, undefined, () => {
+    const child = (bit: string) => freezeJson(OwnerBinding.parse({ ...parent, prefix: parent.prefix + bit, ownerId: crypto.randomUUID() }));
+    const left = child("0"), right = child("1");
+    return { left, right, paths: [options.pathFor(left), options.pathFor(right)] };
+  });
+  if (result.splitVersion !== 1) throw new OwnerUnavailable();
+  return result;
+}
+
+export interface RangeSplitOptions {
+  /** Same reviewed row and replication limits as for a prefix split. */
+  review: OwnerReview;
+  /** Private pivot and exact counts from a closed inventory of this parent. */
+  cut: RangeCut;
+  pathFor(child: RangeBinding): string;
+}
+
+/**
+ * Irreversible subdivision at a reviewed private boundary. Same offline
+ * prerequisites as splitOwner. The ranges keep the parent's v1 prefix.
+ * Use writerDecision on the original file to resolve any uncertainty.
+ */
+export function splitRange(db: DB, expected: WriterBinding, options: RangeSplitOptions): RangeSplit {
+  const parent = freezeJson(WriterBinding.parse(expected));
+  const review = freezeJson(OwnerReview.parse(options.review));
+  const cut = freezeJson(RangeCut.parse(options.cut));
+  if (cut.leftRecords > review.maxRows - cut.rightRecords) throw new RangeError("Cut exceeds reviewed row limit");
+  const result = subdivide(db, parent, review, cut, () => {
+    const left = rangeChild(parent, cut.at, "left", crypto.randomUUID());
+    const right = rangeChild(parent, cut.at, "right", crypto.randomUUID());
+    return { left, right, paths: [options.pathFor(left), options.pathFor(right)] };
+  });
+  if (result.splitVersion !== 2) throw new OwnerUnavailable();
+  return result;
+}
+
+function subdivide(db: DB, parent: WriterBinding, review: OwnerReview, cut: RangeCut | undefined,
+                   prepare: () => { left: WriterBinding; right: WriterBinding; paths: [string, string] }): WriterSplit {
+  function recover(decision: WriterSplit) {
+    if ((decision.splitVersion === 2) !== !!cut) throw new OwnerUnavailable();
+    if (canonicalJson(decision.review) !== canonicalJson(review) ||
+        (decision.splitVersion === 2 && canonicalJson(decision.cut) !== canonicalJson(cut))) {
+      throw new Error("Parent already retired under another review");
+    }
+    return decision;
+  }
+  const prior = writerDecision(db, parent);
+  if (prior) return recover(prior);
+  requireJournal(db, "main");
+  const { left, right, paths } = prepare();
+  return attach(db, [["adm_left", paths[0]], ["adm_right", paths[1]]], () => write(db, () => {
+    const existing = readHead(db, parent);
+    if (existing) return recover(existing);
+    assertSchema(db, "main");
+    for (const name of ["main", "adm_left", "adm_right"] as const) requireJournal(db, name);
+    const counts = copyRows(db, parent, review, cut);
+    const proposed = { parent, left, right, review, counts, recordedAt: new Date().toISOString() };
+    const change = freezeJson(cut ? RangeSplit.parse({ ...proposed, splitVersion: 2, cut })
+                                  : OwnerSplit.parse({ ...proposed, splitVersion: 1 }));
+    insertHead(db, "adm_left", left);
+    insertHead(db, "adm_right", right);
+    db.exec("DELETE FROM main.admetos_sdk_v1");
+    insertHead(db, "main", change);
+    return change;
+  }));
+}

@@ -436,7 +436,7 @@ describe("removing an app", () => {
       expect.objectContaining({
         type: ACCOUNTS_EVENT_TYPES.installationRemoved,
         subject: accountsUrn("installation", installation.id),
-        data: { org: acme.id, appId: "notes", installationId: installation.id, by: acme.owner.id },
+        data: { org: acme.id, appId: "notes", installationId: installation.id, generation: 1, by: acme.owner.id },
       }),
     ]);
     expect(auditRows(env, `"action" = 'installation.removed'`)).toHaveLength(1);

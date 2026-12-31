@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
+import { pinnedLookup } from "../src/node-manifest.js";
 import { runCli } from "../src/run.js";
 
 const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
@@ -60,5 +61,53 @@ describe("admetos-conformance CLI", () => {
     const t = io();
     expect(await runCli(["--help"], t.io)).toBe(0);
     expect(t.out[0]).toContain("usage:");
+  });
+});
+
+describe("manifest import boundaries", () => {
+  it("takes only public HTTPS URLs without credentials or query secrets", async () => {
+    for (const url of [
+      "http://demo.example", "https://localhost", "https://demo.example:444", "https://demo.example/#private",
+      "https://private@demo.example/app.json", "https://demo.example/?private", "https://127.0.0.1/app.json",
+    ]) {
+      const t = io();
+      expect(await runCli([url], t.io)).toBe(2);
+      expect(t.requested).toEqual([]);
+      expect(t.err.join(" ")).not.toContain("private");
+    }
+  });
+
+  it("keeps explicit paths under the same network and byte limits as discovery", async () => {
+    for (const path of ["", "/manifest.json"]) {
+      for (const body of [
+        '{"id":"a","\\u0069d":"private"}', '{"id":"private"', " ".repeat(65_537),
+      ]) {
+        let init: RequestInit | undefined;
+        const t = io(async (_url, options) => {
+          init = options;
+          return new Response(body);
+        });
+        expect(await runCli(["https://demo.example" + path], t.io)).toBe(2);
+        expect(init).toMatchObject({ credentials: "omit", redirect: "error", cache: "no-store" });
+        expect(t.err.join(" ")).not.toContain("private");
+      }
+    }
+  });
+
+  it("uses the checked IP for both Node lookup signatures", () => {
+    const lookup = pinnedLookup("93.184.216.34");
+    let seen = 0;
+    lookup("demo.example", {}, (error, address, family) => {
+      expect(error).toBeNull();
+      expect([address, family]).toEqual(["93.184.216.34", 4]);
+      seen++;
+    });
+    lookup("demo.example", { all: true }, (error, addresses) => {
+      expect(error).toBeNull();
+      expect(addresses).toEqual([{ address: "93.184.216.34", family: 4 }]);
+      seen++;
+    });
+    expect(() => pinnedLookup("demo.example")).toThrow();
+    expect(seen).toBe(2);
   });
 });

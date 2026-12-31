@@ -53,3 +53,19 @@ Three of the deferred items, built. Migration `0007_event_safety_deferred.sql`.
 - Pull consumers no longer count a lapsed lease, or a dead letter put back and not yet handed out, as out: either could otherwise have left a consumer reporting `full` for good.
 - Property tests (`apps/events/test/events.test.ts`, "event safety, the deferred slice"): random publish, pull, ack, lapse and redeliver sequences keep one lease per subject, never hand out an event while an earlier one of its subject is owed, and end with every event acknowledged and no dead letters; random publish, failure, pause, enable and cron sequences never have more than the cap in flight or queued, send in publish order and lose nothing; random agents and receipts never flag or refuse an event without a receipt, never change a stored event's lineage, hold every agent to its budget, and give the same answers for the same seed.
 - Still deferred: the Durable Object sequencer per record and the NATS adapter.
+
+## Amendment · 27 December 2026 · installed pull workers
+
+The [worker contract](../sdk/v1/consumers.md) keeps the named position and adds an exact instance id to delivery and management. An app pins the complete binding. The new client never sends an exact-instance operation to a name-only endpoint. A worker can share one transactional inbox with a signed webhook. It commits effects and the original event digest before settlement. After a lost acknowledgement the bus can redeliver. The product remains responsible for stable ownership and the replay horizon.
+
+The new store applies a claim with one position token, a comparison of the prior floor, a monotone capacity clock and the delivery receipts in one batch. Concurrent lease changes, replay and new claims invalidate a stale plan. The replay audit now counts only the eligible dead letters selected under the winning token. An acknowledgement for a lapsed but unreassigned lease can still succeed. An extension or delayed failure cannot revive it.
+
+The [local comparison](../sdk/v1/pull-checks.md) motivated a partial active-work index and an ordered topic index. The cost includes storage, log insertion and lease updates. Reading only selected payloads saves transfer even where row visits increase. Roll out migrations 0016 and 0017 with old writers drained. Installed receive filters can be declared without a webhook URL. They use the same existing scope and grant. Neither per-record sequencing across all publication requests nor a second bus is part of this amendment.
+
+## Amendment · 27 December 2026 · ownership of webhook sends
+
+After subscription selection, an ordinary send is owned by its workspace, subscription, event and a fresh private claim. The same event can be offered again without surrendering an active slot. A pause returns the exact owned row and a probe tests one rearming of a pause. Keep the original order through stale recovery. Record overflow in the admission transaction. Mark and audit requested replays only for work present in the subscription's queue.
+
+Migration `0019_delivery_claim.sql` keeps outstanding unmarked deliveries readable. Fence the prior writers during the switch. Preserve both indexes and let a new count start unknown until the next waiting transition. [Rollout and rollback](../sdk/v1/operations.md) include an actual local Worker migration.
+
+The queue cannot promise one HTTP attempt. A receiver commits a [durable event marker](../sdk/v1/webhooks.md) with its local change. Count only authoritative terminal mutations against subscription health, while retaining the log of actual attempts and the receipt of any real success. Further work includes aging large queues and rotating among busy endpoints under bounded cron work.

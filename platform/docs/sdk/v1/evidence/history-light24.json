@@ -1,0 +1,488 @@
+{
+  "experiment": 1,
+  "sdk": "0.9.0",
+  "node": "v24.22.3",
+  "exhaustive": [
+    {
+      "height": 1,
+      "intervals": 6,
+      "everyStart": true,
+      "cuts": 2,
+      "runs": 512,
+      "better": 240,
+      "worse": 100,
+      "initialNeeded": 3
+    },
+    {
+      "height": 2,
+      "intervals": 4,
+      "everyStart": true,
+      "cuts": 5,
+      "runs": 12500,
+      "better": 5919,
+      "worse": 2336,
+      "initialNeeded": 11
+    },
+    {
+      "height": 3,
+      "intervals": 3,
+      "everyStart": false,
+      "cuts": 26,
+      "runs": 70304,
+      "better": 27805,
+      "worse": 11381,
+      "initialNeeded": 0
+    }
+  ],
+  "source": "6078b9e0cc5c52f998f4cd1e43c885534bec5b7eb0dd9b32d18d31e3229669b0",
+  "prices": {
+    "cell": 1,
+    "split": 5,
+    "merge": 3
+  },
+  "intervalMs": 900000,
+  "quiet": 1543,
+  "busy": 2405,
+  "replays": {
+    "steady": {
+      "intervals": 96,
+      "initialCells": 4096,
+      "explicit": 230880,
+      "ms": 215.22,
+      "policies": {
+        "immediate": {
+          "totalCost": 636025,
+          "extraCellIntervals": 624000,
+          "splits": 2405,
+          "merges": 0,
+          "peakCells": 6501,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 6501,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "growOnly": {
+          "totalCost": 636025,
+          "extraCellIntervals": 624000,
+          "splits": 2405,
+          "merges": 0,
+          "peakCells": 6501,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 6501,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "delayed": {
+          "totalCost": 636025,
+          "extraCellIntervals": 624000,
+          "splits": 2405,
+          "merges": 0,
+          "peakCells": 6501,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 6501,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "hindsight": {
+          "totalCost": 636025,
+          "extraCellIntervals": 624000,
+          "splits": 2405,
+          "merges": 0,
+          "peakCells": 6501,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 6501,
+          "finalDepth": 12,
+          "extraCells": 0
+        }
+      }
+    },
+    "alternating": {
+      "intervals": 96,
+      "initialCells": 4096,
+      "explicit": 189504,
+      "ms": 119.724,
+      "policies": {
+        "immediate": {
+          "totalCost": 921347,
+          "extraCellIntervals": 582624,
+          "splits": 42919,
+          "merges": 41376,
+          "peakCells": 6501,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 5639,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "growOnly": {
+          "totalCost": 636025,
+          "extraCellIntervals": 624000,
+          "splits": 2405,
+          "merges": 0,
+          "peakCells": 6501,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 6501,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "delayed": {
+          "totalCost": 636025,
+          "extraCellIntervals": 624000,
+          "splits": 2405,
+          "merges": 0,
+          "peakCells": 6501,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 6501,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "hindsight": {
+          "totalCost": 636025,
+          "extraCellIntervals": 624000,
+          "splits": 2405,
+          "merges": 0,
+          "peakCells": 6501,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 6501,
+          "finalDepth": 12,
+          "extraCells": 0
+        }
+      }
+    },
+    "rotating": {
+      "intervals": 96,
+      "initialCells": 4096,
+      "explicit": 231251,
+      "ms": 116.533,
+      "policies": {
+        "immediate": {
+          "totalCost": 1070543,
+          "extraCellIntervals": 624371,
+          "splits": 56673,
+          "merges": 54269,
+          "peakCells": 6545,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 6500,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "growOnly": {
+          "totalCost": 801810,
+          "extraCellIntervals": 781330,
+          "splits": 4096,
+          "merges": 0,
+          "peakCells": 8192,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 8192,
+          "finalDepth": 13,
+          "extraCells": 0
+        },
+        "delayed": {
+          "totalCost": 812539,
+          "extraCellIntervals": 774578,
+          "splits": 6253,
+          "merges": 2232,
+          "peakCells": 8128,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 8117,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "hindsight": {
+          "totalCost": 796062,
+          "extraCellIntervals": 756034,
+          "splits": 6253,
+          "merges": 2921,
+          "peakCells": 7954,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 7428,
+          "finalDepth": 12,
+          "extraCells": 0
+        }
+      }
+    },
+    "short": {
+      "intervals": 96,
+      "initialCells": 4096,
+      "explicit": 148990,
+      "ms": 71.728,
+      "policies": {
+        "immediate": {
+          "totalCost": 556721,
+          "extraCellIntervals": 542110,
+          "splits": 2405,
+          "merges": 862,
+          "peakCells": 6501,
+          "peakChanges": 1543,
+          "unencodableIntervals": 0,
+          "finalCells": 5639,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "growOnly": {
+          "totalCost": 633439,
+          "extraCellIntervals": 621414,
+          "splits": 2405,
+          "merges": 0,
+          "peakCells": 6501,
+          "peakChanges": 1543,
+          "unencodableIntervals": 0,
+          "finalCells": 6501,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "delayed": {
+          "totalCost": 562755,
+          "extraCellIntervals": 548144,
+          "splits": 2405,
+          "merges": 862,
+          "peakCells": 6501,
+          "peakChanges": 1543,
+          "unencodableIntervals": 0,
+          "finalCells": 5639,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "hindsight": {
+          "totalCost": 556721,
+          "extraCellIntervals": 542110,
+          "splits": 2405,
+          "merges": 862,
+          "peakCells": 6501,
+          "peakChanges": 1543,
+          "unencodableIntervals": 0,
+          "finalCells": 5639,
+          "finalDepth": 12,
+          "extraCells": 0
+        }
+      }
+    },
+    "gap": {
+      "intervals": 96,
+      "initialCells": 4096,
+      "explicit": 157610,
+      "ms": 45.741,
+      "policies": {
+        "immediate": {
+          "totalCost": 634301,
+          "extraCellIntervals": 550730,
+          "splits": 11025,
+          "merges": 9482,
+          "peakCells": 6501,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 5639,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "growOnly": {
+          "totalCost": 636025,
+          "extraCellIntervals": 624000,
+          "splits": 2405,
+          "merges": 0,
+          "peakCells": 6501,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 6501,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "delayed": {
+          "totalCost": 696365,
+          "extraCellIntervals": 615380,
+          "splits": 11025,
+          "merges": 8620,
+          "peakCells": 6501,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 6501,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "hindsight": {
+          "totalCost": 634301,
+          "extraCellIntervals": 550730,
+          "splits": 11025,
+          "merges": 9482,
+          "peakCells": 6501,
+          "peakChanges": 2405,
+          "unencodableIntervals": 0,
+          "finalCells": 5639,
+          "finalDepth": 12,
+          "extraCells": 0
+        }
+      }
+    },
+    "expansion": {
+      "intervals": 96,
+      "initialCells": 1,
+      "explicit": 153920,
+      "ms": 48.827,
+      "policies": {
+        "immediate": {
+          "totalCost": 468000,
+          "extraCellIntervals": 416000,
+          "splits": 6500,
+          "merges": 6500,
+          "peakCells": 6501,
+          "peakChanges": 6500,
+          "unencodableIntervals": 0,
+          "finalCells": 1,
+          "finalDepth": 0,
+          "extraCells": 0
+        },
+        "growOnly": {
+          "totalCost": 604500,
+          "extraCellIntervals": 572000,
+          "splits": 6500,
+          "merges": 0,
+          "peakCells": 6501,
+          "peakChanges": 6500,
+          "unencodableIntervals": 0,
+          "finalCells": 6501,
+          "finalDepth": 12,
+          "extraCells": 0
+        },
+        "delayed": {
+          "totalCost": 513500,
+          "extraCellIntervals": 461500,
+          "splits": 6500,
+          "merges": 6500,
+          "peakCells": 6501,
+          "peakChanges": 6500,
+          "unencodableIntervals": 0,
+          "finalCells": 1,
+          "finalDepth": 0,
+          "extraCells": 0
+        },
+        "hindsight": {
+          "totalCost": 468000,
+          "extraCellIntervals": 416000,
+          "splits": 6500,
+          "merges": 6500,
+          "peakCells": 6501,
+          "peakChanges": 6500,
+          "unencodableIntervals": 0,
+          "finalCells": 1,
+          "finalDepth": 0,
+          "extraCells": 0
+        }
+      }
+    }
+  },
+  "overflow": {
+    "immediate": {
+      "totalCost": 94206,
+      "extraCellIntervals": 40958,
+      "splits": 8192,
+      "merges": 4096,
+      "peakCells": 20480,
+      "peakChanges": 8192,
+      "unencodableIntervals": 0,
+      "finalCells": 20480,
+      "finalDepth": 14,
+      "extraCells": 0
+    },
+    "growOnly": {
+      "totalCost": 86014,
+      "extraCellIntervals": 45054,
+      "splits": 8192,
+      "merges": 0,
+      "peakCells": 24576,
+      "peakChanges": 4096,
+      "unencodableIntervals": 1,
+      "finalCells": 24576,
+      "finalDepth": 15,
+      "extraCells": 8192
+    },
+    "delayed": {
+      "totalCost": 86014,
+      "extraCellIntervals": 45054,
+      "splits": 8192,
+      "merges": 0,
+      "peakCells": 24576,
+      "peakChanges": 4096,
+      "unencodableIntervals": 1,
+      "finalCells": 24576,
+      "finalDepth": 15,
+      "extraCells": 8192
+    },
+    "hindsight": {
+      "totalCost": 86014,
+      "extraCellIntervals": 45054,
+      "splits": 8192,
+      "merges": 0,
+      "peakCells": 24576,
+      "peakChanges": 4096,
+      "unencodableIntervals": 1,
+      "finalCells": 24576,
+      "finalDepth": 15,
+      "extraCells": 8192
+    }
+  },
+  "full": {
+    "intervals": 4096,
+    "ms": 80.692,
+    "policies": {
+      "immediate": {
+        "totalCost": 77309406720,
+        "extraCellIntervals": 8589934080,
+        "splits": 8589934080,
+        "merges": 8589934080,
+        "peakCells": 16777216,
+        "peakChanges": 16777215,
+        "unencodableIntervals": 0,
+        "finalCells": 1,
+        "finalDepth": 0,
+        "extraCells": 0
+      },
+      "growOnly": {
+        "totalCost": 68803358715,
+        "extraCellIntervals": 68719472640,
+        "splits": 16777215,
+        "merges": 0,
+        "peakCells": 16777216,
+        "peakChanges": 16777215,
+        "unencodableIntervals": 0,
+        "finalCells": 16777216,
+        "finalDepth": 24,
+        "extraCells": 0
+      },
+      "delayed": {
+        "totalCost": 68803358715,
+        "extraCellIntervals": 68719472640,
+        "splits": 16777215,
+        "merges": 0,
+        "peakCells": 16777216,
+        "peakChanges": 16777215,
+        "unencodableIntervals": 0,
+        "finalCells": 16777216,
+        "finalDepth": 24,
+        "extraCells": 0
+      },
+      "hindsight": {
+        "totalCost": 68736249855,
+        "extraCellIntervals": 68602032135,
+        "splits": 16777215,
+        "merges": 16777215,
+        "peakCells": 16777216,
+        "peakChanges": 16777215,
+        "unencodableIntervals": 0,
+        "finalCells": 1,
+        "finalDepth": 0,
+        "extraCells": 0
+      }
+    }
+  }
+}

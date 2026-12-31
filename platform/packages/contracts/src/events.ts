@@ -1,7 +1,9 @@
-import { z } from "zod";
+import * as z from "zod";
 import { ActorType, Slug } from "./ids.js";
-import { MembershipVersion } from "./tokens.js";
+import { InstallationLifetime, MembershipVersion } from "./tokens.js";
 import { TeamId, TeamIds, TeamName } from "./teams.js";
+import { stableHash } from "./placement.js";
+export { stableHash };
 
 /**
  * The Admetos event envelope: CloudEvents 1.0 (JSON format) plus a fixed set
@@ -28,22 +30,6 @@ export const MAX_HOP_LIMIT = 16;
 /** Ancestors an `originchain` keeps: the newest, when a chain is longer. */
 export const MAX_ORIGIN_CHAIN_ENTRIES = MAX_HOP_LIMIT;
 const MAX_ORIGIN_CHAIN_CHARS = 8192;
-
-/**
- * Stable 64-bit hash of a string as 16 hex digits: two FNV-1a style 32-bit
- * lanes (Everest's trigger fingerprint). Not cryptographic; used where a
- * collision costs a needless refusal, never a security decision.
- */
-export function stableHash(text: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x01000193;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
-    h2 = Math.imul(h2 ^ c, 0x5bd1e995) >>> 0;
-  }
-  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
-}
 
 /** What a hop of a causal chain is: who did what to which record. */
 export interface ChainStep {
@@ -218,6 +204,25 @@ export function parseAppWildcard(filter: string): { entity: string; verb: string
   return m ? { entity: m[1]!, verb: m[2]! } : null;
 }
 
+/**
+ * The complete set of legal TypeFilter keys matching one v1 event type.
+ * Search each as an exact string within one workspace. A key can have many
+ * subscribers. Keep all of them and still check audience and current grants.
+ *
+ * Returns null outside the v1 grammar, so an older reader can fall back to a
+ * forward test without silently skipping a future or historical type.
+ */
+export function filtersForEventType(type: string): readonly string[] | null {
+  if (typeof type !== "string" || type.length > 200) return null;
+  const parts = TYPE_PARTS.exec(type);
+  if (!parts) return null;
+  const [, app, entity, verb] = parts;
+  return [
+    type, `com.admetos.${app}.${entity}.*`, `com.admetos.${app}.*`,
+    `com.admetos.*.${entity}.${verb}`, `com.admetos.*.${entity}.*`, "com.admetos.*",
+  ];
+}
+
 export function matchesFilter(filter: string, type: string): boolean {
   if (filter === "com.admetos.*") return true;
   const wild = parseAppWildcard(filter);
@@ -264,6 +269,8 @@ export function filterCovers(outer: string, inner: string): boolean {
  * No installation (never installed, or removed) is `null`.
  */
 export interface InstallationGrant {
+  /** Present on installation-backed receive grants from lifetime-aware Accounts. */
+  installation?: InstallationLifetime;
   scopes: string[];
   subscribes: string[];
 }
@@ -391,7 +398,10 @@ export const MemberRoleChangedData = z.object({
 /** `organization.deleted`: subject is the workspace's URN. */
 export const OrganizationDeletedData = z.object({ org: Id, by: Id });
 /** `installation.removed`: subject is the installation's URN. */
-export const InstallationRemovedData = z.object({ org: Id, appId: Id, installationId: Id, by: Id });
+export const InstallationRemovedData = z.object({
+  org: Id, appId: Id, installationId: Id, by: Id,
+  generation: InstallationLifetime.shape.generation.optional(),
+});
 /** `agent.revoked`: subject is the agent's URN. Accounts' own kill switch; Govern publishes its own agent events. */
 export const AgentRevokedData = z.object({ org: Id, agentId: Id, by: Id });
 /**

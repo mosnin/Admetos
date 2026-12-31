@@ -1,4 +1,4 @@
-import { mkdir, copyFile } from "node:fs/promises";
-const root = new URL("./", import.meta.url);
-await mkdir(new URL("dist/", root), { recursive: true });
-await copyFile(new URL("../accounts.mjs", root), new URL("dist/worker.mjs", root));
+import { copyFile, mkdir } from "node:fs/promises"
+const dist = new URL("./dist/", import.meta.url)
+await mkdir(dist, { recursive: true })
+await copyFile(new URL("../accounts.mjs", import.meta.url), new URL("worker.mjs", dist))

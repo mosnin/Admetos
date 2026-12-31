@@ -1,0 +1,266 @@
+{
+  "experiment": 2,
+  "version": "0.9.0",
+  "node": "v22.24.0",
+  "runtime": {
+    "wrangler": "4.171.0",
+    "miniflare": "5.20261201.0-beta",
+    "workerd": "1.20261201.1"
+  },
+  "code": {
+    "app": "0e285177f2a8f3adc8624e8a6c547bcf13a50d1cfd25a422a7be1117b136133b",
+    "queue": "8c97ac26184c771262f98ef545e14871a45c0b471862262cfcdbc5e34c6c1c8d",
+    "installations": "dc4082fb9f294097f37d026043746fca5ee0cc0fe2b25fcc52e754591176972b",
+    "forget": "de860421b44e2754120314641f6a9842efda29adba349537e802cc092afb7008",
+    "webhook-registration": "0903bf9e23e6617d7b22f59ec70c94af01ecfbcfa755e77f23eb4bf1e9571406",
+    "webhook-store": "74dd527569b344fd11525cebe81928a6c19866b397408b455d13aa1d88379cfd",
+    "webhook-selection": "319b7a5753ee994d7236255e05ccfe8fcaf95196106b7de34df1c0658e0b71e1",
+    "quiet": "48e0ad30e7aedfcdac30b3264a5acc798d48eb96a2774ec50b3b081f3deb8942",
+    "secrets": "e048ae57f54ab5500d11aebfa080f85bfd80f6ba1794ff4575994c7f10bb3af0",
+    "schema": "ed822fb52f597a4332c30a21cdab753d29cea9378fcd0d198dbb14d5a697a753"
+  },
+  "legacy": [
+    {
+      "timing": "before",
+      "active": 1,
+      "answers": [
+        401,
+        204
+      ],
+      "initialFailures": 1,
+      "lookups": 2,
+      "entered": 1,
+      "committed": 1
+    },
+    {
+      "timing": "lost",
+      "active": 1,
+      "answers": [
+        401
+      ],
+      "initialFailures": 1,
+      "lookups": 1,
+      "entered": 0,
+      "committed": 0
+    },
+    {
+      "timing": "after",
+      "active": 1,
+      "answers": [
+        204
+      ],
+      "initialFailures": 0,
+      "lookups": 1,
+      "entered": 1,
+      "committed": 1
+    }
+  ],
+  "limits": [
+    {
+      "kinds": [
+        "register",
+        "register"
+      ],
+      "ok": 1,
+      "conflict": 1,
+      "count": 50
+    },
+    {
+      "kinds": [
+        "register",
+        "enable"
+      ],
+      "ok": 1,
+      "conflict": 1,
+      "count": 50
+    },
+    {
+      "kinds": [
+        "enable",
+        "enable"
+      ],
+      "ok": 1,
+      "conflict": 1,
+      "count": 50
+    },
+    {
+      "kinds": [
+        "activate",
+        "register"
+      ],
+      "ok": 1,
+      "conflict": 1,
+      "count": 50
+    },
+    {
+      "kinds": [
+        "activate",
+        "enable"
+      ],
+      "ok": 1,
+      "conflict": 1,
+      "count": 50
+    },
+    {
+      "kinds": [
+        "activate",
+        "activate"
+      ],
+      "ok": 1,
+      "conflict": 1,
+      "count": 50,
+      "recovered": true
+    }
+  ],
+  "preparations": {
+    "statuses": [
+      201,
+      409
+    ],
+    "pending": 50,
+    "active": 0
+  },
+  "staged": [
+    {
+      "kind": "lost_initial",
+      "contact": 2,
+      "active": 0,
+      "pending": 1,
+      "attempts": 1,
+      "replies": [],
+      "committed": 0
+    },
+    {
+      "kind": "normal",
+      "contact": 2,
+      "active": 0,
+      "pending": 0,
+      "attempts": 5,
+      "replies": [
+        204
+      ],
+      "committed": 1
+    },
+    {
+      "kind": "request",
+      "contact": 2,
+      "observed": "prepared",
+      "active": 0,
+      "pending": 0,
+      "attempts": 7,
+      "replies": [
+        204
+      ],
+      "committed": 1
+    },
+    {
+      "kind": "reply",
+      "contact": 2,
+      "observed": "active",
+      "active": 0,
+      "pending": 0,
+      "attempts": 7,
+      "replies": [
+        204
+      ],
+      "committed": 1
+    },
+    {
+      "kind": "retired",
+      "contact": 2,
+      "active": 0,
+      "pending": 0,
+      "attempts": 4,
+      "replies": [],
+      "committed": 0
+    },
+    {
+      "kind": "expired",
+      "contact": 2,
+      "active": 0,
+      "pending": 0,
+      "attempts": 3,
+      "replies": [],
+      "committed": 0
+    },
+    {
+      "kind": "local",
+      "contact": 2,
+      "active": 0,
+      "pending": 0,
+      "attempts": 2,
+      "replies": [],
+      "committed": 0
+    },
+    {
+      "kind": "reinstall",
+      "contact": 2,
+      "active": 0,
+      "pending": 0,
+      "attempts": 3,
+      "replies": [],
+      "committed": 0
+    },
+    {
+      "kind": "narrow",
+      "contact": 2,
+      "active": 0,
+      "pending": 0,
+      "attempts": 3,
+      "replies": [],
+      "committed": 0
+    }
+  ],
+  "overlap": [
+    {
+      "n": 1,
+      "selectors": 1,
+      "reads": 1,
+      "verified": 1,
+      "legacyVerified": 1,
+      "transactions": 1,
+      "newWork": 1,
+      "committed": 1
+    },
+    {
+      "n": 2,
+      "selectors": 2,
+      "reads": 2,
+      "verified": 2,
+      "legacyVerified": 1,
+      "transactions": 2,
+      "newWork": 1,
+      "committed": 1
+    },
+    {
+      "n": 8,
+      "selectors": 8,
+      "reads": 8,
+      "verified": 8,
+      "legacyVerified": 1,
+      "transactions": 8,
+      "newWork": 1,
+      "committed": 1
+    },
+    {
+      "n": 32,
+      "selectors": 32,
+      "reads": 32,
+      "verified": 32,
+      "legacyVerified": 1,
+      "transactions": 32,
+      "newWork": 1,
+      "committed": 1
+    },
+    {
+      "n": 50,
+      "selectors": 50,
+      "reads": 50,
+      "verified": 50,
+      "legacyVerified": 1,
+      "transactions": 50,
+      "newWork": 1,
+      "committed": 1
+    }
+  ]
+}

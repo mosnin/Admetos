@@ -1,0 +1,56 @@
+{
+  "experiment": 1,
+  "target": "es2022",
+  "platform": "browser",
+  "esbuild": "0.28.2",
+  "results": [
+    {
+      "name": "home",
+      "minifiedBytes": 748,
+      "gzipBytes": 499,
+      "sources": 3,
+      "nonAdmetosSources": 0,
+      "ceiling": 4096
+    },
+    {
+      "name": "routing",
+      "minifiedBytes": 6808,
+      "gzipBytes": 3086,
+      "sources": 5,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "gateway",
+      "minifiedBytes": 494335,
+      "gzipBytes": 105903,
+      "sources": 121,
+      "nonAdmetosSources": 95,
+      "ceiling": 655360
+    },
+    {
+      "name": "discovery",
+      "minifiedBytes": 499148,
+      "gzipBytes": 107319,
+      "sources": 122,
+      "nonAdmetosSources": 95,
+      "ceiling": 655360
+    },
+    {
+      "name": "app",
+      "minifiedBytes": 572361,
+      "gzipBytes": 130517,
+      "sources": 151,
+      "nonAdmetosSources": 109,
+      "ceiling": 655360
+    },
+    {
+      "name": "agent",
+      "minifiedBytes": 528231,
+      "gzipBytes": 117485,
+      "sources": 141,
+      "nonAdmetosSources": 107,
+      "ceiling": 655360
+    }
+  ]
+}

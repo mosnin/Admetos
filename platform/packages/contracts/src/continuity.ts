@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { AgentId, UserId } from "./ids.js";
 import { federatedToolName } from "./mcp.js";
 import { InboxMessage, MAX_TEXT_LENGTH, MessageId, SendRequest } from "./messaging.js";

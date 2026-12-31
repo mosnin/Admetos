@@ -1,11 +1,12 @@
-import { z } from "zod";
+import * as z from "zod";
+import { MAX_SLUG_LENGTH, SLUG_PATTERN_SOURCE } from "./placement.js";
 
 /** Lowercase slug: a product, app or org handle. */
 export const Slug = z
   .string()
   .min(2)
-  .max(40)
-  .regex(/^[a-z][a-z0-9-]*[a-z0-9]$/, "lowercase letters, digits and hyphens");
+  .max(MAX_SLUG_LENGTH)
+  .regex(new RegExp(SLUG_PATTERN_SOURCE), "lowercase letters, digits and hyphens");
 export type Slug = z.infer<typeof Slug>;
 
 /** Opaque, prefixed identifiers. The prefix says what kind of principal it is. */

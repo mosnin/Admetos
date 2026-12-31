@@ -19,7 +19,7 @@
     "@admetos/sdk": "workspace:*",
     "@codemirror/state": "6.7.6",
     "@zip.js/zip.js": "2.29.0",
-    "hono": "^4.13.23",
+    "hono": "^4.13.28",
     "jose": "^6.3.0",
     "saxes": "6.0.0",
     "zod": "^4.6.7"

@@ -109,3 +109,26 @@ describe("0014_mcp_access", () => {
     expect(plan(`select "etag" from "clientMetadataCache" where "clientId" = 'https://client.example.test/meta.json'`)).toMatch(/USING INDEX/);
   });
 });
+
+describe("0021_installation_generation", () => {
+  it("starts existing installations at one and increments only a return to active, even on an older writer", () => {
+    const db = new Database(":memory:");
+    try {
+      const index = MIGRATIONS.findIndex(sql => sql.includes("appInstallation_reinstalled"));
+      expect(index).toBeGreaterThan(0);
+      for (const sql of MIGRATIONS.slice(0, index)) db.exec(sql);
+      db.exec(`INSERT INTO organization(id,name,slug,createdAt) VALUES ('demo','Demo','demo',0);
+        INSERT INTO appInstallation(id,organizationId,appId,scopes,status,installedBy,createdAt,updatedAt)
+        VALUES ('one','demo','first','[]','active','admin',0,0), ('two','demo','second','[]','removed','admin',0,0)`);
+      db.exec(MIGRATIONS[index]!);
+      const versions = db.prepare("SELECT generation FROM appInstallation ORDER BY id").pluck();
+      expect(versions.all()).toEqual([1, 1]);
+      db.exec("UPDATE appInstallation SET status='active', tools='[]'");
+      expect(versions.all()).toEqual([1, 2]);
+      db.exec("UPDATE appInstallation SET status='removed' WHERE id='one'");
+      expect(versions.all()).toEqual([1, 2]);
+      db.exec("UPDATE appInstallation SET status='active'");
+      expect(versions.all()).toEqual([2, 2]);
+    } finally { db.close(); }
+  });
+});

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { PERSON_SCOPES, SCOPES, type Scope } from "./scopes.js";
 
 /**
@@ -10,8 +10,7 @@ import { PERSON_SCOPES, SCOPES, type Scope } from "./scopes.js";
 /** The gateway's access-token audience. Never an app's, so a gateway token verifies at no app. */
 export const MCP_AUDIENCE = "urn:admetos:mcp";
 
-/** The gateway's public origin. Accounts maps any `resource` on it to `MCP_AUDIENCE`. */
-export const MCP_ORIGIN = "https://mcp.admetos.org";
+export * from "./mcp-wire.js";
 
 /** The manifest id of the gateway's own client: the only client that may exchange tokens. */
 export const MCP_GATEWAY_APP = "mcp";
@@ -53,66 +52,6 @@ export const MCP_ACCESS_KEY_SCOPES: Scope[] = [...MCP_SCOPES];
 /** Whether a bearer is shaped like an MCP access key (it says nothing about whether it is live). */
 export function isMcpAccessKey(bearer: string): boolean {
   return bearer.length === MCP_ACCESS_KEY_PREFIX.length + MCP_ACCESS_KEY_LENGTH && bearer.startsWith(MCP_ACCESS_KEY_PREFIX) && /^[A-Za-z0-9]+$/.test(bearer.slice(MCP_ACCESS_KEY_PREFIX.length));
-}
-
-/**
- * A tool's `_meta` key naming the scopes it needs (an array of scope names).
- * The gateway lists and calls a tool only when the downstream token carries
- * every one of them.
- */
-export const MCP_TOOL_SCOPES_META = "com.admetos/scopes";
-
-/** The address of an org's gateway. */
-export function mcpAddress(slug: string, origin: string = MCP_ORIGIN): string {
-  return `${origin}/${slug}`;
-}
-
-/**
- * A federated tool's name: `<app>_<tool>`. App ids are slugs, which never
- * contain `_`, so the first `_` always splits them. Dots would read better but
- * break the tool-name rules of the Claude and OpenAI APIs.
- */
-export function federatedToolName(appId: string, tool: string): string {
-  return `${appId}_${tool}`;
-}
-
-/**
- * A tool name every major MCP client takes (ADR 0058): the Claude and OpenAI
- * APIs both hold tool names to letters, digits, `_` and `-`, at most 64. The
- * gateway lists a federated tool at `/<slug>/all` only when its federated
- * name fits; any other stays reachable through `admetos_call`.
- */
-export const CLIENT_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
-
-/** The MCP protocol versions the gateway speaks, newest first: the `initialize` (legacy) era (ADR 0058). */
-export const MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
-
-/** Request headers a browser MCP client sends, which a CORS preflight must allow (ADR 0058). */
-export const MCP_CORS_REQUEST_HEADERS = ["authorization", "content-type", "accept", "mcp-protocol-version", "mcp-session-id", "last-event-id"] as const;
-/** Response headers a browser MCP client must be able to read: the challenge that starts OAuth, and the session and version headers. */
-export const MCP_CORS_EXPOSED_HEADERS = ["www-authenticate", "mcp-session-id", "mcp-protocol-version"] as const;
-
-/**
- * Whether an `Origin` header may reach an MCP endpoint (ADR 0058, Streamable
- * HTTP's DNS-rebinding rule): an http or https origin, nothing else. Every
- * call is authorized by its bearer token alone and no cookie is ever read, so
- * a web page gains nothing by calling from its own origin; what is refused is
- * an opaque origin (`null`) and anything that is not a web origin.
- */
-export function acceptableOrigin(origin: string): boolean {
-  if (origin === "null") return false;
-  try {
-    const u = new URL(origin);
-    return (u.protocol === "https:" || u.protocol === "http:") && u.origin === origin;
-  } catch {
-    return false;
-  }
-}
-
-export function splitFederatedToolName(name: string): { appId: string; tool: string } | undefined {
-  const i = name.indexOf("_");
-  if (i <= 0 || i === name.length - 1) return undefined;
-  return { appId: name.slice(0, i), tool: name.slice(i + 1) };
 }
 
 // ---- the action journal (ADR 0032) ----------------------------------------

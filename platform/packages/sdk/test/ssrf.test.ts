@@ -1,5 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { EndpointRefused, guardedFetch, type PinnedFetch } from "../src/ssrf.js";
+import { EndpointRefused, checkResolvedEndpoint, dohResolver, guardedFetch, type PinnedFetch } from "../src/ssrf.js";
+
+it("checks every resolver answer, shares the decision with delivery and keeps malformed values out of errors", async () => {
+  const { calls, connect } = recorder();
+  const url = new URL("https://app.example.com/h");
+  const publicIp = "8.8.8.8";
+  for (const set of [
+    [publicIp, ""], Array<string>(1), ["private-dns-message"], [publicIp, "not an address"],
+    Array<string>(513).fill(publicIp), null as unknown as string[],
+  ]) {
+    const resolve = async () => set;
+    const checked = await checkResolvedEndpoint(url, resolve);
+    expect(checked.ok).toBe(false);
+    expect(JSON.stringify(checked)).not.toContain("private-dns-message");
+    await expect(guardedFetch(resolve, connect)(url.href)).rejects.toBeInstanceOf(EndpointRefused);
+  }
+  expect(calls).toHaveLength(0);
+});
+
+it("refuses truncated negatives and records of the wrong address family", async () => {
+  for (const record of [
+    { Status: 3, TC: true },
+    { Status: 0, Answer: [{ type: 1, data: "2001:4860:4860::8888" }] },
+    { Status: 0, Answer: [{ type: 28, data: "8.8.8.8" }] },
+  ]) {
+    const resolve = dohResolver(async () => Response.json(record));
+    await expect(resolve("app.example.com")).rejects.toThrow(/DNS/);
+  }
+});
 
 /** A resolver whose answers can change between calls, as a rebinding name's do. */
 function dns(initial: Record<string, string[]>) {
@@ -40,6 +68,14 @@ describe("guardedFetch", () => {
       await expect(get(url), url).rejects.toBeInstanceOf(EndpointRefused);
     }
     expect(calls).toHaveLength(0);
+  });
+
+  it("rejects opaque browser replies and network errors even when a connector returns a Response", async () => {
+    const net = dns({ "app.example.com": ["93.184.216.34"] });
+    for (const type of ["opaque", "opaqueredirect", "error"]) {
+      const { connect } = recorder(() => Object.defineProperty(new Response(), "type", { value: type }));
+      await expect(guardedFetch(net.resolve, connect)("https://app.example.com/")).rejects.toBeInstanceOf(EndpointRefused);
+    }
   });
 
   it("never follows a redirect, wherever it points", async () => {

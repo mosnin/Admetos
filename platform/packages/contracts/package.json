@@ -1,6 +1,6 @@
 {
   "name": "@admetos/contracts",
-  "version": "0.1.0",
+  "version": "0.10.0-rc.1",
   "description": "Contracts for Admetos: ids, scopes, tokens, events, manifests and the shared model, as zod schemas and types.",
   "license": "Apache-2.0",
   "repository": {
@@ -8,13 +8,17 @@
     "url": "git+https://github.com/mosnin/Admetos.git",
     "directory": "platform/packages/contracts"
   },
-  "homepage": "https://github.com/mosnin/Admetos/blob/main/platform/docs/specs/sdk.md",
+  "homepage": "https://github.com/mosnin/Admetos/blob/codex/admetos-pwilms/platform/docs/specs/sdk.md",
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./placement": "./src/placement.ts",
+    "./mcp-wire": "./src/mcp-wire.ts",
+    "./meter": "./src/meter.ts",
+    "./writer-transfer": "./src/writer-transfer.ts"
   },
   "files": [
     "dist",
@@ -27,19 +31,32 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./mcp-wire": {
+        "types": "./dist/mcp-wire.d.ts",
+        "default": "./dist/mcp-wire.js"
+      },
+      "./meter": {
+        "types": "./dist/meter.d.ts",
+        "default": "./dist/meter.js"
+      },
+      "./writer-transfer": {
+        "types": "./dist/writer-transfer.d.ts",
+        "default": "./dist/writer-transfer.js"
+      },
+      "./placement": {
+        "types": "./dist/placement.d.ts",
+        "default": "./dist/placement.js"
       }
     }
   },
   "scripts": {
     "typecheck": "tsc -p .",
     "test": "vitest run",
-    "schemas": "npx --yes tsx scripts/json-schema.ts",
+    "schemas": "pnpm build && node scripts/json-schema.mjs",
     "build": "rm -rf dist && tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@types/node": "^22.20.7"
   }
 }

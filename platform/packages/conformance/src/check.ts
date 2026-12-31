@@ -149,19 +149,17 @@ export async function deliver(app: AppUnderTest, event: unknown, opts: { at?: nu
 
 export const is2xx = (status: number) => status >= 200 && status < 300;
 
-/** Two states compare equal when their canonical JSON does (keys sorted at every depth). */
-export const sameState = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
-
 /**
  * The app's snapshot without the keys it names as delivery bookkeeping: what
  * the redelivery and cross-org checks compare. With no `bookkeeping`, the
- * whole snapshot.
+ * whole snapshot. Capture the bytes now. A later delivery can mutate
+ * nested rows even when snapshot() returns a new top-level object.
  */
-export async function domainState(app: AppUnderTest): Promise<unknown> {
+export async function domainState(app: AppUnderTest): Promise<string> {
   const snapshot = await app.snapshot!();
-  if (!app.bookkeeping?.length) return snapshot;
+  if (!app.bookkeeping?.length) return canonicalJson(snapshot);
   if (snapshot === null || typeof snapshot !== "object" || Array.isArray(snapshot)) throw new Error("bookkeeping names keys of the snapshot, so snapshot must resolve to an object");
-  return Object.fromEntries(Object.entries(snapshot).filter(([k]) => !app.bookkeeping!.includes(k)));
+  return canonicalJson(Object.fromEntries(Object.entries(snapshot).filter(([k]) => !app.bookkeeping!.includes(k))));
 }
 
 /** Parse an event an adapter supplied; the problem as text when it is not an envelope. */

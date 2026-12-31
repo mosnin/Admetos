@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
-import { ACCOUNTS_EVENT_TYPES, EVENTS_AUDIENCE, accountsUrn, type EventEnvelope } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, EVENTS_AUDIENCE, WebhookPreparation, accountsUrn, type EventEnvelope } from "@admetos/contracts";
 import { admetosVerifier, appToken, createEvent, memoryProvider, TokenRequestError } from "@admetos/sdk";
 import { createApp as createEventsApp, type QueueMessage } from "../../events/src/app.js";
 import { testD1 } from "../../events/test/d1.js";
@@ -8,15 +8,21 @@ import { importSecretKey } from "../../events/src/secrets.js";
 import { httpBusPublisher } from "../src/outbox.js";
 import { MACHINE_TOKEN_TTL_SECONDS } from "../src/auth.js";
 import { installFirstPartyApp, InstallRefused, type RegisteredApp } from "../src/clients.js";
-import { installationGrant, removedInstallationGrant } from "../src/installations.js";
+import { install, machineScopes, installationGrant, removeInstallation, removedInstallationGrant } from "../src/installations.js";
 import { handleQueue } from "../../events/src/queue.js";
 import { Browser, ISSUER, appAudience, location, manifest, org, register, setup, tokenRequest, verifier, type Env } from "./helpers.js";
+
+it("grants machines only declared non-person scope names", () => {
+  expect(machineScopes(["constructor", "toString", "__proto__", "org:admin", "context:read", "context:read"]))
+    .toEqual(["context:read"]);
+});
 
 const MACHINE = ["openid", "profile", "email", "offline_access", "org:read", "org:admin", "context:read", "events:publish", "events:subscribe"];
 
 async function installThroughPages(browser: Browser, appId: string, orgId: string) {
   const page = await browser.fetch(`/install?app=${appId}`);
-  const res = await browser.post("/install", { app: appId, organizationId: orgId });
+  const reviewedGrant = /name="reviewedGrant" value="([^"]+)"/.exec(await page.clone().text())?.[1];
+  const res = await browser.post("/install", { app: appId, organizationId: orgId, ...(reviewedGrant ? { reviewedGrant } : {}) });
   return { page, res };
 }
 
@@ -152,6 +158,83 @@ describe("what an installation grants on the bus", () => {
     expect(await grant(env, acme.id)).toBeNull();
   });
 
+  it("makes a receive-only filter visible on review and records it only at installation", async () => {
+    const env = await setup();
+    const standard = manifest({ scopes: MACHINE }) as Record<string, unknown>;
+    const receive = (consumes: string[]) => register(env, { ...standard, events: { consumes } });
+    await receive([SUBSCRIBES[0]!]);
+    const acme = await org(env, "acme");
+    const { page } = await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect(await page.text()).toContain(SUBSCRIBES[0]);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES.slice(0, 1));
+    await receive(SUBSCRIBES);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES.slice(0, 1));
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+    await receive([]);
+    expect((await grant(env, acme.id))?.subscribes).toEqual([]);
+  });
+
+  it("shows changed permissions again and leaves the previous installation and audit alone until reviewed", async () => {
+    const env = await setup();
+    const standard = manifest({ scopes: MACHINE }) as Record<string, unknown>;
+    await register(env, standard);
+    const acme = await org(env, "acme");
+    const browser = acme.owner.browser;
+    const view = async () => (await browser.fetch("/install?app=notes")).text();
+    const submit = (review?: string) => browser.post("/install", {
+      app: "notes", organizationId: acme.id, ...(review ? { reviewedGrant: review } : {}),
+    });
+    const stamp = (page: string) => {
+      const match = /name="reviewedGrant" value="(sha256:[0-9a-f]{64})"/.exec(page);
+      expect(match).toBeTruthy();
+      return match![1]!;
+    };
+    const audits = () => env.sqlite.prepare(`SELECT seq FROM auditLog WHERE action='installation.created' AND organizationId=?`).all(acme.id);
+    const old = stamp(await view());
+    await register(env, { ...standard, events: { consumes: SUBSCRIBES } });
+    expect((await submit()).status).toBe(409);
+    const changed = await submit(old);
+    expect(changed.status).toBe(409);
+    const replacement = await changed.text();
+    expect(replacement).toContain("Review the current permissions");
+    expect(replacement).toContain(SUBSCRIBES[1]);
+    expect(installations(env)).toHaveLength(0);
+    expect(audits()).toHaveLength(0);
+
+    const current = stamp(replacement);
+    expect(current).not.toBe(old);
+    expect((await submit(current)).status).toBe(303);
+    expect(audits()).toHaveLength(1);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+    const previouslyGranted = installations(env);
+    await register(env, manifest({ scopes: [...MACHINE, "context:write"], subscribes: ["com.admetos.*"] }));
+    const stale = await submit(current);
+    expect(stale.status).toBe(409);
+    expect(installations(env)).toEqual(previouslyGranted);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+    expect(audits()).toHaveLength(1);
+    const updated = stamp(await stale.text());
+    expect((await submit(updated)).status).toBe(303);
+    expect(audits()).toHaveLength(2);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(["com.admetos.*"]);
+    // Earlier direct requests still work for standard subscription manifests.
+    expect((await submit()).status).toBe(303);
+  });
+
+  it("keeps endpoint-free additions out of the legacy implicit filter set", async () => {
+    const env = await setup();
+    const standard = manifest({ scopes: MACHINE, subscribes: [SUBSCRIBES[0]!] }) as { events: object };
+    await register(env, { ...standard, events: { ...standard.events, consumes: SUBSCRIBES } });
+    const acme = await org(env, "acme");
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+    env.sqlite.prepare(`update "appInstallation" set "subscribes" = null`).run();
+    expect((await grant(env, acme.id))?.subscribes).toEqual([SUBSCRIBES[0]]);
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+  });
+
   it("narrows at once when the manifest narrows, and widens only when the workspace installs again", async () => {
     const env = await setup();
     await register(env, manifest({ scopes: MACHINE, subscribes: SUBSCRIBES }));
@@ -188,6 +271,66 @@ describe("machine tokens (client credentials)", () => {
     await installThroughPages(acme.owner.browser, "notes", acme.id);
     return { env, app, acme };
   }
+
+  it("keeps token and directory lifetimes aligned across refresh, removal and immediate reinstall", async () => {
+    const { env, app, acme } = await installed();
+    const db = (await env.auth.$context).adapter;
+    const reference = async () => {
+      const token = (await sdkAppToken(env, app, { org: acme.id, resource: EVENTS_AUDIENCE })).access_token;
+      const claims = await (await verifier(env, EVENTS_AUDIENCE)).verifyAccessToken(token);
+      const directory = (await installationGrant(db, acme.id, "notes"))?.installation;
+      expect(claims.org.installation).toEqual(directory);
+      expect(directory).toBeDefined();
+      return directory!;
+    };
+    const first = await reference();
+    expect(first.generation).toBe(1);
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect(await reference()).toEqual(first);
+    for (const generation of [1, 2]) {
+      await acme.owner.browser.post("/orgs/acme/apps/remove", { app: "notes" });
+      const removed = await removedInstallationGrant(db, acme.id, "notes", first.id);
+      expect(removed?.installation).toEqual({ id: first.id, generation });
+      await installThroughPages(acme.owner.browser, "notes", acme.id);
+      expect(await reference()).toEqual({ id: first.id, generation: generation + 1 });
+    }
+  });
+
+  it("keeps a concurrent removal in force when a refresh resumes", async () => {
+    const { env, acme } = await installed();
+    const db = (await env.auth.$context).adapter;
+    const changed = new Proxy(db, {
+      get(target, key) {
+        if (key !== "update") return Reflect.get(target, key);
+        return async (input: Parameters<typeof db.update>[0]) => {
+          await removeInstallation(db, { orgId: acme.id, appId: "notes", by: acme.owner.id });
+          return target.update(input);
+        };
+      },
+    });
+    const refresh = install(changed, { orgId: acme.id, appId: "notes", by: acme.owner.id, declared: MACHINE });
+    await expect(refresh).rejects.toThrow("Installation changed");
+    expect(await installationGrant(db, acme.id, "notes")).toBeNull();
+  });
+
+  it("does not remove a new installation from an old observation", async () => {
+    const { env, acme } = await installed();
+    const db = (await env.auth.$context).adapter;
+    const changed = new Proxy(db, {
+      get(target, key) {
+        if (key !== "update") return Reflect.get(target, key);
+        return (input: Parameters<typeof db.update>[0]) => {
+          // Two legacy status writes with an identical wall time.
+          const flip = env.sqlite.prepare("UPDATE appInstallation SET status=? WHERE appId='notes' AND organizationId=?");
+          flip.run("removed", acme.id);
+          flip.run("active", acme.id);
+          return target.update(input);
+        };
+      },
+    });
+    expect(await removeInstallation(changed, { orgId: acme.id, appId: "notes", by: acme.owner.id })).toBeNull();
+    expect((await installationGrant(db, acme.id, "notes"))?.installation?.generation).toBe(2);
+  });
 
   it("issues a short-lived app token for an org with an active installation, by slug or id", async () => {
     const { env, app, acme } = await installed();
@@ -337,8 +480,8 @@ describe("a machine token on the event bus", () => {
       return new Response("ok");
     }) as typeof globalThis.fetch;
     /** Run the queue consumer until nothing is left on the queue. */
-    const drain = async () => {
-      while (sent.length) {
+    const drain = async (batches = Infinity) => {
+      while (sent.length && batches-- > 0) {
         const messages = sent.splice(0).map((body, i) => ({ id: String(i), timestamp: new Date(), body, attempts: 1, ack() {}, retry() {} })) as unknown as Message<QueueMessage>[];
         await handleQueue({ messages }, { db: d1, queue, realtime: memoryProvider(), fetch, resolve: async () => ["93.184.216.34"], secretKey, installations });
       }
@@ -440,6 +583,68 @@ describe("a machine token on the event bus", () => {
     expect(b.raw.prepare("SELECT publisher_app FROM events WHERE id = ?").get(event!.id)).toEqual({ publisher_app: "accounts" });
   });
 
+  it("checks the original lifetime of an already queued webhook after an unobserved removal", async () => {
+    const env = await setup();
+    const filter = "com.admetos.notes.*";
+    const app = await register(env, manifest({ scopes: MACHINE, subscribes: [filter] }));
+    const acme = await org(env, "acme");
+    const install = async () => {
+      await installThroughPages(acme.owner.browser, "notes", acme.id);
+      return (await sdkAppToken(env, app, { org: acme.id, resource: EVENTS_AUDIENCE })).access_token;
+    };
+    const first = await install(), b = await bus(env, { sealing: true });
+    const target = { webhookVersion: 1, orgId: acme.id, appId: "notes", filter, endpoint: "https://notes.example.com/first" };
+    const saved = WebhookPreparation.parse((await b.call("POST", "/v1/webhooks/prepare", first, target)).json);
+    const spare = WebhookPreparation.parse((await b.call("POST", "/v1/webhooks/prepare", first, target)).json);
+    expect((await b.call("POST", `/v1/webhooks/${saved.binding.id}/activate`, first, saved.binding)).status).toBe(200);
+    const publish = (token: string) => b.call("POST", "/v1/events", token, {
+      events: [ev("notes", acme.id, { actortype: "system", actorid: "notes" })],
+    });
+    expect((await publish(first)).status).toBe(200);
+    await b.drain(1);
+    expect(b.raw.prepare("SELECT count(*) AS n FROM held_deliveries").get()).toEqual({ n: 1 });
+    await acme.owner.browser.post("/orgs/acme/apps/remove", { app: "notes" });
+    const second = await install();
+    expect((await b.call("POST", "/v1/webhooks/prepare", first, target)).status).toBe(403);
+    for (const token of [first, second]) {
+      expect((await b.call("POST", `/v1/webhooks/${spare.binding.id}/activate`, token, spare.binding)).status).toBe(403);
+    }
+    await b.drain();
+    expect(b.posts).toHaveLength(0);
+    expect(b.raw.prepare("SELECT disabled_reason FROM subscriptions").get()).toEqual({ disabled_reason: "not_granted" });
+    expect((await b.call("POST", `/v1/subscriptions/${saved.binding.id}/enable`, second, {})).status).toBe(403);
+    const endpoint = "https://notes.example.com/second";
+    const fresh = WebhookPreparation.parse((await b.call("POST", "/v1/webhooks/prepare", second, { ...target, endpoint })).json);
+    expect(fresh.binding.installation).toEqual({ id: saved.binding.installation.id, generation: 2 });
+    expect((await b.call("POST", `/v1/webhooks/${fresh.binding.id}/activate`, second, fresh.binding)).status).toBe(200);
+    expect((await publish(second)).status).toBe(200);
+    await b.drain();
+    expect(b.posts.map(p => p.url)).toEqual([endpoint]);
+  });
+
+  it("keeps two delayed final notices distinct when both name the same Accounts row", async () => {
+    const env = await setup(), filter = "com.admetos.accounts.*";
+    const app = await register(env, manifest({ scopes: MACHINE, subscribes: [filter] }));
+    const acme = await org(env, "acme"), b = await bus(env, { sealing: true });
+    for (const generation of [1, 2]) {
+      await installThroughPages(acme.owner.browser, "notes", acme.id);
+      const token = (await sdkAppToken(env, app, { org: acme.id, resource: EVENTS_AUDIENCE })).access_token;
+      const config = { webhookVersion: 1, orgId: acme.id, appId: "notes", filter, endpoint: "https://notes.example.com/" + generation };
+      const { binding } = WebhookPreparation.parse((await b.call("POST", "/v1/webhooks/prepare", token, config)).json);
+      expect(binding.installation.generation).toBe(generation);
+      expect((await b.call("POST", `/v1/webhooks/${binding.id}/activate`, token, binding)).status).toBe(200);
+      await acme.owner.browser.post("/orgs/acme/apps/remove", { app: "notes" });
+    }
+    const publisher = httpBusPublisher({
+      eventsUrl: "https://events.admetos.test",
+      token: async o => (await env.auth.api.platformBusToken({ body: { org: o } })).token,
+      fetch: (input, init) => Promise.resolve(b.app.request(String(input), init)),
+    });
+    expect(await env.auth.security.outbox.drain(publisher)).toBe(2);
+    await b.drain();
+    expect(b.posts.map(p => [p.url, JSON.parse(p.body).data.generation])).toEqual([["https://notes.example.com/2", 2]]);
+  });
+
   it("sends the removed app its own installation.removed once, then nothing", async () => {
     const env = await setup();
     const app = await register(env, manifest({ scopes: MACHINE, subscribes: ["com.admetos.accounts.*"] }));
@@ -466,7 +671,7 @@ describe("a machine token on the event bus", () => {
     expect(JSON.parse(b.posts[0]!.body)).toMatchObject({
       type: ACCOUNTS_EVENT_TYPES.installationRemoved,
       subject: accountsUrn("installation", installationId),
-      data: { org: acme.id, appId: "notes", installationId },
+      data: { org: acme.id, appId: "notes", installationId, generation: 1 },
     });
     // The subscription and its sealed secret are gone with it.
     expect(b.raw.prepare("SELECT count(*) AS n FROM subscriptions").get()).toEqual({ n: 0 });

@@ -1,0 +1,78 @@
+{
+  "accounts": [
+    "org:read"
+  ],
+  "agents": [
+    "org:read"
+  ],
+  "events": [
+    "events:publish",
+    "events:subscribe",
+    "events:read",
+    "realtime:subscribe",
+    "org:admin"
+  ],
+  "mcp": [
+    "org:read",
+    "events:publish",
+    "events:subscribe",
+    "events:read",
+    "context:read",
+    "context:write",
+    "agents:read",
+    "agents:act",
+    "wallet:read",
+    "wallet:charge",
+    "wallet:govern",
+    "cards:pay",
+    "drive:read",
+    "drive:write",
+    "drive:app",
+    "realtime:subscribe",
+    "connections:read",
+    "connections:use",
+    "research:read",
+    "research:run",
+    "catalog:call",
+    "messaging:read",
+    "messaging:send"
+  ],
+  "names": [
+    "openid",
+    "profile",
+    "email",
+    "offline_access",
+    "org:read",
+    "org:admin",
+    "events:publish",
+    "events:subscribe",
+    "events:read",
+    "context:read",
+    "context:write",
+    "agents:read",
+    "agents:act",
+    "wallet:read",
+    "wallet:charge",
+    "wallet:govern",
+    "cards:pay",
+    "drive:read",
+    "drive:write",
+    "drive:app",
+    "realtime:subscribe",
+    "connections:read",
+    "connections:use",
+    "research:read",
+    "research:run",
+    "catalog:call",
+    "messaging:read",
+    "messaging:send"
+  ],
+  "personal": [
+    "openid",
+    "profile",
+    "email",
+    "offline_access",
+    "org:admin"
+  ],
+  "version": "0.10.0"
+}

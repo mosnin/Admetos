@@ -4,17 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc -p .",
+    "typecheck": "tsc -p . && tsc -p tsconfig.worker.json",
     "test": "vitest run",
-    "files": "node files/run.mjs",
-    "files:panel": "node files/run.mjs --panel",
-    "files:transfers": "node files/run.mjs --transfers",
-    "files:map": "node files/map.mjs",
-    "mcp:check": "MCP_CHECK_VERBOSE=1 vitest run test/mcp-oauth.test.ts test/mcp-clients.test.ts",
-    "files:proof": "node files/prove-account.mjs",
-    "files:local": "node files/local-review.mjs",
-    "files:session": "node files/signed-session.mjs",
-    "files:editor": "node files/session-editor.mjs"
+    "mcp:check": "MCP_CHECK_VERBOSE=1 vitest run test/mcp-oauth.test.ts test/mcp-clients.test.ts"
   },
   "dependencies": {
     "@admetos/accounts": "workspace:*",
@@ -33,6 +25,10 @@
     "kysely-d1": "0.4.0",
     "miniflare": "5.20261201.0-beta",
     "playwright-core": "1.62.1",
-    "wrangler": "4.171.0"
+    "wrangler": "4.171.0",
+    "@modelcontextprotocol/client": "2.3.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/better-sqlite3": "^7.6.13",
+    "better-sqlite3": "^12.0.0"
   }
 }

@@ -1,0 +1,140 @@
+{
+  "experiment": 1,
+  "method": "prefix counts and active heap",
+  "outcomes": {
+    "balanced": {
+      "histogram": "6078b9e0cc5c52f998f4cd1e43c885534bec5b7eb0dd9b32d18d31e3229669b0",
+      "hotRankDigestById": "557f28abad99ca00f4ce091addc744a989214bbfed6b134d6ec93993c36ddabc",
+      "total": 1000000000,
+      "peak": 330139,
+      "units": 9990000000,
+      "writers": 65536,
+      "unit": 192,
+      "shared": 3,
+      "common": 640,
+      "extra": 8990,
+      "firstChoices": 32768,
+      "profiles": {
+        "all": {
+          "after": 1,
+          "minimumWriters": 1,
+          "reason": "target",
+          "nextBytes": null,
+          "copiedBytes": 3072041942400,
+          "copiedRows": 16000196605,
+          "recordCopies": 16000000000,
+          "savedSharedBytes": 41942400,
+          "savedSharedRows": 196605,
+          "steps": 65535,
+          "digest": "b45ec910c7b7bee708ae4cdef6c9919da00066fe537c9a7caf9c5f0d7eae6fc0"
+        },
+        "leave4096": {
+          "after": 4096,
+          "minimumWriters": 1,
+          "reason": "target",
+          "nextBytes": 93305536,
+          "copiedBytes": 768039321600,
+          "copiedRows": 4000184320,
+          "recordCopies": 4000000000,
+          "savedSharedBytes": 39321600,
+          "savedSharedRows": 184320,
+          "steps": 61440,
+          "digest": "e9c50beacf626fcf250b9cc421bfd70a62b66f36d02dd1f03ce332e9baead4b9"
+        },
+        "onePass": {
+          "after": 32767,
+          "minimumWriters": 1,
+          "reason": "budget",
+          "nextBytes": 11544256,
+          "copiedBytes": 192032515200,
+          "copiedRows": 1000158427,
+          "recordCopies": 1000060120,
+          "savedSharedBytes": 20972160,
+          "savedSharedRows": 98307,
+          "steps": 32769,
+          "digest": "fb243d8695a7d09c73161cfb0a922f2f075dca772b8b963f0261826ac84a6282"
+        },
+        "capacity": {
+          "after": 3057,
+          "minimumWriters": 3057,
+          "reason": "constraints",
+          "nextBytes": null,
+          "copiedBytes": 865336513600,
+          "copiedRows": 4506940182,
+          "recordCopies": 4506752745,
+          "savedSharedBytes": 39986560,
+          "savedSharedRows": 187437,
+          "steps": 62479,
+          "digest": "2db276cc0efdc99ff07f8acf6c712f86df42ab3c389afe996ec5d5067536ab44"
+        }
+      }
+    },
+    "chain": {
+      "histogram": "6078b9e0cc5c52f998f4cd1e43c885534bec5b7eb0dd9b32d18d31e3229669b0",
+      "hotRankDigestById": "557f28abad99ca00f4ce091addc744a989214bbfed6b134d6ec93993c36ddabc",
+      "total": 1000000000,
+      "peak": 330139,
+      "units": 9990000000,
+      "writers": 65536,
+      "unit": 192,
+      "shared": 3,
+      "common": 640,
+      "extra": 8990,
+      "firstChoices": 1,
+      "profiles": {
+        "all": {
+          "after": 1,
+          "minimumWriters": 1,
+          "reason": "target",
+          "nextBytes": null,
+          "copiedBytes": 6291453540386688,
+          "copiedRows": 32767987167669,
+          "recordCopies": 32767986971064,
+          "savedSharedBytes": 41942400,
+          "savedSharedRows": 196605,
+          "steps": 65535,
+          "digest": "8d49b2d179f8c8d59db05451f8d0fc5a389e45b1a031c6cc563f05cf63e88abe"
+        },
+        "leave4096": {
+          "after": 4096,
+          "minimumWriters": 1,
+          "reason": "target",
+          "nextBytes": 180007535104,
+          "copiedBytes": 5529766728577152,
+          "copiedRows": 28800868357526,
+          "recordCopies": 28800868173206,
+          "savedSharedBytes": 39321600,
+          "savedSharedRows": 184320,
+          "steps": 61440,
+          "digest": "b8a8dca27e35f9bc295139bee569f72ad7461916f355dc9f81a1addfa0f24d8e"
+        },
+        "onePass": {
+          "after": 65176,
+          "minimumWriters": 1,
+          "reason": "budget",
+          "nextBytes": 1060767616,
+          "copiedBytes": 191464750464,
+          "copiedRows": 997212122,
+          "recordCopies": 997211042,
+          "savedSharedBytes": 230400,
+          "savedSharedRows": 1080,
+          "steps": 360,
+          "digest": "91e6a0ac208382ee4e87c51b90a25bbbf19d092adca825aa0c8d6d879902070b"
+        },
+        "capacity": {
+          "after": 65505,
+          "minimumWriters": 65505,
+          "reason": "constraints",
+          "nextBytes": null,
+          "copiedBytes": 1542650752,
+          "copiedRows": 8034629,
+          "recordCopies": 8034536,
+          "savedSharedBytes": 19840,
+          "savedSharedRows": 93,
+          "steps": 31,
+          "digest": "64a124778b5ad42ea4389e067c45b3a8621abb3fdba2be3469989bcb5698eb47"
+        }
+      }
+    }
+  }
+}

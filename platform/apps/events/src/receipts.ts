@@ -35,19 +35,24 @@ export function noteWebhookReceipt(db: D1Database, t: { orgid: string; eventId: 
     .bind(now, t.subscriptionId, t.orgid, t.eventId);
 }
 
-/** Note that a consumer's app was leased events. */
-export function notePullReceipts(db: D1Database, orgid: string, app: string, events: readonly EventEnvelope[], now: number): D1PreparedStatement[] {
-  return events
-    .filter((e) => e.subject !== undefined)
-    .map((e) =>
-      db
-        .prepare(
-          `INSERT INTO receipts (orgid, app, subject, actortype, actorid, event_id, received_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT (orgid, app, subject, actortype, actorid) DO UPDATE SET event_id = excluded.event_id, received_at = excluded.received_at
-           WHERE excluded.received_at >= receipts.received_at`,
-        )
-        .bind(orgid, app, e.subject!, e.actortype, e.actorid, e.id, now),
-    );
+/** Receipt rows for exactly the grants made in this D1 batch. The caller
+ * joins json_each(picks) to the committed leases using the same predicate
+ * for this write and for the response. An unconfirmed pull can still have
+ * these receipts, just as it can still hold its leases. */
+export function notePullReceipts(
+  db: D1Database,
+  grants: { sql: string; params: string[] },
+  now: number,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO receipts (orgid, app, subject, actortype, actorid, event_id, received_at)
+       SELECT e.orgid, c.app, e.subject, json_extract(e.envelope, '$.actortype'), json_extract(e.envelope, '$.actorid'), e.id, ?
+       ${grants.sql} AND e.subject IS NOT NULL
+       ON CONFLICT (orgid, app, subject, actortype, actorid) DO UPDATE SET event_id = excluded.event_id, received_at = excluded.received_at
+       WHERE excluded.received_at >= receipts.received_at`,
+    )
+    .bind(now, ...grants.params);
 }
 
 /** Whether the bus looks for a cause behind `e`: an agent's event about a record, naming no cause. */

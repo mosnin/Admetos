@@ -1,5 +1,6 @@
 import { createEvent } from "@admetos/sdk/events";
 import type { QueueMessage } from "./app.js";
+import { deliveryClaim, type DeliveryTarget } from "./delivery-claim.js";
 import { outboxInsert, sendOutbox } from "./outbox.js";
 import { insertEvent } from "./chain.js";
 import { PAUSE_UNTIL_SQL } from "./backpressure.js";
@@ -29,73 +30,80 @@ export const BUS_APP = "events";
 export const SUBSCRIPTION_PAUSED_TYPE = "com.admetos.events.subscription.paused";
 export const SUBSCRIPTION_RESUMED_TYPE = "com.admetos.events.subscription.resumed";
 
-type Target = { orgid: string; eventId: string; subscriptionId: string };
-
-/** A failed attempt that will be retried: start the failure clock if it is not running. */
-export async function noteFailedAttempt(db: D1Database, t: Target, now: number): Promise<void> {
-  await db
-    .prepare("UPDATE subscriptions SET failing_since = COALESCE(failing_since, ?) WHERE id = ? AND orgid = ?")
-    .bind(now, t.subscriptionId, t.orgid)
-    .run();
+/** A retry retains the slot. A late result after settlement cannot start a new failure clock. */
+export async function noteFailedAttempt(db: D1Database, t: DeliveryTarget, now: number): Promise<boolean> {
+  const claim = deliveryClaim(t);
+  const updated = await db.prepare(
+    `UPDATE subscriptions SET failing_since = COALESCE(failing_since, ?)
+     WHERE id = ? AND orgid = ? AND ${claim.exists}`,
+  ).bind(now, t.subscriptionId, t.orgid, ...claim.args).run();
+  return updated.meta.changes > 0;
 }
 
 /**
- * A delivered event: the subscription is healthy again, a dead letter for
- * this event is settled, and the subscribing app's receipt of the record is
- * noted (unlinked follow-ups, receipts.ts).
+ * Every accepted POST really did hand the app the event, including a
+ * duplicate. Keep that receipt. Only the current owner can reset health,
+ * settle a dead letter and end the delivery, all in one transaction.
  */
-export async function noteDelivered(db: D1Database, t: Target, now: number): Promise<void> {
-  await db.batch([
+export async function noteDelivered(db: D1Database, t: DeliveryTarget, now: number): Promise<boolean> {
+  const claim = deliveryClaim(t);
+  const result = await db.batch([
     noteWebhookReceipt(db, t, now),
-    db
-      .prepare("UPDATE subscriptions SET consecutive_failures = 0, failing_since = NULL WHERE id = ? AND orgid = ?")
-      .bind(t.subscriptionId, t.orgid),
-    db
-      .prepare("DELETE FROM dead_letters WHERE orgid = ? AND subscription_id = ? AND event_id = ?")
-      .bind(t.orgid, t.subscriptionId, t.eventId),
+    db.prepare(
+      `UPDATE subscriptions SET consecutive_failures = 0, failing_since = NULL
+       WHERE id = ? AND orgid = ? AND ${claim.exists}`,
+    ).bind(t.subscriptionId, t.orgid, ...claim.args),
+    db.prepare(
+      `DELETE FROM dead_letters WHERE orgid = ? AND subscription_id = ? AND event_id = ? AND ${claim.exists}`,
+    ).bind(t.orgid, t.subscriptionId, t.eventId, ...claim.args),
+    claim.remove(db),
   ]);
+  // Deleting a waiting probe can count twice on D1, including its trigger.
+  return result[3]!.meta.changes > 0;
 }
 
 /**
  * Record a delivery that failed for good, count it against the subscription,
  * and pause the subscription when it has failed `PAUSE_AFTER_FAILURES` times
- * in a row or for `PAUSE_AFTER_FAILING_MS`. Returns whether this call paused it.
+ * in a row or for `PAUSE_AFTER_FAILING_MS`. Returns whether this call
+ * settled a current claim.
  */
 export async function deadLetter(
   db: D1Database,
   queue: Queue<QueueMessage>,
-  t: Target,
+  t: DeliveryTarget,
   last: { attempts: number; status: number | null; error: string | null },
   now: number,
 ): Promise<boolean> {
-  await db.batch([
-    db
-      .prepare(
-        `INSERT INTO dead_letters (orgid, subscription_id, event_id, attempts, status, error, failed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (orgid, subscription_id, event_id) DO UPDATE SET
-           attempts = excluded.attempts, status = excluded.status, error = excluded.error,
-           failed_at = excluded.failed_at, redelivered_at = NULL`,
-      )
-      .bind(t.orgid, t.subscriptionId, t.eventId, last.attempts, last.status, last.error?.slice(0, 500) ?? null, now),
-    db
-      .prepare(
-        "UPDATE subscriptions SET consecutive_failures = consecutive_failures + 1, failing_since = COALESCE(failing_since, ?) WHERE id = ? AND orgid = ?",
-      )
-      .bind(now, t.subscriptionId, t.orgid),
+  const claim = deliveryClaim(t);
+  const result = await db.batch([
+    db.prepare(
+      `INSERT INTO dead_letters (orgid, subscription_id, event_id, attempts, status, error, failed_at)
+       SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${claim.exists}
+       ON CONFLICT (orgid, subscription_id, event_id) DO UPDATE SET
+         attempts = excluded.attempts, status = excluded.status, error = excluded.error,
+         failed_at = excluded.failed_at, redelivered_at = NULL`,
+    ).bind(t.orgid, t.subscriptionId, t.eventId, last.attempts, last.status,
+      last.error?.slice(0, 500) ?? null, now, ...claim.args),
+    db.prepare(
+      `UPDATE subscriptions SET consecutive_failures = consecutive_failures + 1,
+       failing_since = COALESCE(failing_since, ?) WHERE id = ? AND orgid = ? AND ${claim.exists}`,
+    ).bind(now, t.subscriptionId, t.orgid, ...claim.args),
+    claim.remove(db),
   ]);
+  if (!result[2]!.meta.changes) return false;
 
   // One conditional update decides, so two consumers cannot both pause it and both announce it.
   const paused = await db
     .prepare(
-      `UPDATE subscriptions SET paused_until = ${PAUSE_UNTIL_SQL}, pause_count = pause_count + 1
+      `UPDATE subscriptions SET paused_until = ${PAUSE_UNTIL_SQL}, pause_count = pause_count + 1, probe_claim = ''
        WHERE id = ? AND orgid = ? AND disabled_at IS NULL AND paused_until IS NULL
          AND (consecutive_failures >= ? OR failing_since <= ?)
        RETURNING app, consecutive_failures AS failures, failing_since AS since, paused_until AS until`,
     )
     .bind(now, t.subscriptionId, t.orgid, PAUSE_AFTER_FAILURES, now - PAUSE_AFTER_FAILING_MS)
     .first<{ app: string; failures: number; since: number; until: number }>();
-  if (!paused) return false;
+  if (!paused) return true;
   await announce(
     db,
     queue,

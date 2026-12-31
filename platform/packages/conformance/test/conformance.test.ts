@@ -247,10 +247,10 @@ describe("token.retired-kid-refused", () => {
   /**
    * An app that verifies offline with a key set over the issuer's JWKS, cached as in production, and hands
    * `signing_key.retired` to `forgetRetiredKey`. `ignores`: acknowledges the event and does nothing.
-   * `refusesAll`: stops accepting any token. `localSet`: verifies with a fixed key set that cannot forget.
+   * `refusesAll`: stops accepting any token. Both faults are independent of the key source.
    */
-  async function app(iss: MockIssuer, flaw?: "ignores" | "refusesAll" | "localSet"): Promise<AppUnderTest> {
-    const v = admetosVerifier({ issuer: iss.issuer, audience: appAudience("demo"), clientId: "demo", jwks: flaw === "localSet" ? iss.jwks : issuerKeys(iss.issuer, { fetch: iss.jwksFetch }) });
+  async function app(iss: MockIssuer, flaw?: "ignores" | "refusesAll", keys: "cached" | "localSet" = "cached"): Promise<AppUnderTest> {
+    const v = admetosVerifier({ issuer: iss.issuer, audience: appAudience("demo"), clientId: "demo", jwks: keys === "localSet" ? iss.jwks : issuerKeys(iss.issuer, { fetch: iss.jwksFetch }) });
     let closed = false;
     return withEnding({
       manifest: subscribed,
@@ -286,9 +286,20 @@ describe("token.retired-kid-refused", () => {
     expect(r?.detail).toContain(`a token signed with the retired ${RETIRING_KID} was still accepted`);
   });
 
-  it("fails an app whose verifier cannot forget a kid, though its handler calls forgetRetiredKey", async () => {
+  it("refuses only the retired kid even with a fixed resolver, including in another verifier using it", async () => {
     const iss = await mockIssuer();
-    expect((await result(await app(iss, "localSet"), iss))?.detail).toContain("still accepted");
+    expect(await result(await app(iss, undefined, "localSet"), iss)).toEqual({ id: "token.retired-kid-refused", ok: true });
+    expect(iss.publicJwks.keys.map((k) => k.kid)).toEqual(["conformance", RETIRING_KID]);
+    const again = await result(await app(iss, undefined, "localSet"), iss);
+    expect(again?.ok).toBe(false);
+    expect(again?.detail).toContain("was refused before signing_key.retired arrived");
+  });
+
+  it("still detects a missed retirement with a fixed resolver", async () => {
+    const iss = await mockIssuer();
+    const r = await result(await app(iss, "ignores", "localSet"), iss);
+    expect(r?.ok).toBe(false);
+    expect(r?.detail).toContain("still accepted");
   });
 
   it("fails an app that refuses every token once a key is retired", async () => {

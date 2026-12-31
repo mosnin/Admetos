@@ -1,0 +1,12 @@
+<figure class="path" aria-label="The path of an authorized record save">
+<div class="flow">
+  <div><span>Caller</span><strong>Person or agent</strong><small>Reserve intention</small></div>
+  <div><span>Gateway</span><strong>Workspace</strong><small>Check policy</small></div>
+  <div><span>Application</span><strong>Verified call</strong><small>Route by record</small></div>
+  <div><span>Record owner</span><strong>Current grant</strong><small>Check version</small></div>
+</div>
+<div class="commit" data-squircle>
+  <strong>One transaction</strong><span>Record</span><span>Receipt</span><span>Outbox</span>
+</div>
+<figcaption>After a lost reply the caller can read the receipt. The publisher drains the outbox independently.</figcaption>
+</figure>

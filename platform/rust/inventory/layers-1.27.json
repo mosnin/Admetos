@@ -1,0 +1,188 @@
+{
+  "schema": 1,
+  "architecture": "1.27",
+  "groups": [
+    {
+      "id": "wire",
+      "modules": [
+        "wire",
+        "scope"
+      ],
+      "requires": [],
+      "crates": [
+        "getrandom",
+        "ryu_js",
+        "serde",
+        "serde_json",
+        "sha2",
+        "time"
+      ],
+      "role": "Bound input, canonical values and vocabulary.",
+      "exercise": "sdk/tests/wire.rs"
+    },
+    {
+      "id": "placement",
+      "modules": [
+        "routing",
+        "workload"
+      ],
+      "requires": [
+        "wire"
+      ],
+      "crates": [
+        "admetos_geometry"
+      ],
+      "role": "Read layouts and compare load without making a writer current.",
+      "exercise": "sdk/tests/workload.rs"
+    },
+    {
+      "id": "ownership",
+      "modules": [
+        "owners"
+      ],
+      "requires": [
+        "placement"
+      ],
+      "crates": [],
+      "role": "Select a writer from a fenced, complete inventory.",
+      "exercise": "sdk/tests/owners.rs"
+    },
+    {
+      "id": "authority",
+      "modules": [
+        "auth",
+        "installation",
+        "access"
+      ],
+      "requires": [
+        "wire"
+      ],
+      "crates": [
+        "admetos_geometry",
+        "base64",
+        "p256"
+      ],
+      "role": "Verify identity, current grants, enrollment and product policy.",
+      "exercise": "sdk/tests/access.rs"
+    },
+    {
+      "id": "admission",
+      "modules": [
+        "admission"
+      ],
+      "requires": [
+        "authority"
+      ],
+      "crates": [],
+      "role": "Charge one shared gate and retain the original route.",
+      "exercise": "sdk/tests/record_limits.rs"
+    },
+    {
+      "id": "catalog",
+      "modules": [
+        "catalog"
+      ],
+      "requires": [
+        "authority"
+      ],
+      "crates": [],
+      "role": "Bind the reviewed declaration to the local handlers.",
+      "exercise": "sdk/tests/catalog.rs"
+    },
+    {
+      "id": "storage",
+      "modules": [
+        "records",
+        "directory"
+      ],
+      "requires": [
+        "authority"
+      ],
+      "crates": [],
+      "role": "Check local data, replay evidence and directory replies.",
+      "exercise": "sdk/tests/records.rs"
+    },
+    {
+      "id": "events",
+      "modules": [
+        "delivery",
+        "webhooks"
+      ],
+      "requires": [
+        "authority",
+        "ownership"
+      ],
+      "crates": [
+        "hmac",
+        "zeroize"
+      ],
+      "role": "Validate delivery, current destination and lifecycle notices.",
+      "exercise": "sdk/tests/delivery.rs"
+    },
+    {
+      "id": "protocol",
+      "modules": [
+        "mcp"
+      ],
+      "requires": [
+        "admission",
+        "catalog",
+        "storage"
+      ],
+      "crates": [],
+      "role": "Dispatch one checked operation over the selected MCP profile.",
+      "exercise": "sdk/tests/http.rs"
+    },
+    {
+      "id": "discovery",
+      "modules": [
+        "discovery"
+      ],
+      "requires": [
+        "protocol"
+      ],
+      "crates": [],
+      "role": "Compare public descriptions before a host decides to connect.",
+      "exercise": "sdk/tests/discovery.rs"
+    },
+    {
+      "id": "application",
+      "modules": [
+        "status"
+      ],
+      "requires": [
+        "protocol"
+      ],
+      "crates": [],
+      "role": "Connect native and MCP callers to the same guarded read.",
+      "exercise": "sdk/examples/job/assigned.rs"
+    }
+  ],
+  "isolated": [
+    {
+      "id": "ledger",
+      "modules": [
+        "admission/ledger",
+        "admission/policy"
+      ],
+      "requires": [],
+      "crates": [
+        "admetos_geometry"
+      ],
+      "role": "Reserve, project and refund without credentials or protocol code.",
+      "exercise": "sdk/tests/record_limits.rs"
+    },
+    {
+      "id": "owner",
+      "modules": [
+        "status/owner"
+      ],
+      "requires": [
+        "authority"
+      ],
+      "crates": [],
+      "role": "Complete the live transaction without transport, placement policy or admission decisions.",
+      "exercise": "sdk/examples/job/assigned.rs"
+    }
+  ]
+}

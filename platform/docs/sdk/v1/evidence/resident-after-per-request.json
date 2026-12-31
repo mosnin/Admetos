@@ -1,0 +1,76 @@
+[
+  {
+    "stop": "model",
+    "reads": 0,
+    "charges": 0,
+    "releases": 1,
+    "winners": 1,
+    "modelResults": 0,
+    "state": "indeterminate",
+    "terminal": [
+      "indeterminate"
+    ],
+    "turns": 1,
+    "steps": 0,
+    "cost": 0,
+    "recorded": 0,
+    "effects": []
+  },
+  {
+    "stop": "claim",
+    "reads": 0,
+    "charges": 1,
+    "releases": 1,
+    "winners": 1,
+    "modelResults": 0,
+    "state": "indeterminate",
+    "terminal": [
+      "indeterminate"
+    ],
+    "turns": 1,
+    "steps": 1,
+    "cost": 2,
+    "recorded": 2,
+    "effects": [
+      "indeterminate"
+    ]
+  },
+  {
+    "stop": "reply",
+    "reads": 1,
+    "charges": 1,
+    "releases": 1,
+    "winners": 1,
+    "modelResults": 0,
+    "state": "indeterminate",
+    "terminal": [
+      "indeterminate"
+    ],
+    "turns": 1,
+    "steps": 1,
+    "cost": 2,
+    "recorded": 2,
+    "effects": [
+      "indeterminate"
+    ]
+  },
+  {
+    "stop": "two successors",
+    "reads": 1,
+    "charges": 1,
+    "releases": 1,
+    "winners": 1,
+    "modelResults": 0,
+    "state": "indeterminate",
+    "terminal": [
+      "indeterminate"
+    ],
+    "turns": 1,
+    "steps": 1,
+    "cost": 2,
+    "recorded": 2,
+    "effects": [
+      "indeterminate"
+    ]
+  }
+]

@@ -6,6 +6,8 @@ import { returnPath } from "../worker/paths";
 describe("links", () => {
   it("keeps the URN pattern equal to the contract's", () => {
     expect(URN_PATTERN.source).toBe(OBJECT_URN_PATTERN.source);
+    expect(destinationFor(`urn:admetos:${"a".repeat(40)}:task:1`).kind).toBe("product");
+    expect(destinationFor(`urn:admetos:${"a".repeat(41)}:task:1`).kind).toBe("invalid");
   });
 
   it("opens platform objects in the app and hands everything else to Accounts", () => {
@@ -14,14 +16,14 @@ describe("links", () => {
     expect(destinationFor("urn:admetos:govern:agent:agt_1")).toEqual({ kind: "app", path: "/agents/agt_1" });
     expect(destinationFor("urn:admetos:connections:connection:con_1")).toEqual({ kind: "app", path: "/connections?connection=con_1" });
     expect(destinationFor("urn:admetos:operate:task:tsk_1")).toEqual({ kind: "product", href: "https://admetos.si/l/urn%3Aadmetos%3Aoperate%3Atask%3Atsk_1" });
-    expect(destinationFor("urn:admetos:drive:file:fil_1")).toEqual({ kind: "app", path: "/files?item=urn%3Aadmetos%3Adrive%3Afile%3Afil_1" });
-    expect(destinationFor("urn:admetos:drive:folder:fld_1")).toEqual({ kind: "app", path: "/files?folder=fld_1" });
+    expect(destinationFor("urn:admetos:agents:agent:..")).toEqual({ kind: "invalid" });
     expect(destinationFor("javascript:alert(1)")).toEqual({ kind: "invalid" });
     expect(destinationFor("urn:admetos:operate:task:../../x")).toEqual({ kind: "invalid" });
   });
 
   it("never returns to another origin after sign-in", () => {
     for (const bad of [null, "", "https://evil.example", "//evil.example", "/\\evil.example", "javascript:alert(1)"]) expect(safeReturnPath(bad)).toBe("/");
+    expect(safeReturnPath("/work/..//other.example")).toBe("/");
     expect(safeReturnPath("/agents/agt_1?tab=runs")).toBe("/agents/agt_1?tab=runs");
     expect(returnPath("/auth/logout")).toBe("/");
     expect(returnPath("/api/session")).toBe("/");

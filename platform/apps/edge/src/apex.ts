@@ -14,6 +14,10 @@ const go = (target: string, status = 302) =>
   new Response(null, { status, headers: { Location: target, "Cache-Control": "no-store" } });
 
 const site = /^\/(?:$|_astro\/|index\.(?:html|md)$|(?:favicon-64|admetos-mark-96|apple-touch-icon)\.png$|(?:about|agents|changelog|contact|learn|legal|product|products|solutions|security)(?:\/|$))/;
+// Public entry points can share the apex with Agent Cloud. Only the two
+// exact /company documents are public. /company/state and actions stay private.
+const publicPage = /^\/(?:company|careers|developers|investors|lab|mission|news|portfolio|projects|systems|research(?:\/(?:hades|scorpio))?)\/?$/;
+const siteFile = /^\/(?:appearance\.js|(?:sitemap|feed)\.xml|robots\.txt|(?:Bencho-MIT|LobeHub-MIT|Inter-LICENSE|Apollo-Apache-2\.0)\.txt|(?:brand|marks)\/[a-z0-9-]+\.(?:png|svg))$/;
 const web = /^\/(?:api|auth|dashboard|r|files-readers|files-notifications)(?:\/|$)/;
 
 export async function dispatch(request: Request, env: Apex): Promise<Response> {
@@ -41,7 +45,7 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
   if (p === "/sign-in" || p === "/signup") return read ? go("/dashboard") : closed(405);
   // Even asset-like paths below /admin belong exclusively to Accounts.
   if (p === "/admin" || p.startsWith("/admin/")) return env.ACCOUNTS.fetch(request);
-  if (!web.test(p) && (p === "/.well-known/admetos-app.json" || site.test(p) || /^\/[a-z0-9/-]+\.(?:md|html)$/.test(p))) {
+  if (!web.test(p) && (p === "/.well-known/admetos-app.json" || site.test(p) || publicPage.test(p) || siteFile.test(p) || /^\/[a-z0-9/-]+\.(?:md|html)$/.test(p))) {
     if (!read) return closed(405);
     // Never forward an Accounts session, query or OAuth response to marketing.
     const asset = new Request(origin + p, { method: request.method });
@@ -74,7 +78,8 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
     if (read && /^\/dashboard\/(?:new|workspaces|agents|activity|approvals|products(?:\/[a-z0-9_-]+)?)$/.test(p)) {
       return env.ACCOUNTS.fetch(request);
     }
-    if (read && p === "/dashboard/overview") {
+    if (read && (p === "/dashboard/overview" || ((p === "/dashboard" || p === "/dashboard/") &&
+        (url.searchParams.has("org") || url.searchParams.get("view") === "directory")))) {
       url.pathname = "/dashboard";
       return env.ACCOUNTS.fetch(new Request(url.href, request));
     }

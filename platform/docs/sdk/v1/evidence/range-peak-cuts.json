@@ -1,0 +1,90 @@
+{
+  "experiment": 1,
+  "populations": 21844,
+  "cases": 174752,
+  "queries": 806728,
+  "improved": 139025,
+  "regressed": 258,
+  "tied": 35469,
+  "wholeShort": 111273,
+  "exactShort": 47416,
+  "higherThanMinimum": 12835,
+  "peakGap": 2,
+  "firstGap": {
+    "values": [
+      4,
+      4,
+      1
+    ],
+    "k": 3,
+    "whole": [
+      8,
+      1
+    ],
+    "exact": [
+      4,
+      5
+    ],
+    "optimum": [
+      4,
+      4,
+      1
+    ]
+  },
+  "firstRegression": {
+    "values": [
+      2,
+      3,
+      3,
+      2
+    ],
+    "k": 3,
+    "whole": [
+      5,
+      5
+    ],
+    "exact": [
+      2,
+      6,
+      2
+    ],
+    "optimum": [
+      5,
+      5
+    ]
+  },
+  "largestGap": {
+    "values": [
+      4,
+      1,
+      3,
+      3,
+      2
+    ],
+    "k": 4,
+    "whole": [
+      5,
+      8
+    ],
+    "exact": [
+      4,
+      1,
+      6,
+      2
+    ],
+    "optimum": [
+      4,
+      4,
+      3,
+      2
+    ]
+  },
+  "certificate": {
+    "checked": 174752,
+    "fewerPositions": 66803,
+    "singleRecordExceedsLimit": 80063,
+    "budgetReached": 95798,
+    "maximumReduction": 2,
+    "confirmedEdges": 484954
+  }
+}

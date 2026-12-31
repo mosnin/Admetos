@@ -1,0 +1,903 @@
+{
+  "node": "v22.24.0",
+  "platform": "linux",
+  "sdk": "0.9.0",
+  "full": true,
+  "width": 8388608,
+  "max": 5368709120,
+  "sources": [
+    {
+      "bytes": 0,
+      "reads": 1,
+      "volume": 0,
+      "peakRead": 0,
+      "checksum": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 1,
+      "reads": 1,
+      "volume": 1,
+      "peakRead": 1,
+      "checksum": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a"
+    },
+    {
+      "bytes": 8388607,
+      "reads": 1,
+      "volume": 8388607,
+      "peakRead": 8388607,
+      "checksum": "222132fc3ca2dd698dad9c7fd1ac32ea344789f68da40549fb8d09f8714fc465"
+    },
+    {
+      "bytes": 8388608,
+      "reads": 1,
+      "volume": 8388608,
+      "peakRead": 8388608,
+      "checksum": "63190d3cfc8fb8f30f35c3b80fe3f69d353a694b08e3e9aeb10b2a297fd9dbd1"
+    },
+    {
+      "bytes": 8388609,
+      "reads": 2,
+      "volume": 8388609,
+      "peakRead": 8388608,
+      "checksum": "7e411fb4044fddb64d13cfa8db4dfac889157842bfae6b72df168ba905c80f21"
+    },
+    {
+      "bytes": 25165831,
+      "reads": 4,
+      "volume": 25165831,
+      "peakRead": 8388608,
+      "checksum": "ee4485a0590ec6f2810ff30939c757d4c13290d52604f06da27bfa608c1d324d"
+    },
+    {
+      "bytes": 134217729,
+      "reads": 17,
+      "volume": 134217729,
+      "peakRead": 8388608,
+      "checksum": "071f4896fb43552e30b7c64ace9bdecdfc365f149891b0c77100e71e3452b8ee"
+    },
+    {
+      "bytes": 5368709120,
+      "reads": 640,
+      "volume": 5368709120,
+      "peakRead": 8388608,
+      "checksum": "e9eb1d8e24008c1cff544e772879f346b0257619ff40524bc10a9ca8ac9a5e24"
+    }
+  ],
+  "runs": [
+    {
+      "bytes": 0,
+      "n": 1,
+      "prior": "none",
+      "window": 16,
+      "loss": "none",
+      "held": 0,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 0,
+        "replies": 1627,
+        "control": 30,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 0,
+      "firstGap": 1,
+      "recordBytes": 497
+    },
+    {
+      "bytes": 1,
+      "n": 1,
+      "prior": "none",
+      "window": 16,
+      "loss": "none",
+      "held": 0,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 1,
+        "replies": 1627,
+        "control": 30,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 1,
+      "firstGap": 1,
+      "recordBytes": 497
+    },
+    {
+      "bytes": 8388607,
+      "n": 1,
+      "prior": "none",
+      "window": 16,
+      "loss": "none",
+      "held": 0,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388607,
+        "replies": 1645,
+        "control": 36,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 8388607,
+      "firstGap": 1,
+      "recordBytes": 503
+    },
+    {
+      "bytes": 8388608,
+      "n": 1,
+      "prior": "none",
+      "window": 16,
+      "loss": "none",
+      "held": 0,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388608,
+        "replies": 1645,
+        "control": 36,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 8388608,
+      "firstGap": 1,
+      "recordBytes": 503
+    },
+    {
+      "bytes": 8388609,
+      "n": 2,
+      "prior": "none",
+      "window": 16,
+      "loss": "none",
+      "held": 0,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 2,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388609,
+        "replies": 1662,
+        "control": 36,
+        "checks": 16,
+        "machine": 2
+      },
+      "sourceBytes": 8388609,
+      "firstGap": 1,
+      "recordBytes": 503
+    },
+    {
+      "bytes": 8388609,
+      "n": 2,
+      "prior": "first",
+      "window": 16,
+      "loss": "none",
+      "held": 1,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388608,
+        "replies": 1646,
+        "control": 36,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 8388608,
+      "firstGap": 1,
+      "recordBytes": 503
+    },
+    {
+      "bytes": 8388609,
+      "n": 2,
+      "prior": "last",
+      "window": 16,
+      "loss": "none",
+      "held": 1,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 1,
+        "replies": 1640,
+        "control": 36,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 1,
+      "firstGap": 2,
+      "recordBytes": 503
+    },
+    {
+      "bytes": 8388609,
+      "n": 2,
+      "prior": "alternate",
+      "window": 16,
+      "loss": "none",
+      "held": 1,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 1,
+        "replies": 1640,
+        "control": 36,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 1,
+      "firstGap": 2,
+      "recordBytes": 503
+    },
+    {
+      "bytes": 8388609,
+      "n": 2,
+      "prior": "all",
+      "window": 16,
+      "loss": "none",
+      "held": 2,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 0,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 0,
+        "replies": 1625,
+        "control": 36,
+        "checks": 12,
+        "machine": 2
+      },
+      "sourceBytes": 0,
+      "firstGap": null,
+      "recordBytes": 503
+    },
+    {
+      "bytes": 8388609,
+      "n": 2,
+      "prior": "none",
+      "window": 1,
+      "loss": "none",
+      "held": 0,
+      "calls": 2,
+      "counts": {
+        "reserve": 1,
+        "status": 3,
+        "parts": 2,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388609,
+        "replies": 1743,
+        "control": 36,
+        "checks": 18,
+        "machine": 2
+      },
+      "sourceBytes": 8388609,
+      "firstGap": 1,
+      "recordBytes": 503
+    },
+    {
+      "bytes": 8388609,
+      "n": 2,
+      "prior": "none",
+      "window": 1,
+      "loss": "part",
+      "held": 0,
+      "calls": 2,
+      "counts": {
+        "reserve": 1,
+        "status": 3,
+        "parts": 2,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388609,
+        "replies": 1720,
+        "control": 36,
+        "checks": 17,
+        "machine": 2
+      },
+      "sourceBytes": 8388609,
+      "firstGap": 1,
+      "recordBytes": 503
+    },
+    {
+      "bytes": 8388609,
+      "n": 2,
+      "prior": "none",
+      "window": 1,
+      "loss": "completion",
+      "held": 0,
+      "calls": 2,
+      "counts": {
+        "reserve": 1,
+        "status": 3,
+        "parts": 2,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388609,
+        "replies": 1194,
+        "control": 36,
+        "checks": 17,
+        "machine": 2
+      },
+      "sourceBytes": 8388609,
+      "firstGap": 1,
+      "recordBytes": 503
+    },
+    {
+      "bytes": 8388609,
+      "n": 2,
+      "prior": "none",
+      "window": 2,
+      "loss": "part",
+      "held": 0,
+      "calls": 2,
+      "counts": {
+        "reserve": 1,
+        "status": 3,
+        "parts": 2,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388609,
+        "replies": 1720,
+        "control": 36,
+        "checks": 17,
+        "machine": 2
+      },
+      "sourceBytes": 8388609,
+      "firstGap": 1,
+      "recordBytes": 503
+    },
+    {
+      "bytes": 25165831,
+      "n": 4,
+      "prior": "none",
+      "window": 16,
+      "loss": "none",
+      "held": 0,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 4,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 25165831,
+        "replies": 1710,
+        "control": 37,
+        "checks": 20,
+        "machine": 2
+      },
+      "sourceBytes": 25165831,
+      "firstGap": 1,
+      "recordBytes": 504
+    },
+    {
+      "bytes": 25165831,
+      "n": 4,
+      "prior": "first",
+      "window": 16,
+      "loss": "none",
+      "held": 3,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388608,
+        "replies": 1652,
+        "control": 37,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 8388608,
+      "firstGap": 1,
+      "recordBytes": 504
+    },
+    {
+      "bytes": 25165831,
+      "n": 4,
+      "prior": "last",
+      "window": 16,
+      "loss": "none",
+      "held": 3,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 7,
+        "replies": 1646,
+        "control": 37,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 7,
+      "firstGap": 4,
+      "recordBytes": 504
+    },
+    {
+      "bytes": 25165831,
+      "n": 4,
+      "prior": "alternate",
+      "window": 16,
+      "loss": "none",
+      "held": 2,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 2,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388615,
+        "replies": 1667,
+        "control": 37,
+        "checks": 16,
+        "machine": 2
+      },
+      "sourceBytes": 8388615,
+      "firstGap": 2,
+      "recordBytes": 504
+    },
+    {
+      "bytes": 25165831,
+      "n": 4,
+      "prior": "all",
+      "window": 16,
+      "loss": "none",
+      "held": 4,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 0,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 0,
+        "replies": 1631,
+        "control": 37,
+        "checks": 12,
+        "machine": 2
+      },
+      "sourceBytes": 0,
+      "firstGap": null,
+      "recordBytes": 504
+    },
+    {
+      "bytes": 25165831,
+      "n": 4,
+      "prior": "none",
+      "window": 1,
+      "loss": "none",
+      "held": 0,
+      "calls": 4,
+      "counts": {
+        "reserve": 1,
+        "status": 5,
+        "parts": 4,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 25165831,
+        "replies": 1959,
+        "control": 37,
+        "checks": 26,
+        "machine": 2
+      },
+      "sourceBytes": 25165831,
+      "firstGap": 1,
+      "recordBytes": 504
+    },
+    {
+      "bytes": 25165831,
+      "n": 4,
+      "prior": "none",
+      "window": 1,
+      "loss": "part",
+      "held": 0,
+      "calls": 4,
+      "counts": {
+        "reserve": 1,
+        "status": 5,
+        "parts": 4,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 25165831,
+        "replies": 1936,
+        "control": 37,
+        "checks": 25,
+        "machine": 2
+      },
+      "sourceBytes": 25165831,
+      "firstGap": 1,
+      "recordBytes": 504
+    },
+    {
+      "bytes": 25165831,
+      "n": 4,
+      "prior": "none",
+      "window": 1,
+      "loss": "completion",
+      "held": 0,
+      "calls": 4,
+      "counts": {
+        "reserve": 1,
+        "status": 5,
+        "parts": 4,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 25165831,
+        "replies": 1409,
+        "control": 37,
+        "checks": 25,
+        "machine": 2
+      },
+      "sourceBytes": 25165831,
+      "firstGap": 1,
+      "recordBytes": 504
+    },
+    {
+      "bytes": 25165831,
+      "n": 4,
+      "prior": "none",
+      "window": 2,
+      "loss": "part",
+      "held": 0,
+      "calls": 3,
+      "counts": {
+        "reserve": 1,
+        "status": 4,
+        "parts": 4,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 25165831,
+        "replies": 1853,
+        "control": 37,
+        "checks": 23,
+        "machine": 2
+      },
+      "sourceBytes": 25165831,
+      "firstGap": 1,
+      "recordBytes": 504
+    },
+    {
+      "bytes": 134217729,
+      "n": 17,
+      "prior": "none",
+      "window": 16,
+      "loss": "none",
+      "held": 0,
+      "calls": 2,
+      "counts": {
+        "reserve": 1,
+        "status": 3,
+        "parts": 17,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 134217729,
+        "replies": 2141,
+        "control": 38,
+        "checks": 48,
+        "machine": 2
+      },
+      "sourceBytes": 134217729,
+      "firstGap": 1,
+      "recordBytes": 506
+    },
+    {
+      "bytes": 134217729,
+      "n": 17,
+      "prior": "first",
+      "window": 16,
+      "loss": "none",
+      "held": 16,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388608,
+        "replies": 1691,
+        "control": 38,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 8388608,
+      "firstGap": 1,
+      "recordBytes": 506
+    },
+    {
+      "bytes": 134217729,
+      "n": 17,
+      "prior": "last",
+      "window": 16,
+      "loss": "none",
+      "held": 16,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 1,
+        "replies": 1685,
+        "control": 38,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 1,
+      "firstGap": 17,
+      "recordBytes": 506
+    },
+    {
+      "bytes": 134217729,
+      "n": 17,
+      "prior": "alternate",
+      "window": 16,
+      "loss": "none",
+      "held": 9,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 8,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 67108864,
+        "replies": 1838,
+        "control": 38,
+        "checks": 28,
+        "machine": 2
+      },
+      "sourceBytes": 67108864,
+      "firstGap": 2,
+      "recordBytes": 506
+    },
+    {
+      "bytes": 134217729,
+      "n": 17,
+      "prior": "all",
+      "window": 16,
+      "loss": "none",
+      "held": 17,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 0,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 0,
+        "replies": 1670,
+        "control": 38,
+        "checks": 12,
+        "machine": 2
+      },
+      "sourceBytes": 0,
+      "firstGap": null,
+      "recordBytes": 506
+    },
+    {
+      "bytes": 5368709120,
+      "n": 640,
+      "prior": "none",
+      "window": 16,
+      "loss": "none",
+      "held": 0,
+      "calls": 40,
+      "counts": {
+        "reserve": 1,
+        "status": 41,
+        "parts": 640,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 5368709120,
+        "replies": 66651,
+        "control": 39,
+        "checks": 1370,
+        "machine": 2
+      },
+      "sourceBytes": 5368709120,
+      "firstGap": 1,
+      "recordBytes": 508
+    },
+    {
+      "bytes": 5368709120,
+      "n": 640,
+      "prior": "first",
+      "window": 16,
+      "loss": "none",
+      "held": 639,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388608,
+        "replies": 4106,
+        "control": 39,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 8388608,
+      "firstGap": 1,
+      "recordBytes": 508
+    },
+    {
+      "bytes": 5368709120,
+      "n": 640,
+      "prior": "last",
+      "window": 16,
+      "loss": "none",
+      "held": 639,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 1,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 8388608,
+        "replies": 4106,
+        "control": 39,
+        "checks": 14,
+        "machine": 2
+      },
+      "sourceBytes": 8388608,
+      "firstGap": 640,
+      "recordBytes": 508
+    },
+    {
+      "bytes": 5368709120,
+      "n": 640,
+      "prior": "alternate",
+      "window": 16,
+      "loss": "none",
+      "held": 320,
+      "calls": 20,
+      "counts": {
+        "reserve": 1,
+        "status": 21,
+        "parts": 320,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 2684354560,
+        "replies": 46823,
+        "control": 39,
+        "checks": 690,
+        "machine": 2
+      },
+      "sourceBytes": 2684354560,
+      "firstGap": 2,
+      "recordBytes": 508
+    },
+    {
+      "bytes": 5368709120,
+      "n": 640,
+      "prior": "all",
+      "window": 16,
+      "loss": "none",
+      "held": 640,
+      "calls": 1,
+      "counts": {
+        "reserve": 1,
+        "status": 2,
+        "parts": 0,
+        "finish": 1,
+        "metadata": 1
+      },
+      "metrics": {
+        "input": 0,
+        "replies": 4085,
+        "control": 39,
+        "checks": 12,
+        "machine": 2
+      },
+      "sourceBytes": 0,
+      "firstGap": null,
+      "recordBytes": 508
+    }
+  ],
+  "elapsedMs": 71628,
+  "heapLimit": 67108864,
+  "processPeakKiB": 185728
+}

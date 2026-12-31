@@ -1,4 +1,4 @@
-// Native Accounts pages share the React app's interaction code. Build independent entry points so ordinary navigation never loads React or WebGL.
+// Embed the same Apollo theme, symbols and native pages as a service or a single Worker module.
 import { build } from "esbuild";
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -31,23 +31,11 @@ for (const [name, component] of Object.entries(symbols)) {
   const svg = renderToStaticMarkup(createElement(design[component], { size: 18, "aria-hidden": true }));
   assets["apollo/" + name + ".svg"] = svg.includes("xmlns=") ? svg : svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ');
 }
-for (const [name, entry, licenses] of [
-  ["feedback","accounts.ts",["web-haptics"]],
-]) {
-  const notices = await Promise.all(licenses.map(pkg => source("node_modules/"+pkg+"/LICENSE")));
-  const result = await build({
-    entryPoints: [resolve(web, "src/lib/feedback",entry)], bundle:true, format:"esm", target:"es2022",
-    minify:true, legalComments:"inline", jsx:"automatic", write:false,
-    banner: {js:"/*!\n" + notices.join("\n") + "\n*/"},
-    define: {"process.env.NODE_ENV":'"production"'},
-  });
-  assets[name+".js"] = result.outputFiles[0].text;
-}
 assets["navigation.css"] = [
-  await readFile(resolve(accounts,"src/navigation.css"),"utf8"),
+  ".ad-symbol{display:inline-flex;flex:none;width:18px;height:18px;background:currentColor;mask:center/contain no-repeat}",
   ...Object.keys(symbols).map(name => `.ad-symbol[data-symbol="${name}"]{mask-image:url(/assets/apollo/${name}.svg)}`),
 ].join("\n");
-assets["feedback.css"] = await source("src/lib/feedback/accounts.css");
+
 
 // A module upload may have no Workers Assets binding. Package the public
 // dependencies of both Accounts and the dashboard with the generated assets.
@@ -56,13 +44,13 @@ if (process.argv[2] === "--worker") {
   await mkdir(dirname(outfile),{recursive:true});
   const types = {css:"text/css",js:"text/javascript",txt:"text/plain",woff2:"font/woff2",png:"image/png",svg:"image/svg+xml",webp:"image/webp"};
   const files = {};
-  const paths = ["auth.css","base.css","console.css","platform.css","auth.js","tabs.js",
+  const paths = ["apollo.css","account.css","account.js","identity.css","identity.js","tabs.js",
     ...Object.keys(assets),"fonts/Inter-LICENSE.txt"].map(name=>"/assets/"+name);
   paths.push("/brand-mark-96.png");
   if (process.argv.includes("--company")) {
     // Only ship the application and its public design assets. No preview entry points.
     const names = ["company.js","company.css","chart.css","poggle.png","admetos.png",
-      "Bklit-LICENSE.txt","Inter-LICENSE.txt"];
+      "Bklit-LICENSE.txt","Inter-LICENSE.txt","Bencho-MIT.txt"];
     for (const [folder, ext] of [["marks",".svg"]]) {
       const entries = await readdir(resolve(accounts,"../../company",folder));
       names.push(...entries.filter(name=>name.endsWith(ext)).sort());

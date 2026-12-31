@@ -1,4 +1,7 @@
-import { AGENT_TOKEN_HEADER, EventEnvelope, MAX_INLINE_DATA_BYTES, dataBytes, type EventEnvelopeInput } from "@admetos/contracts";
+import { credential, privateJson } from "./private-json.js";
+import { serviceBase } from "./request-base.js";
+import { isObject } from "./json.js";
+import { AGENT_TOKEN_HEADER, EventEnvelope, MAX_INLINE_DATA_BYTES, RECORD_VIEW_PATH, RECORD_VIEW_SCHEMA, dataBytes, type EventEnvelopeInput } from "@admetos/contracts";
 
 /** Time-sortable id: 48-bit ms timestamp + 80 random bits, Crockford base32 (ULID layout). */
 const B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -74,23 +77,40 @@ export interface PublishOptions {
 /** Thin client for the event bus. Publishing is idempotent on event id. */
 export function eventsClient(opts: EventsClientOptions) {
   const doFetch = opts.fetch ?? fetch;
-  const token = async () => (typeof opts.token === "string" ? opts.token : opts.token());
+  const base = serviceBase(opts.baseUrl);
+  const token = opts.token;
   return {
     async publish(events: EventEnvelope | EventEnvelope[], options: PublishOptions = {}): Promise<{ accepted: string[] }> {
       const batch = Array.isArray(events) ? events : [events];
-      const headers: Record<string, string> = { authorization: `Bearer ${await token()}`, "content-type": "application/json" };
+      const views = batch.some(e => e.dataschema === RECORD_VIEW_SCHEMA);
+      if (views && (options.agentToken !== undefined || batch.some(e => e.dataschema !== RECORD_VIEW_SCHEMA))) {
+        throw new TypeError("Use a separate machine publication for complete views");
+      }
+      const headers: Record<string, string> = { "content-type": "application/json" };
       if (options.agentToken !== undefined) {
         if (!options.agentToken) throw new Error("agentToken is empty");
+        if (!credential(options.agentToken)) throw new TypeError("Invalid agent token");
         headers[AGENT_TOKEN_HEADER] = options.agentToken;
       }
-      const res = await doFetch(`${opts.baseUrl}/v1/events`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ events: batch }),
-        signal: AbortSignal.timeout(10000),
+      const ids = batch.map((e) => e.id);
+      const { status, data } = await privateJson(doFetch, base + (views ? RECORD_VIEW_PATH : "/v1/events"), {
+        method: "POST", headers, body: JSON.stringify({ events: batch }),
+      }, 256 * 1024, 10_000, { bearer: token });
+      if (status < 200 || status >= 300) {
+        // The bus sometimes includes input in its diagnostics. Retain only
+        // a known classification and the status.
+        const detail = status === 401 && data.error === "invalid agent token" ? " invalid agent token" : "";
+        throw new Error(`publish failed: ${status}${detail}`);
+      }
+      const { accepted, deduplicated } = data;
+      const matches = Array.isArray(accepted) && accepted.length === ids.length && ids.every((id, index) => {
+        const received = accepted[index];
+        return typeof received === "string" && received.length > 0 && (id === received ||
+          (!views && isObject(deduplicated) && Object.hasOwn(deduplicated, id) && deduplicated[id] === received));
       });
-      if (!res.ok) throw new Error(`publish failed: ${res.status} ${await res.text()}`);
-      return (await res.json()) as { accepted: string[] };
+      if (views && (data.viewVersion !== 1 || !matches)) throw new Error("Missing complete view acknowledgement");
+      if (!matches) throw new Error("Missing event acknowledgement");
+      return data as { accepted: string[] };
     },
   };
 }

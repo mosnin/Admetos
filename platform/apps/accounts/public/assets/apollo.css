@@ -1,0 +1,65 @@
+/*! Apollo Design · Orbit · 00bdc7e27483
+ * Native CSS adaptation of packages/orbit/src/tokens for Admetos.
+ * Apache-2.0. See THIRD_PARTY_NOTICES.md. */
+:root {
+  color-scheme:light dark;
+  --font-ui:var(--ui-font,Inter,system-ui,sans-serif);
+  --font-head:var(--ui-display,InterDisplay,Inter,system-ui,sans-serif);
+  --font-num:var(--font-ui);
+  --font-mono:var(--ui-mono,GeistMono,ui-monospace,monospace);
+  --orbit-hairline:1px;
+  --orbit-weight:500;
+  --orbit-secondary:.6;
+  --orbit-tertiary:.3;
+  --orbit-supporting:.74;
+  --orbit-pace:180ms;
+  --orbit-curve:cubic-bezier(.2,0,0,1);
+  --aui-font:var(--font-ui);
+  --aui-font-mono:var(--font-mono);
+  --aui-mono:var(--font-mono);
+  --aui-ink:light-dark(#000,#fff);
+  --aui-muted:light-dark(rgb(60 60 67/var(--orbit-secondary)),rgb(235 235 245/var(--orbit-secondary)));
+  --aui-support:light-dark(rgb(60 60 67/var(--orbit-supporting)),rgb(235 235 245/var(--orbit-supporting)));
+  --aui-placeholder:light-dark(rgb(60 60 67/var(--orbit-tertiary)),rgb(235 235 245/var(--orbit-tertiary)));
+  --aui-primary:var(--aui-ink);
+  --aui-on-primary:light-dark(#fff,#000);
+  --aui-surface:light-dark(#fff,#1c1c1e);
+  --aui-subtle:light-dark(oklch(.985 .002 247.839),hsl(0 0% 6.5%));
+  --aui-border:light-dark(oklch(.928 .006 264.531),hsl(0 0% 13%));
+  --aui-border-strong:light-dark(rgb(60 60 67/.29),rgb(84 84 88/.65));
+  --aui-radius-sm:8px;
+  --aui-radius:12px;
+  --aui-radius-lg:16px;
+  --aui-radius-xl:32px;
+  --aui-shadow-card:0 0 0 var(--orbit-hairline) var(--aui-border),0 1px 2px rgb(0 0 0/.05);
+  --aui-shadow-popover:0 0 20px rgb(0 0 0/.04),0 0 5px rgb(0 0 0/.06);
+  --aui-info:light-dark(oklch(.511 .262 276.966),oklch(.785 .115 274.713));
+  --aui-focus:var(--aui-info);
+  --aui-danger:light-dark(oklch(.444 .177 26.899),oklch(.885 .062 18.334));
+  --aui-warning:light-dark(oklch(.473 .137 46.201),oklch(.924 .12 95.746));
+  --aui-success:light-dark(oklch(.432 .095 166.913),oklch(.905 .093 164.15));
+  --aui-info-soft:light-dark(oklch(.962 .018 272.314),oklch(.257 .09 281.288));
+  --aui-danger-soft:light-dark(oklch(.971 .013 17.38),oklch(.258 .092 26.042));
+  --aui-success-soft:light-dark(oklch(.979 .021 166.113),oklch(.262 .051 172.552));
+  --aui-warning-soft:light-dark(oklch(.987 .022 95.277),oklch(.279 .077 45.635));
+  --workspace-medium:var(--orbit-weight);
+  --workspace-page:var(--aui-subtle);
+  --workspace-popover:light-dark(white,#2c2c2e);
+  --workspace-background:var(--aui-on-primary);
+  --workspace-hover:color-mix(in srgb,var(--aui-ink) 5%,transparent);
+  --workspace-selected:color-mix(in srgb,var(--aui-ink) 8%,transparent);
+  --ink:var(--aui-ink);
+  --fill-on:var(--aui-ink);
+  --mute:var(--aui-muted);
+  --ink-4:var(--aui-placeholder);
+  --pane-edge:var(--aui-border-strong);
+  --card:var(--aui-surface);
+  --pop:var(--workspace-popover);
+  --signal:var(--aui-info);
+  --danger:var(--aui-danger);
+  --success:var(--aui-success);
+}
+:root[data-theme=dark],:root.dark{color-scheme:dark}
+:root[data-theme=light],:root.light{color-scheme:light}
+@media (prefers-contrast:more){:root{--orbit-secondary:.8;--orbit-tertiary:.5;--orbit-supporting:.9;--aui-border:var(--aui-border-strong)}}
+@media (prefers-reduced-motion:reduce){:root{--orbit-pace:0ms}}

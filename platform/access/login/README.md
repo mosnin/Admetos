@@ -1,3 +1,3 @@
 # Admetos sign-in
 
-Run `npm run build` in this directory and publish `dist/worker.mjs` with the existing access routes, `EDGE` service and registered `CLIENT_ID`. Publish Accounts and its Apollo assets together. Accounts renders the login forms and owns identity, provider choices, cookies and redirects. The access worker narrows workspace selection for the registered Poggle callback.
+Build the access Worker with `node build.mjs`. Deploy `dist/worker.mjs` with the existing EDGE and CLIENT_ID bindings. Accounts delivers the form, styles, code entry, human check and session. The Worker preserves the existing personal workspace picker for Poggle.

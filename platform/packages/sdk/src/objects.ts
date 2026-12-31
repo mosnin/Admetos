@@ -9,8 +9,10 @@ import {
   type Actor,
   type EventEnvelope,
   type ObjectCard,
-  type UniversalKind,
+  UniversalKind, parseUrn,
 } from "@admetos/contracts";
+import { privateJson, privateAddress } from "./private-json.js";
+import { serviceBase } from "./request-base.js";
 import { createEvent, type NewEvent } from "./events.js";
 
 /**
@@ -104,11 +106,17 @@ export async function resolveUrn(
   target: string,
   opts: { issuer?: string; fetch?: typeof fetch } = {},
 ): Promise<{ urn: string; app: string; kind: string; is: UniversalKind; url: string } | null> {
-  const issuer = (opts.issuer ?? ADMETOS_ISSUER).replace(/\/+$/, "");
-  const res = await (opts.fetch ?? fetch)(`${issuer}/v1/resolve?urn=${encodeURIComponent(ObjectUrn.parse(target))}`, { signal: AbortSignal.timeout(10000) });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`resolve failed: ${res.status}`);
-  return (await res.json()) as { urn: string; app: string; kind: string; is: UniversalKind; url: string };
+  const issuer = serviceBase(opts.issuer ?? ADMETOS_ISSUER);
+  const urn = ObjectUrn.parse(target);
+  const resource = parseUrn(urn)!;
+  const { status, data } = await privateJson(opts.fetch ?? fetch, `${issuer}/v1/resolve?urn=${encodeURIComponent(urn)}`, {}, 64 * 1024);
+  if (status === 404) return null;
+  if (status !== 200) throw new Error(`resolve failed: ${status}`);
+  const kind = UniversalKind.safeParse(data.is);
+  if (data.urn !== urn || data.app !== resource.app || data.kind !== resource.kind || !kind.success) {
+    throw new Error("Invalid resolver response");
+  }
+  return { urn, app: resource.app, kind: resource.kind, is: kind.data, url: privateAddress(data.url).href };
 }
 
 function defined<T extends object>(o: T): Partial<T> {

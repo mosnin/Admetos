@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "inventory": {
+      "type": "object",
+      "properties": {
+        "archiveVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"
+        },
+        "orgId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "snapshotId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"
+        },
+        "kinds": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,39}$"
+              },
+              "is": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "organization",
+                  "agent",
+                  "work",
+                  "document",
+                  "thread",
+                  "message",
+                  "meeting",
+                  "run",
+                  "file",
+                  "claim"
+                ]
+              },
+              "schemaVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "live": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "deleted": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "kind",
+              "is",
+              "schemaVersion",
+              "live",
+              "deleted"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "archiveVersion",
+        "appId",
+        "orgId",
+        "snapshotId",
+        "kinds"
+      ],
+      "additionalProperties": false
+    },
+    "bytes": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "recordsDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "inventory",
+    "bytes",
+    "digest",
+    "recordsDigest"
+  ],
+  "additionalProperties": false
+}

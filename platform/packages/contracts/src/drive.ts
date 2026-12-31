@@ -1,5 +1,5 @@
 import type { FilesCommand, FilesContext, FilesReply } from "./file-actions.js";
-import { z } from "zod";
+import * as z from "zod";
 import { AgentId } from "./ids.js";
 import type { ToolPolicyDeclaration } from "./policy.js";
 import { HELD_CALL_TTL_SECONDS } from "./approvals.js";

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, decodeJwt, jwtVerify, type JSONWebKeySet } from "jose";
 import { MCP_AUDIENCE, POLICY_AUDIENCE, POLICY_SCOPE, type ToolPolicyDeclaration } from "@admetos/contracts";
 import { mintAgentToken } from "@admetos/sdk";
+import { approveTools } from "../src/installations.js";
 import { installFirstPartyApp } from "../src/clients.js";
 import { ISSUER, manifest, operatorBrowser, org, register, registerThroughPage, setup, tokenRequest } from "./helpers.js";
 
@@ -41,7 +42,10 @@ async function world() {
   const tools = async () => {
     const res = await env.app.request(`${ISSUER}/mcp/apps`, { headers: { authorization: `Bearer ${token}` } });
     const json = (await res.json()) as { apps: { id: string; tools: ToolPolicyDeclaration[] }[] };
-    return json.apps.find((a) => a.id === "warehouse")!.tools;
+    const view = json.apps.find((a) => a.id === "warehouse")!;
+    const one = await env.app.request(`${ISSUER}/mcp/apps?app=warehouse`, { headers: { authorization: `Bearer ${token}` } });
+    expect((await one.json() as { apps: unknown[] }).apps).toEqual([view]);
+    return view.tools;
   };
   const reregister = (next: ToolPolicyDeclaration[]) => registerThroughPage(env, dbManifest(next), { browser: operator });
   const audit = (action: string) =>
@@ -51,6 +55,27 @@ async function world() {
 }
 
 describe("tool declarations are pinned to the installation (ADR 0026)", () => {
+  it("leaves the next installation's tools alone if the old review completes after reinstall", async () => {
+    const w = await world();
+    await w.reregister([...INSTALLED, { name: "list_views", effect: "read" }]);
+    const digest = /name="digest" value="([^"]+)"/.exec(await w.orgPage())![1]!;
+    const db = (await w.env.auth.$context).adapter;
+    const changed = new Proxy(db, {
+      get(target, key) {
+        if (key !== "update") return Reflect.get(target, key);
+        return (input: Parameters<typeof db.update>[0]) => {
+          const update = w.env.sqlite.prepare("UPDATE appInstallation SET status=? WHERE appId='warehouse' AND organizationId=?");
+          update.run("removed", w.acme.id);
+          update.run("active", w.acme.id);
+          return target.update(input);
+        };
+      },
+    });
+    expect(await approveTools(changed, { orgId: w.acme.id, appId: "warehouse", by: w.acme.owner.id, digest }))
+      .toEqual({ ok: false, reason: "stale" });
+    expect(await w.tools()).toEqual(INSTALLED);
+  });
+
   it("a relabel from destructive to read changes nothing the gateway sees until an admin approves it", async () => {
     const w = await world();
     expect(await w.tools()).toEqual(INSTALLED);

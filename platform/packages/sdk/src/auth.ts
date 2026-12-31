@@ -1,19 +1,26 @@
-import { jwtVerify, type JWTVerifyGetKey } from "jose";
+import { AdmetosError } from "./http.js";
+import { credential, privateAddress } from "./private-json.js";
+import { serviceBase, waitForRetry, withDeadline } from "./request-base.js";
+import { issuerAddress, oauthError, oauthJson, requestedScopes, tokenResult, validAgentScopes, withinRequest } from "./token-response.js";
+import { errors, jwtVerify, type JWTVerifyGetKey, type JWTVerifyOptions } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
   ADMETOS_ISSUER,
+  AGENT_AUTHORITY_APP,
   AGENT_TOKEN_GRANT,
   AGENT_TOKEN_TTL_SECONDS,
   AccessTokenClaims,
   AgentTokenClaims,
   EVENTS_AUDIENCE,
   LogoutTokenClaims,
+  Sha256Ref,
   TOKEN_EXCHANGE_GRANT,
   hasScope,
   isAgentToken,
   type Scope,
 } from "@admetos/contracts";
-import { sharedIssuerKeys } from "./jwks.js";
+import { assertKeyActive, retireVerifierKey, sharedIssuerKeys, verificationKeys } from "./jwks.js";
+import { basicAuth, machineForm } from "./oauth.js";
 
 export { EVENTS_AUDIENCE };
 export { forgetRetiredKey, issuerKeys, JWKS_CACHE_MAX_AGE_MS, JWKS_COOLDOWN_MS, type IssuerKeys } from "./jwks.js";
@@ -24,7 +31,16 @@ export { forgetRetiredKey, issuerKeys, JWKS_CACHE_MAX_AGE_MS, JWKS_COOLDOWN_MS, 
  * different issuer keeps working. These helpers only remove boilerplate.
  */
 
+function tolerance(seconds = 30) {
+  if (!Number.isInteger(seconds) || seconds < 0 || seconds > 30) {
+    throw new TypeError("Expected a clock tolerance of 0–30 seconds");
+  }
+  return seconds;
+}
+
 export interface AdmetosAuthOptions {
+  /** Bound verifier clock skew to 0–30 seconds. The platform default is 30 (ADR 0028). */
+  clockToleranceSeconds?: number;
   issuer?: string;
   /**
    * The access-token audience this resource server accepts:
@@ -53,23 +69,45 @@ const BARE_APP_ID = /^[a-z][a-z0-9-]*[a-z0-9]$/;
 function accessAudience(audience: string): string;
 function accessAudience(audience: string | string[]): string | string[];
 function accessAudience(audience: string | string[]): string | string[] {
-  const one = (a: string) => (BARE_APP_ID.test(a) ? appAudience(a) : a);
+  const one = (a: string) => {
+    if (typeof a !== "string" || !a.trim()) throw new TypeError("Expected a token audience");
+    return BARE_APP_ID.test(a) ? appAudience(a) : a;
+  };
+  if (Array.isArray(audience) && !audience.length) throw new TypeError("Expected a token audience");
   return Array.isArray(audience) ? audience.map(one) : one(audience);
+}
+
+async function checkedJwt(token: string, keys: JWTVerifyGetKey, options: JWTVerifyOptions) {
+  if (typeof token !== "string" || token.length > 32 * 1024) throw new Error("invalid token");
+  try {
+    const result = await jwtVerify(token, verificationKeys(keys), options);
+    assertKeyActive(keys, result.protectedHeader.kid);
+    return result;
+  } catch (error) {
+    // JOSE claim validation errors can carry the entire decoded payload.
+    if (error instanceof errors.JWTClaimValidationFailed && error.claim === "typ") throw new Error("invalid token type (typ)");
+    throw new Error("invalid token");
+  }
 }
 
 export function admetosVerifier(opts: AdmetosAuthOptions) {
   const issuer = opts.issuer ?? ADMETOS_ISSUER;
+  const clockTolerance = tolerance(opts.clockToleranceSeconds);
   const jwks = opts.jwks ?? sharedIssuerKeys(issuer);
   const audience = accessAudience(opts.audience);
-  const logoutAudience = opts.clientId ?? opts.audience;
+  const logoutAudience = opts.clientId ?? (Array.isArray(opts.audience) ? [...opts.audience] : opts.audience);
+  if (!logoutAudience.length) throw new TypeError("Expected a logout audience");
 
   return {
     /**
      * Refuse a retired signing key's kid at once (`forgetRetiredKey(event, verifier)`
-     * does this for `signing_key.retired`). A no-op for an injected key set without `forget`.
+     * does this for `signing_key.retired`). The refusal follows the resolver
+     * object across SDK verifiers, even when it has no cache eviction hook.
+     * After retirement, that resolver must return only keys bound to the
+     * verified header's `kid`. Tokens without an id are then refused.
      */
     forget(kid: string): void {
-      if ("forget" in jwks && typeof jwks.forget === "function") (jwks as { forget(kid: string): void }).forget(kid);
+      retireVerifierKey(jwks, kid);
     },
     /**
      * Verify an access token offline against the issuer's JWKS: a person's
@@ -77,38 +115,50 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
      * agents may call verifies them with `verifyAgentToken`.
      */
     async verifyAccessToken(token: string, needs: Scope[] = []): Promise<AccessTokenClaims> {
-      const { payload } = await jwtVerify(token, jwks, {
+      const { payload } = await checkedJwt(token, jwks, {
         issuer,
         audience,
         algorithms: ["EdDSA", "ES256", "RS256"],
-        clockTolerance: 30,
+        clockTolerance,
         // RFC 9068: an access token says so. A JWT without a typ (or with any other) is not one.
         typ: "at+jwt",
       });
-      if (isAgentToken(payload as { sub?: unknown; org?: { role?: unknown } })) throw new Error("agent token where a person or app is required");
-      const claims = AccessTokenClaims.parse(payload);
-      for (const s of needs) if (!hasScope(claims.scope, s)) throw new Error(`missing scope ${s}`);
+      if (Object.hasOwn(payload, "agent") || isAgentToken(payload as { sub?: unknown; org?: { role?: unknown } })) throw new Error("agent token where a person or app is required");
+      // Bound the recursive actor claim before validation, matching the policy
+      // principal's ten-hop limit. A standard access token has no actor chain.
+      let actor: unknown = payload.act;
+      for (let depth = 0; actor !== undefined; depth++) {
+        if (depth >= 10 || !actor || typeof actor !== "object") throw new Error("invalid actor chain");
+        actor = (actor as { act?: unknown }).act;
+      }
+      const parsed = AccessTokenClaims.safeParse(payload);
+      if (!parsed.success || parsed.data.iat > Math.floor(Date.now() / 1000) + clockTolerance ||
+          parsed.data.exp <= parsed.data.iat) throw new Error("invalid access token");
+      const claims = parsed.data;
+      for (const s of needs) if (!hasScope(claims.scope, s)) throw new Error("missing scope");
       return claims;
     },
     /** Verify an OIDC back-channel logout token. Returns the sid/sub to end. */
     async verifyLogoutToken(token: string): Promise<LogoutTokenClaims> {
-      const { payload } = await jwtVerify(token, jwks, {
+      const { payload } = await checkedJwt(token, jwks, {
         issuer,
         audience: logoutAudience,
         algorithms: ["EdDSA", "ES256", "RS256"],
-        clockTolerance: 30,
+        clockTolerance,
         maxTokenAge: "5m",
         typ: "logout+jwt",
       });
       if ("nonce" in payload) throw new Error("logout token must not carry a nonce");
-      return LogoutTokenClaims.parse(payload);
+      const parsed = LogoutTokenClaims.safeParse(payload);
+      if (!parsed.success || !parsed.data.jti) throw new Error("invalid logout token");
+      return parsed.data;
     },
   };
 }
 
 /**
  * Verify an agent token offline (ADR 0011): signed by the issuer's JWKS,
- * `typ: at+jwt`, this app's audience alone, unexpired, no longer-lived than
+ * `typ: at+jwt`, this app's audience alone, live within clock tolerance, no longer-lived than
  * agent tokens are issued for, and shaped as an agent's (`sub` = `agent:<id>`,
  * `org.role` = `agent`). Anything else, a person's token included, is refused.
  * Filter every query by `claims.org.id`, and key agent profiles by
@@ -122,25 +172,32 @@ export async function verifyAgentToken(
     audience: string;
     jwks?: JWTVerifyGetKey;
     needs?: Scope[];
+    /** Bound verifier clock skew to 0–30 seconds, default 30. */
+    clockToleranceSeconds?: number;
   },
 ): Promise<AgentTokenClaims> {
   const issuer = opts.issuer ?? ADMETOS_ISSUER;
+  const clockTolerance = tolerance(opts.clockToleranceSeconds);
   const jwks = opts.jwks ?? sharedIssuerKeys(issuer);
-  const { payload, protectedHeader } = await jwtVerify(token, jwks, {
+  const { payload, protectedHeader } = await checkedJwt(token, jwks, {
     issuer,
     audience: accessAudience(opts.audience),
     algorithms: ["EdDSA", "ES256", "RS256"],
-    clockTolerance: 30,
+    clockTolerance,
     typ: "at+jwt",
   });
-  if (typeof payload.exp !== "number" || typeof payload.iat !== "number" || payload.exp - payload.iat > AGENT_TOKEN_TTL_SECONDS) {
+  if (typeof payload.exp !== "number" || typeof payload.iat !== "number" ||
+      payload.iat > Math.floor(Date.now() / 1000) + clockTolerance || payload.exp <= payload.iat ||
+        payload.exp - payload.iat > AGENT_TOKEN_TTL_SECONDS) {
     throw new Error("agent token lifetime out of bounds");
   }
   if (protectedHeader.typ?.toLowerCase() !== "at+jwt") throw new Error("not an access token");
   const parsed = AgentTokenClaims.safeParse(payload);
-  if (!parsed.success) throw new Error("not an agent token");
+  if (!parsed.success || parsed.data.app !== AGENT_AUTHORITY_APP ||
+      parsed.data.org.teams || parsed.data.org.membershipVersion !== undefined ||
+      parsed.data.org.installation || !validAgentScopes(parsed.data.scope)) throw new Error("not an agent token");
   const claims = parsed.data;
-  for (const s of opts.needs ?? []) if (!hasScope(claims.scope, s)) throw new Error(`missing scope ${s}`);
+  for (const s of opts.needs ?? []) if (!hasScope(claims.scope, s)) throw new Error("missing scope");
   return claims;
 }
 
@@ -188,7 +245,7 @@ export async function mintAgentToken(opts: {
     agent_name: opts.agent.name,
     resource,
   });
-  if (opts.scopes?.length) body.set("scope", opts.scopes.join(" "));
+  if (opts.scopes !== undefined) body.set("scope", requestedScopes(opts.scopes, TokenRequestError));
   const headers: Record<string, string> = {
     "content-type": "application/x-www-form-urlencoded",
     accept: "application/json",
@@ -224,12 +281,12 @@ export function authorizeUrl(opts: {
   /** The app's manifest id; requests an access token bound to `appAudience(appId)`. */
   appId?: string;
 }): string {
-  const url = new URL(`${opts.issuer ?? ADMETOS_ISSUER}/oauth2/authorize`);
+  const url = new URL(`${serviceBase(opts.issuer ?? ADMETOS_ISSUER)}/oauth2/authorize`);
   url.search = new URLSearchParams({
     response_type: "code",
     client_id: opts.clientId,
     redirect_uri: opts.redirectUri,
-    scope: opts.scopes.join(" "),
+    scope: requestedScopes(opts.scopes, TypeError),
     state: opts.state,
     nonce: opts.nonce,
     code_challenge: opts.codeChallenge,
@@ -294,55 +351,88 @@ export async function deviceLogin(opts: {
   sleep?: (ms: number) => Promise<void>;
   signal?: AbortSignal;
 }): Promise<DeviceTokens> {
-  const issuer = opts.issuer ?? ADMETOS_ISSUER;
+  const scope = requestedScopes(opts.scopes, DeviceLoginError);
+  const expected = opts.issuer ?? ADMETOS_ISSUER;
+  const issuer = issuerAddress(expected, DeviceLoginError);
+  const origin = new URL(issuer).origin;
   const doFetch = opts.fetch ?? fetch;
-  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-
-  const discovery = await doFetch(`${issuer}/.well-known/openid-configuration`, { signal: opts.signal });
-  if (!discovery.ok) throw new DeviceLoginError("discovery_failed", `HTTP ${discovery.status}`);
-  const meta = (await discovery.json()) as { device_authorization_endpoint?: string; token_endpoint?: string };
-  if (!meta.device_authorization_endpoint || !meta.token_endpoint) throw new DeviceLoginError("unsupported", "issuer does not offer the device grant");
-
-  const form = (fields: Record<string, string>) => ({
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-    body: new URLSearchParams(fields).toString(),
-    signal: opts.signal,
-  });
-
-  const start = await doFetch(meta.device_authorization_endpoint, form({
-    client_id: opts.clientId,
-    scope: opts.scopes.join(" "),
-    ...(opts.appId ? { resource: appAudience(opts.appId) } : {}),
-  }));
-  const code = (await start.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!start.ok || typeof code.device_code !== "string" || typeof code.user_code !== "string" || typeof code.verification_uri !== "string") {
-    throw new DeviceLoginError(typeof code.error === "string" ? code.error : "invalid_response", typeof code.error_description === "string" ? code.error_description : undefined);
-  }
-  const expiresIn = typeof code.expires_in === "number" ? code.expires_in : 600;
-  await opts.prompt({
-    userCode: code.user_code,
-    verificationUri: code.verification_uri,
-    ...(typeof code.verification_uri_complete === "string" ? { verificationUriComplete: code.verification_uri_complete } : {}),
-    expiresIn,
-  });
-
-  let interval = (typeof code.interval === "number" ? code.interval : 5) * 1000;
-  const deadline = Date.now() + expiresIn * 1000;
-  while (Date.now() < deadline) {
-    await sleep(interval);
-    const res = await doFetch(meta.token_endpoint, form({ grant_type: DEVICE_CODE_GRANT_TYPE, device_code: code.device_code, client_id: opts.clientId }));
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (res.ok && typeof body.access_token === "string") return body as unknown as DeviceTokens;
-    const error = typeof body.error === "string" ? body.error : `http_${res.status}`;
-    if (error === "authorization_pending") continue;
-    if (error === "slow_down") {
-      interval += 5000;
-      continue;
+  const endpoint = (value: unknown) => {
+    try {
+      return privateAddress(value, origin).href;
+    } catch {
+      throw new DeviceLoginError("invalid_endpoint");
     }
-    throw new DeviceLoginError(error, typeof body.error_description === "string" ? body.error_description : undefined);
+  };
+  const discovery = await oauthJson(DeviceLoginError, doFetch, issuer + "/.well-known/openid-configuration", {
+    headers: { accept: "application/json" }, signal: opts.signal,
+  });
+  if (discovery.status !== 200) throw new DeviceLoginError("discovery_failed");
+  const meta = discovery.data;
+  if (meta.issuer !== expected) throw new DeviceLoginError("invalid_issuer");
+  if (!meta.device_authorization_endpoint || !meta.token_endpoint) throw new DeviceLoginError("unsupported");
+  const startUrl = endpoint(meta.device_authorization_endpoint);
+  const tokenUrl = endpoint(meta.token_endpoint);
+  const post = (url: string, fields: Record<string, string>, signal?: AbortSignal) =>
+    oauthJson(DeviceLoginError, doFetch, url, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body: new URLSearchParams(fields).toString(),
+      signal,
+    });
+  const start = await post(startUrl, {
+    client_id: opts.clientId, scope,
+    ...(opts.appId ? { resource: appAudience(opts.appId) } : {}),
+  }, opts.signal);
+  const code = start.data;
+  if (start.status !== 200 || Object.hasOwn(code, "error")) throw new DeviceLoginError(oauthError(start.status, code));
+  const { device_code: deviceCode, user_code: userCode, expires_in: expiresIn, interval = 5 } = code;
+  if (expiresIn === 0) throw new DeviceLoginError("expired_token");
+  if (!credential(deviceCode) || !credential(userCode) || userCode.length > 128 ||
+      typeof expiresIn !== "number" || !Number.isSafeInteger(expiresIn) || expiresIn < 1 || expiresIn > 3600 ||
+      typeof interval !== "number" || !Number.isSafeInteger(interval) || interval < 1 || interval > 3600) {
+    throw new DeviceLoginError("invalid_response");
   }
-  throw new DeviceLoginError("expired_token", "the device code expired before it was approved");
+  const verificationUri = endpoint(code.verification_uri);
+  const complete = code.verification_uri_complete === undefined ? undefined : endpoint(code.verification_uri_complete);
+  // The prompt and every wait consume the original code's lifetime. Also
+  // account for requested delays when an injected test clock doesn't tick.
+  const lifetime = expiresIn * 1000;
+  const expiry = Date.now() + lifetime;
+  try {
+    return await withDeadline(lifetime, opts.signal, async (signal) => {
+      await opts.prompt({ userCode, verificationUri, ...(complete ? { verificationUriComplete: complete } : {}), expiresIn });
+      let delay = interval * 1000;
+      let budget = lifetime;
+      while (delay < budget && Date.now() + delay < expiry) {
+        signal.throwIfAborted();
+        if (opts.sleep) await opts.sleep(delay);
+        else await waitForRetry(delay, signal);
+        signal.throwIfAborted();
+        budget -= delay;
+        if (Date.now() >= expiry) break;
+        const { status, data } = await post(tokenUrl, {
+          grant_type: DEVICE_CODE_GRANT_TYPE, device_code: deviceCode, client_id: opts.clientId,
+        }, signal);
+        if (Date.now() >= expiry) break;
+        const tokens = status === 200 && tokenResult(data, DEVICE_CODE_GRANT_TYPE, true);
+        if (tokens) {
+          if (!withinRequest(tokens.scope, scope)) throw new DeviceLoginError("invalid_response");
+          return tokens;
+        }
+        const error = oauthError(status, data);
+        if (status === 400 && error === "authorization_pending") continue;
+        if (status === 400 && error === "slow_down") {
+          delay += 5000;
+          continue;
+        }
+        throw new DeviceLoginError(error);
+      }
+      throw new DeviceLoginError("expired_token");
+    });
+  } catch (error) {
+    if (error instanceof AdmetosError) throw new DeviceLoginError(error.code === "aborted" ? "aborted" : "expired_token");
+    throw error;
+  }
 }
 
 export interface BusTokens {
@@ -387,7 +477,7 @@ export async function busToken(opts: {
   signal?: AbortSignal;
 }): Promise<BusTokens> {
   const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: opts.refreshToken, resource: EVENTS_AUDIENCE });
-  if (opts.scopes?.length) body.set("scope", opts.scopes.join(" "));
+  if (opts.scopes !== undefined) body.set("scope", requestedScopes(opts.scopes, TokenRequestError));
   const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
   if (opts.clientSecret !== undefined) {
     headers.authorization = basicAuth(opts.clientId, opts.clientSecret);
@@ -412,7 +502,9 @@ export interface AppTokens {
  * app, with the scopes the installation granted (narrow with `scopes`).
  * `org` is the org's id or slug. `resource` is the app's own audience (the
  * default) or `EVENTS_AUDIENCE` for the event bus, where the token publishes
- * as `actortype: "system"`, `actorid: <app id>`.
+ * as `actortype: "system"`, `actorid: <app id>`. For the product's own Drive
+ * attachments, register a confidential product with `drive:app` and request
+ * `DRIVE_AUDIENCE` with that scope alone. See `@admetos/sdk/attachments`.
  *
  * Web (confidential) clients only. Removing the installation refuses the next
  * token; an issued one lasts until it expires.
@@ -427,9 +519,8 @@ export async function appToken(opts: {
   fetch?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<AppTokens> {
-  const body = new URLSearchParams({ grant_type: "client_credentials", org: opts.org });
-  if (opts.resource) body.set("resource", opts.resource);
-  if (opts.scopes?.length) body.set("scope", opts.scopes.join(" "));
+  if (opts.scopes !== undefined) requestedScopes(opts.scopes, TokenRequestError);
+  const body = machineForm(opts);
   const headers: Record<string, string> = {
     "content-type": "application/x-www-form-urlencoded",
     accept: "application/json",
@@ -464,6 +555,8 @@ export async function exchangeToken(opts: {
   subjectToken: string;
   /** The app, by manifest id. */
   appId: string;
+  /** Require Accounts to confirm the current catalog entry. No retry without this precondition. */
+  catalogBinding?: string;
   scopes?: Scope[];
   fetch?: typeof fetch;
   signal?: AbortSignal;
@@ -474,7 +567,12 @@ export async function exchangeToken(opts: {
     subject_token_type: ACCESS_TOKEN_TYPE,
     resource: appAudience(opts.appId),
   });
-  if (opts.scopes?.length) body.set("scope", opts.scopes.join(" "));
+  if (opts.catalogBinding !== undefined) {
+    const binding = Sha256Ref.safeParse(opts.catalogBinding);
+    if (!binding.success) throw new TokenRequestError("invalid_request");
+    body.set("admetos_catalog_binding", binding.data);
+  }
+  if (opts.scopes !== undefined) body.set("scope", requestedScopes(opts.scopes, TokenRequestError));
   const headers: Record<string, string> = {
     "content-type": "application/x-www-form-urlencoded",
     accept: "application/json",
@@ -483,22 +581,23 @@ export async function exchangeToken(opts: {
   return tokenEndpoint<ExchangedTokens>(opts, headers, body);
 }
 
-/** RFC 6749 2.3.1: form-encode each part before Basic encoding. */
-function basicAuth(clientId: string, clientSecret: string): string {
-  const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
-  return `Basic ${btoa(`${enc(clientId)}:${enc(clientSecret)}`)}`;
-}
-
 async function tokenEndpoint<T>(
   opts: { issuer?: string; fetch?: typeof fetch; signal?: AbortSignal },
   headers: Record<string, string>,
   body: URLSearchParams,
 ): Promise<T> {
-  const doFetch = opts.fetch ?? fetch;
-  const res = await doFetch(`${opts.issuer ?? ADMETOS_ISSUER}/oauth2/token`, { method: "POST", headers, body: body.toString(), signal: opts.signal });
-  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok || typeof json.access_token !== "string") {
-    throw new TokenRequestError(typeof json.error === "string" ? json.error : `http_${res.status}`, typeof json.error_description === "string" ? json.error_description : undefined);
+  const issuer = issuerAddress(opts.issuer ?? ADMETOS_ISSUER, TokenRequestError);
+  const { status, data } = await oauthJson(TokenRequestError, opts.fetch ?? fetch, issuer + "/oauth2/token", {
+    method: "POST", headers, body: body.toString(), signal: opts.signal,
+  });
+  // RFC 6749 section 5.1 allows an unchanged, explicitly requested scope to be omitted.
+  const scope = body.get("scope");
+  const result = data.scope === undefined && scope ? { ...data, scope } : data;
+  const binding = body.get("admetos_catalog_binding");
+  if (status === 200 && binding && data.admetos_catalog_binding !== binding) {
+    throw new TokenRequestError("invalid_response");
   }
-  return json as T;
+  const tokens = status === 200 && tokenResult(result, body.get("grant_type")!);
+  if (!tokens || !withinRequest(tokens.scope, scope)) throw new TokenRequestError(oauthError(status, data));
+  return tokens as T;
 }

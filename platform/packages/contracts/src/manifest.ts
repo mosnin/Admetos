@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { Slug } from "./ids.js";
 import { PERSON_SCOPES, Scope } from "./scopes.js";
 import { EVENT_TYPE_PATTERN, TypeFilter, matchesFilter } from "./events.js";
@@ -12,7 +12,8 @@ import { MESSAGING_APP } from "./messaging.js";
 import { RESEARCH_APP } from "./research.js";
 import { FileProductActions } from "./files-products.js";
 import { DRIVE_APP } from "./drive.js";
-import { ObjectDeclaration } from "./objects.js";
+import { ObjectDeclaration, ObjectUrn } from "./objects.js";
+import { HttpsEndpoint, HttpsUrl, LoopbackRedirectUri, OpenerTemplate } from "./manifest-url.js";
 import { ToolPolicyDeclaration, toolDeclarationProblems } from "./policy.js";
 
 /**
@@ -32,25 +33,11 @@ export function opensMediaType(types: readonly string[], mediaType: string): boo
 
 /** The page that opens a file: the template with the file's URN put in. */
 export function openerUrl(template: string, urn: string): string {
+  if (!OpenerTemplate.safeParse(template).success || !ObjectUrn.safeParse(urn).success) {
+    throw new TypeError("Expected a file opener template and record URN");
+  }
   return template.replace("{urn}", encodeURIComponent(urn));
 }
-
-const HttpsUrl = z
-  .string()
-  .url()
-  .refine((u) => new URL(u).protocol === "https:", "must be https");
-
-/**
- * RFC 8252 loopback redirect for a native app or CLI: http on an IP literal,
- * registered without a port. Any port the app binds at runtime then matches.
- */
-const LoopbackRedirectUri = z
-  .string()
-  .url()
-  .refine((u) => {
-    const url = new URL(u);
-    return url.protocol === "http:" && (url.hostname === "127.0.0.1" || url.hostname === "[::1]") && !url.port && !url.hash && !url.username;
-  }, "must be http://127.0.0.1/<path> or http://[::1]/<path>, without a port");
 
 /**
  * admetos.app.json — the one file an app ships to join the ecosystem.
@@ -72,9 +59,9 @@ export const AppManifest = z.object({
     firstParty: z.boolean().default(false),
   }),
   auth: z.object({
-    redirectUris: z.array(HttpsUrl).min(1).max(10),
+    redirectUris: z.array(HttpsEndpoint).min(1).max(10),
     postLogoutRedirectUris: z.array(HttpsUrl).max(10).default([]),
-    backchannelLogoutUri: HttpsUrl.optional(),
+    backchannelLogoutUri: HttpsEndpoint.optional(),
     scopes: z.array(Scope).min(1).refine((s) => s.includes("openid"), "openid is required"),
     /**
      * A public client for the app's CLI, desktop app or agents: PKCE with
@@ -95,8 +82,11 @@ export const AppManifest = z.object({
         .array(z.object({ type: z.string().regex(EVENT_TYPE_PATTERN), description: z.string().max(200).optional(), schema: HttpsUrl.optional() }))
         .max(200)
         .default([]),
+      /** Receive filters without a webhook endpoint. Same installation grant
+       * as subscribes. Merely declaring a filter starts no delivery. */
+      consumes: z.array(TypeFilter.max(200)).max(50).optional(),
       /** `quiet` (ADR 0039): the bus publishes `com.admetos.events.subscription.quiet` when nothing this subscription receives arrives for `after_seconds`. */
-      subscribes: z.array(z.object({ filter: TypeFilter, endpoint: HttpsUrl, quiet: QuietWatch.optional() })).max(50).default([]),
+      subscribes: z.array(z.object({ filter: TypeFilter, endpoint: HttpsEndpoint, quiet: QuietWatch.optional() })).max(50).default([]),
     })
     .default({ publishes: [], subscribes: [] }),
   /**
@@ -107,7 +97,7 @@ export const AppManifest = z.object({
    */
   mcp: z
     .object({
-      url: HttpsUrl,
+      url: HttpsEndpoint,
       /**
        * What each tool does, for the policy plane (ADR 0025): its effect, the
        * areas it touches, the environment and record it acts on. The gateway
@@ -138,7 +128,7 @@ export const AppManifest = z.object({
       z.object({
         label: z.string().min(1).max(40),
         types: z.array(MediaTypePattern).min(1).max(20),
-        url: HttpsUrl.refine((u) => u.split("{urn}").length === 2, "must hold {urn} once"),
+        url: OpenerTemplate,
       }),
     )
     .max(10)
@@ -184,6 +174,11 @@ export function isReservedAppId(id: string, firstParty: boolean): boolean {
   return (RESERVED_APP_IDS as readonly string[]).includes(id);
 }
 
+/** The installation reviews a single type allowlist for all event reads. */
+export function receiveFilters(events: Pick<AppManifest["events"], "subscribes" | "consumes">): string[] {
+  return [...new Set([...events.subscribes.map(s => s.filter), ...(events.consumes ?? [])])];
+}
+
 /** Validation beyond the schema. Event types a manifest publishes must sit in the app's own namespace. */
 export function manifestProblems(m: AppManifest): string[] {
   const problems: string[] = [];
@@ -193,7 +188,9 @@ export function manifestProblems(m: AppManifest): string[] {
     if (!p.type.startsWith(`com.admetos.${m.id}.`)) problems.push(`publishes ${p.type} outside com.admetos.${m.id}.*`);
   }
   if (m.events.publishes.length && !m.auth.scopes.includes("events:publish")) problems.push("publishes events without events:publish scope");
-  if (m.events.subscribes.length && !m.auth.scopes.includes("events:subscribe")) problems.push("subscribes to events without events:subscribe scope");
+  const filters = receiveFilters(m.events);
+  if (filters.length > 50) problems.push("events: at most 50 distinct receive filters across subscribes and consumes");
+  if (filters.length && !m.auth.scopes.includes("events:subscribe")) problems.push("subscribes to events without events:subscribe scope");
   // A quiet notice is an ordinary event in the org (ADR 0039): it reaches the app only through a subscription that receives it.
   if (m.events.subscribes.some((s) => s.quiet) && !m.events.subscribes.some((s) => matchesFilter(s.filter, QUIET_TYPE))) {
     problems.push(`events.subscribes: a quiet watch needs a subscription that receives ${QUIET_TYPE}`);
@@ -225,6 +222,9 @@ export function manifestProblems(m: AppManifest): string[] {
   }
   for (const o of m.objects) {
     if (!hosts.has(new URL(o.url.replace("{id}", "x")).host)) problems.push(`objects.${o.kind}: url host is not the homepage or a redirect host`);
+  }
+  for (const [i, opener] of m.opens.entries()) {
+    if (!hosts.has(new URL(opener.url.replace("{urn}", "x")).host)) problems.push(`opens.${i}: url host is not the homepage or a redirect host`);
   }
   if (m.auth.backchannelLogoutUri) {
     const host = new URL(m.auth.backchannelLogoutUri).host;

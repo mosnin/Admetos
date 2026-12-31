@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * The closed scope vocabulary. Apps request a subset in their manifest; an org
@@ -52,7 +52,7 @@ export function parseScopes(value: string | undefined | null): Scope[] {
   if (!value) return [];
   const out = new Set<Scope>();
   for (const part of value.split(/\s+/)) {
-    if (part in SCOPES) out.add(part as Scope);
+    if (Object.hasOwn(SCOPES, part)) out.add(part as Scope);
   }
   return [...out];
 }

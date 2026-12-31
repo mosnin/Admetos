@@ -60,8 +60,8 @@
     },
     {
       "id": "overkill",
-      "name": "Overkill Teams",
-      "domain": null,
+      "name": "Heat Ray",
+      "domain": "heatray.si",
       "theme": "enlightr-template",
       "repo": "overkill-team",
       "tagline": "One workspace where your team and AI agents run the business.",
@@ -69,8 +69,8 @@
     },
     {
       "id": "pipes",
-      "name": "Pipes",
-      "domain": null,
+      "name": "Fabric1",
+      "domain": "fabric1.si",
       "theme": "alfred-theme",
       "repo": "Pipes",
       "tagline": "System design for agentic systems, visual and machine-readable.",

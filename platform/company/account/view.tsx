@@ -1,3 +1,4 @@
+import { DotGlobe } from "../src/apollo";
 import { useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -597,6 +598,7 @@ function Dashboard({ data: d }: { data: Snapshot }) {
         {page === "home" && (
           <>
             <section className="panorama">
+              <div className="cloud-globe" aria-hidden="true"><DotGlobe density={45} arcs={0} speed={12} ocean={false}/></div>
               <div>
                 <h1>
                   <button onClick={() => show("spaces")}>

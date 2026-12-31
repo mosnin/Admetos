@@ -1,0 +1,214 @@
+{
+  "experiment": 1,
+  "records": 1000000,
+  "method": "cpp17-python",
+  "digest": "f0aa8cc531f13c44c7f5fa2c3076013bd386eaa8757dd8253597bdbe5ec41db0",
+  "outcomes": {
+    "histogram": "8611f1f9b254203b146cfc4a6a025a7fd56ccc42979cdfaf85cf3bf40746408e",
+    "hotRankDigestById": "aee5e0c1d4c973b77ec13bcf02f5502bf60f781717e89d98541eaada811f252c",
+    "hotRankDigest": "76cd6d3ecd5749d061c8ef238e52454a3d94319706ee32b94ca879251cd43936",
+    "selected": {
+      "homes": 10965,
+      "records": 11444
+    },
+    "plans": [
+      {
+        "groups": 1,
+        "weighted": false,
+        "runs": 1,
+        "positions": 1,
+        "lowerBound": 1000000,
+        "peak": 1000000,
+        "rejected": {
+          "limit": 999999,
+          "positions": 1,
+          "covered": {
+            "records": 999999,
+            "units": 999999
+          },
+          "nextWeight": 1
+        },
+        "counts": {
+          "min": 1000000,
+          "max": 1000000,
+          "total": 1000000,
+          "digest": "d1f84d2e24e531bd1465e80a425ed29e2731b6a132909d8f13bf016fbf426836"
+        },
+        "demand": {
+          "min": 9990000,
+          "max": 9990000,
+          "total": 9990000,
+          "digest": "6fd8cde5465facf0a62ecfc35f674b501944c8a1276970a68b813ae78cc91597"
+        },
+        "internal": 0,
+        "boundaryDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "privateBytes": 61
+      },
+      {
+        "groups": 5,
+        "weighted": true,
+        "runs": 2001,
+        "positions": 5,
+        "lowerBound": 1998000,
+        "peak": 2000722,
+        "rejected": {
+          "limit": 2000721,
+          "positions": 5,
+          "covered": {
+            "records": 999999,
+            "units": 9989999
+          },
+          "nextWeight": 1
+        },
+        "counts": {
+          "min": 180044,
+          "max": 224945,
+          "total": 1000000,
+          "digest": "338add341a18674cbcdd6146b147402f68d62bb40df9d6a921fcdeeabdc9a38b"
+        },
+        "demand": {
+          "min": 1995975,
+          "max": 2000722,
+          "total": 9990000,
+          "digest": "bbd71db63faa8611fd715d38674c157fe39b88d81a9663add6e246d2ab269586"
+        },
+        "internal": 0,
+        "boundaryDigest": "8a862fa26d8d9e245f457324539355068d2175277fa619518e930677186ba22a",
+        "privateBytes": 129
+      },
+      {
+        "groups": 4096,
+        "weighted": false,
+        "runs": 1,
+        "positions": 4082,
+        "lowerBound": 245,
+        "peak": 245,
+        "rejected": {
+          "limit": 244,
+          "positions": 4096,
+          "covered": {
+            "records": 999424,
+            "units": 999424
+          },
+          "nextWeight": 1
+        },
+        "counts": {
+          "min": 155,
+          "max": 245,
+          "total": 1000000,
+          "digest": "422fadb9c54db50a62cee7624169b10a14d7554ed4a7d660b2820fa4ad9cc485"
+        },
+        "demand": {
+          "min": 245,
+          "max": 27215,
+          "total": 9990000,
+          "digest": "44222e4b3a500301706c2e64154d62a63c01b13afe59f4d275706c52e785eb8f"
+        },
+        "internal": 125,
+        "boundaryDigest": "43fad01e186a1faf8dc8ba01b8a8746e61b76ea07294925ea865f6c8487d9606",
+        "privateBytes": 79176
+      },
+      {
+        "groups": 4097,
+        "weighted": false,
+        "runs": 1,
+        "positions": 4082,
+        "lowerBound": 245,
+        "peak": 245,
+        "rejected": {
+          "limit": 244,
+          "positions": 4097,
+          "covered": {
+            "records": 999668,
+            "units": 999668
+          },
+          "nextWeight": 1
+        },
+        "counts": {
+          "min": 155,
+          "max": 245,
+          "total": 1000000,
+          "digest": "422fadb9c54db50a62cee7624169b10a14d7554ed4a7d660b2820fa4ad9cc485"
+        },
+        "demand": {
+          "min": 245,
+          "max": 27215,
+          "total": 9990000,
+          "digest": "44222e4b3a500301706c2e64154d62a63c01b13afe59f4d275706c52e785eb8f"
+        },
+        "internal": 125,
+        "boundaryDigest": "43fad01e186a1faf8dc8ba01b8a8746e61b76ea07294925ea865f6c8487d9606",
+        "privateBytes": 79176
+      },
+      {
+        "groups": 4096,
+        "weighted": true,
+        "runs": 2001,
+        "positions": 2001,
+        "lowerBound": 8991,
+        "peak": 8991,
+        "rejected": {
+          "limit": 8990,
+          "positions": 1,
+          "covered": {
+            "records": 1592,
+            "units": 1592
+          },
+          "nextWeight": 8991
+        },
+        "counts": {
+          "min": 1,
+          "max": 6758,
+          "total": 1000000,
+          "digest": "b7015d76b1158c71ffab036d6925fe41902b80a2cfca262fb1fcf0cdf79dfa8e"
+        },
+        "demand": {
+          "min": 3,
+          "max": 8991,
+          "total": 9990000,
+          "digest": "47cb9b4b59613f1b69989c94591e15c7f728621b3712ee8cc105963f1965ea44"
+        },
+        "internal": 50,
+        "boundaryDigest": "2a29bf7f6022455ff1d8e1a4eaeceeae27dfe64850018974654beef3a55c3d85",
+        "privateBytes": 37960
+      },
+      {
+        "groups": 4097,
+        "weighted": true,
+        "runs": 2001,
+        "positions": 2001,
+        "lowerBound": 8991,
+        "peak": 8991,
+        "rejected": {
+          "limit": 8990,
+          "positions": 1,
+          "covered": {
+            "records": 1592,
+            "units": 1592
+          },
+          "nextWeight": 8991
+        },
+        "counts": {
+          "min": 1,
+          "max": 6758,
+          "total": 1000000,
+          "digest": "b7015d76b1158c71ffab036d6925fe41902b80a2cfca262fb1fcf0cdf79dfa8e"
+        },
+        "demand": {
+          "min": 3,
+          "max": 8991,
+          "total": 9990000,
+          "digest": "47cb9b4b59613f1b69989c94591e15c7f728621b3712ee8cc105963f1965ea44"
+        },
+        "internal": 50,
+        "boundaryDigest": "2a29bf7f6022455ff1d8e1a4eaeceeae27dfe64850018974654beef3a55c3d85",
+        "privateBytes": 37960
+      }
+    ],
+    "movement": {
+      "byOrderedPosition": 0,
+      "weightedByOrderedPosition": 0,
+      "changeToDemand": 999755
+    }
+  }
+}

@@ -1,0 +1,243 @@
+{
+  "experiment": 1,
+  "sdk": "0.9.0",
+  "node": "v24.22.3",
+  "sqlite": "3.54.1",
+  "workers": 4,
+  "full": true,
+  "platform": "linux",
+  "arch": "x64",
+  "settings": {
+    "journal": "wal",
+    "synchronous": "FULL",
+    "busyTimeoutMs": 15000
+  },
+  "interrupted": {
+    "during": {
+      "record": 0,
+      "operation": 0,
+      "event": 0,
+      "distribution": [
+        0
+      ],
+      "databaseBytes": 12288
+    },
+    "after": {
+      "record": 1,
+      "operation": 1,
+      "event": 1,
+      "distribution": [
+        1
+      ],
+      "databaseBytes": 12288
+    },
+    "afterReconciliationAndRegrant": {
+      "record": 1,
+      "operation": 1,
+      "event": 1,
+      "distribution": [
+        1
+      ],
+      "databaseBytes": 12288
+    },
+    "witness": {
+      "label": "synthetic recipient read after reply loss",
+      "operation": "original",
+      "expectedVersion": 0,
+      "grantRevision": 1,
+      "home": 5984436,
+      "requested": {
+        "urn": "urn:admetos:demo:profile:1",
+        "title": "titletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitle"
+      },
+      "receipt": {
+        "receiptVersion": 1,
+        "id": "rec_01MAT5M9SH3D33HXQ0S54EN589",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "tool": "save",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "argumentsHash": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c",
+        "version": 1,
+        "committedAt": "2026-12-26T21:55:36.881Z",
+        "eventId": "01MAT5M9SHD13MC4Y1AT07E4G6"
+      }
+    }
+  },
+  "admission": {
+    "globalOnly": {
+      "firstAdmitted": 64,
+      "second": "total"
+    },
+    "workspace": {
+      "firstAdmitted": 16,
+      "second": "admitted"
+    },
+    "saturatedCell": {
+      "firstAdmitted": 16,
+      "second": "cell"
+    },
+    "differentCells": {
+      "firstAdmitted": 16,
+      "second": "admitted"
+    }
+  },
+  "results": [
+    {
+      "round": "independent",
+      "files": 1,
+      "calls": 20000,
+      "receipts": 20000,
+      "preconditionFailed": 0,
+      "durable": {
+        "record": 20000,
+        "operation": 20000,
+        "event": 20000,
+        "distribution": [
+          20000
+        ],
+        "databaseBytes": 40284160
+      },
+      "elapsedMs": 21914.562,
+      "callsPerSecond": 912.635,
+      "latencyMs": {
+        "p50": 0.969,
+        "p95": 9.613,
+        "p99": 80.455,
+        "max": 935.292
+      }
+    },
+    {
+      "round": "independent",
+      "files": 4,
+      "calls": 20000,
+      "receipts": 20000,
+      "preconditionFailed": 0,
+      "durable": {
+        "record": 20000,
+        "operation": 20000,
+        "event": 20000,
+        "distribution": [
+          5059,
+          5052,
+          5037,
+          4852
+        ],
+        "databaseBytes": 40415232
+      },
+      "elapsedMs": 14217.388,
+      "callsPerSecond": 1406.728,
+      "latencyMs": {
+        "p50": 1.622,
+        "p95": 6.396,
+        "p99": 20.829,
+        "max": 184.561
+      }
+    },
+    {
+      "round": "duplicates",
+      "files": 1,
+      "calls": 4000,
+      "receipts": 4000,
+      "preconditionFailed": 0,
+      "durable": {
+        "record": 1000,
+        "operation": 1000,
+        "event": 1000,
+        "distribution": [
+          1000
+        ],
+        "databaseBytes": 2015232
+      },
+      "elapsedMs": 2135.913,
+      "callsPerSecond": 1872.736,
+      "latencyMs": {
+        "p50": 0.499,
+        "p95": 3.823,
+        "p99": 19.505,
+        "max": 530.976
+      }
+    },
+    {
+      "round": "duplicates",
+      "files": 4,
+      "calls": 4000,
+      "receipts": 4000,
+      "preconditionFailed": 0,
+      "durable": {
+        "record": 1000,
+        "operation": 1000,
+        "event": 1000,
+        "distribution": [
+          267,
+          248,
+          249,
+          236
+        ],
+        "databaseBytes": 2080768
+      },
+      "elapsedMs": 1942.099,
+      "callsPerSecond": 2059.627,
+      "latencyMs": {
+        "p50": 1.301,
+        "p95": 4.94,
+        "p99": 17.439,
+        "max": 57.641
+      }
+    },
+    {
+      "round": "race",
+      "files": 1,
+      "calls": 4000,
+      "receipts": 1000,
+      "preconditionFailed": 3000,
+      "durable": {
+        "record": 1000,
+        "operation": 1000,
+        "event": 1000,
+        "distribution": [
+          1000
+        ],
+        "databaseBytes": 1986560
+      },
+      "elapsedMs": 2163.231,
+      "callsPerSecond": 1849.086,
+      "latencyMs": {
+        "p50": 0.587,
+        "p95": 4.302,
+        "p99": 34.097,
+        "max": 332.215
+      }
+    },
+    {
+      "round": "race",
+      "files": 4,
+      "calls": 4000,
+      "receipts": 1000,
+      "preconditionFailed": 3000,
+      "durable": {
+        "record": 1000,
+        "operation": 1000,
+        "event": 1000,
+        "distribution": [
+          267,
+          248,
+          249,
+          236
+        ],
+        "databaseBytes": 2076672
+      },
+      "elapsedMs": 1798.113,
+      "callsPerSecond": 2224.555,
+      "latencyMs": {
+        "p50": 1.121,
+        "p95": 4.402,
+        "p99": 18.76,
+        "max": 79.415
+      }
+    }
+  ]
+}

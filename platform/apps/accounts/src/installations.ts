@@ -7,6 +7,7 @@ import {
   PERSON_SCOPES,
   SCOPES,
   ToolPolicyDeclaration,
+  argumentsHash,
   effectiveTools,
   filterCovers,
   isPlatformMeter,
@@ -14,6 +15,7 @@ import {
   pendingToolChanges,
   toolChanges,
   toolsDigest,
+  InstallationLifetime,
   type InstallationGrant,
   type RemovedInstallationGrant,
   type Scope,
@@ -38,11 +40,13 @@ export type InstallationStatus = (typeof INSTALLATION_STATUS)[keyof typeof INSTA
 
 export interface Installation {
   id: string;
+  /** Incremented by the database only on a return from removed to active. */
+  generation: number;
   organizationId: string;
   appId: string;
   /** Granted at install: the app's machine scopes as declared then. Never wider than its manifest. */
   scopes: Scope[];
-  /** Granted at install: the event types the app may receive, its manifest's subscribes then. Null on older rows. */
+  /** Granted at install: the event types the app may receive, both kinds of receive filter at the time. Null on older rows. */
   subscribes?: string[] | null;
   /**
    * Granted at install: the manifest's tool declarations then (ADR 0026), the
@@ -58,6 +62,16 @@ export interface Installation {
   removedBy?: string | null;
 }
 
+/** A concurrent change superseded an administrator's installation decision. */
+export class InstallationChanged extends Error {
+  constructor() { super("Installation changed during review"); }
+}
+
+function atObservation(row: Installation) {
+  return [{ field: "id", value: row.id }, { field: "status", value: row.status },
+    { field: "generation", value: row.generation }];
+}
+
 type Writable = Pick<DBAdapter, "findOne" | "findMany" | "create" | "update">;
 
 /**
@@ -67,7 +81,16 @@ type Writable = Pick<DBAdapter, "findOne" | "findMany" | "create" | "update">;
  * never manages the org that installed it (`org:admin`).
  */
 export function machineScopes(declared: readonly string[]): Scope[] {
-  return [...new Set(declared)].filter((s): s is Scope => s in SCOPES && !(PERSON_SCOPES as readonly string[]).includes(s));
+  return [...new Set(declared)].filter((s): s is Scope => Object.hasOwn(SCOPES, s) && !(PERSON_SCOPES as readonly string[]).includes(s));
+}
+
+interface WebClient {
+  clientId: string;
+  softwareId: string;
+  name?: string | null;
+  scopes?: unknown;
+  metadata?: unknown;
+  disabled?: boolean | null;
 }
 
 /** The app's web (confidential) client: its name, declared scopes, subscribe filters, agent scopes, MCP endpoint and first-party flag, by manifest id. */
@@ -81,6 +104,7 @@ export async function findApp(
       clientId: string;
       scopes: string[];
       subscribes: string[];
+      legacySubscribes?: string[];
       firstParty: boolean;
       agentScopes?: Scope[];
       mcpUrl?: string;
@@ -88,13 +112,17 @@ export async function findApp(
     }
   | undefined
 > {
-  const client = await db.findOne<{ clientId: string; name?: string | null; scopes?: unknown; metadata?: unknown; disabled?: boolean | null }>({
+  const client = await db.findOne<WebClient>({
     model: "oauthClient",
     where: [
       { field: "softwareId", value: appId },
       { field: "applicationType", value: "web" },
     ],
   });
+  return webApp(appId, client);
+}
+
+function webApp(appId: string, client?: WebClient | null) {
   const meta = client && !client.disabled ? clientAppMetadata(client.metadata) : undefined;
   if (!client || !meta || meta.appId !== appId) return undefined;
   const agentScopes = meta.agentScopes ? machineScopes(meta.agentScopes) : undefined;
@@ -103,12 +131,26 @@ export async function findApp(
     name: client.name ?? appId,
     clientId: client.clientId,
     scopes: list(client.scopes),
-    subscribes: meta.subscribes ?? [],
+    subscribes: [...new Set([...(meta.subscribes ?? []), ...(meta.consumes ?? [])])],
+    ...(meta.consumes?.length ? { legacySubscribes: meta.subscribes ?? [] } : {}),
     firstParty: meta.firstParty,
     ...(agentScopes ? { agentScopes } : {}),
     ...(meta.mcpUrl ? { mcpUrl: meta.mcpUrl } : {}),
     ...(meta.mcpTools ? { mcpTools: meta.mcpTools } : {}),
   };
+}
+
+/** Bind a browser's review to the same declarations that will be passed
+ * to install(). This is a public comparison value, never authorization. */
+export async function installationTerms(known: NonNullable<Awaited<ReturnType<typeof findApp>>>) {
+  const { appId, name: appName, clientId, subscribes: events, firstParty, mcpTools = [] } = known;
+  const scopes = machineScopes(known.scopes);
+  const reviewedGrant = await argumentsHash({
+    domain: "admetos.installation.review.v1", appId, appName, clientId, firstParty, scopes, events,
+    tools: mcpTools, webhooks: known.legacySubscribes ?? events,
+  });
+  const tools = mcpTools.filter(t => t.effect !== "read").map(t => ({ name: t.name, effect: t.effect }));
+  return { appId, appName, scopes, events, tools, reviewedGrant };
 }
 
 /** An org by id or slug. */
@@ -144,24 +186,84 @@ export async function activeInstallation(db: Db, orgId: string, appId: string): 
   return row?.status === INSTALLATION_STATUS.active ? row : undefined;
 }
 
-export async function listInstallations(db: Db, orgId: string): Promise<Installation[]> {
-  const rows = await db.findMany<Installation>({
-    model: "appInstallation",
-    where: [
-      { field: "organizationId", value: orgId },
-      { field: "status", value: INSTALLATION_STATUS.active },
-    ],
-  });
-  return rows.map(fromRow);
+// Better Auth defaults an unspecified findMany limit to 100. Keyset reads also
+// keep the follow-up registration query below the D1 bound on SQL parameters.
+const DIRECTORY_PAGE = 64;
+async function* activePages(db: Db, orgId: string) {
+  let after: string | undefined;
+  for (;;) {
+    const rows: Installation[] = await db.findMany<Installation>({
+      model: "appInstallation",
+      where: [
+        { field: "organizationId", value: orgId },
+        { field: "status", value: INSTALLATION_STATUS.active },
+        ...(after ? [{ field: "appId", operator: "gt" as const, value: after }] : []),
+      ],
+      limit: DIRECTORY_PAGE, sortBy: { field: "appId", direction: "asc" },
+    });
+    if (!rows.length) return;
+    for (const row of rows) {
+      if (!row.appId || (after && row.appId <= after)) throw new Error("Invalid application directory order");
+      after = row.appId;
+    }
+    yield rows.map(fromRow);
+    if (rows.length < DIRECTORY_PAGE) return;
+  }
 }
 
-/** An installation row as the adapter returns it: arrays may be JSON text, and `tools` always is. */
+export async function listInstallations(db: Db, orgId: string): Promise<Installation[]> {
+  const rows: Installation[] = [];
+  for await (const page of activePages(db, orgId)) rows.push(...page);
+  return rows;
+}
+
+/** Names in the published directory that have enabled registrations here.
+ * An installation still goes through the full permission review in /install. */
+export async function availableProducts(db: Db, ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const clients = await db.findMany<WebClient>({
+    model: "oauthClient",
+    select: ["softwareId", "disabled", "metadata"],
+    where: [
+      { field: "softwareId", operator: "in", value: ids },
+      { field: "applicationType", value: "web" },
+    ],
+    limit: ids.length + 1,
+  });
+  return new Set(clients.filter(c => !c.disabled && clientAppMetadata(c.metadata)?.appId === c.softwareId)
+    .map(c => c.softwareId));
+}
+
+/** Current registrations for a workspace directory read. Each exchange still checks its own grant. */
+export async function* installedProducts(db: Db, orgId: string) {
+  for await (const page of activePages(db, orgId)) {
+    const clients = await db.findMany<WebClient>({
+      model: "oauthClient",
+      select: ["softwareId", "name", "clientId", "scopes", "disabled", "metadata"],
+      where: [
+        { field: "softwareId", operator: "in", value: page.map((item) => item.appId) },
+        { field: "applicationType", value: "web" },
+      ],
+      limit: page.length + 1,
+    });
+    const byApp = new Map(clients.map((client) => [client.softwareId, client]));
+    // The registrar maintains one web client per id. On inconsistent data use
+    // the exchange path for this page, including any rows displaced by duplicates.
+    const ambiguous = byApp.size !== clients.length;
+    for (const installation of page) {
+      const { appId } = installation;
+      const app = ambiguous ? await findApp(db, appId) : webApp(appId, byApp.get(appId));
+      if (app) yield { installation, app };
+    }
+  }
+}
+
 function fromRow(row: Installation): Installation {
-  return { ...row, scopes: list(row.scopes) as Scope[], subscribes: row.subscribes == null ? null : list(row.subscribes), tools: pinned(row.tools) };
+  return { ...row, scopes: list(row.scopes) as Scope[], subscribes: row.subscribes == null ? null : list(row.subscribes), tools: pinnedTools(row.tools) };
 }
 
 /** The pinned declarations of a row: null when none were recorded, and only declarations that still parse. */
-function pinned(raw: unknown): ToolPolicyDeclaration[] | null {
+export function pinnedTools(raw: unknown): ToolPolicyDeclaration[] | null {
   if (raw == null) return null;
   let v = raw;
   if (typeof v === "string") {
@@ -172,18 +274,6 @@ function pinned(raw: unknown): ToolPolicyDeclaration[] | null {
     }
   }
   return Array.isArray(v) ? v.flatMap((d) => (ToolPolicyDeclaration.safeParse(d).success ? [ToolPolicyDeclaration.parse(d)] : [])) : [];
-}
-
-/** Every active installation of one app, across orgs. */
-export async function installationsOfApp(db: Db, appId: string): Promise<Installation[]> {
-  const rows = await db.findMany<Installation>({
-    model: "appInstallation",
-    where: [
-      { field: "appId", value: appId },
-      { field: "status", value: INSTALLATION_STATUS.active },
-    ],
-  });
-  return rows.map(fromRow);
 }
 
 /**
@@ -216,8 +306,9 @@ export async function approveTools(db: Writable, input: { orgId: string; appId: 
   if ((await toolsDigest(current)) !== input.digest) return { ok: false, reason: "stale" };
   const changes = toolChanges(installation.tools ?? [], current);
   if (!changes.length && installation.tools) return { ok: false, reason: "nothing_pending" };
-  await db.update({ model: "appInstallation", where: [{ field: "id", value: installation.id }], update: { tools: JSON.stringify(current), updatedAt: new Date() } });
-  return { ok: true, changes };
+  const accepted = await db.update({ model: "appInstallation", where: atObservation(installation),
+    update: { tools: JSON.stringify(current), updatedAt: new Date() } });
+  return accepted ? { ok: true, changes } : { ok: false, reason: "stale" };
 }
 
 /**
@@ -263,16 +354,21 @@ export async function isPlatformPublisherApp(db: Db, appId: string): Promise<boo
 
 async function installedGrant(db: Db, orgId: string, appId: string): Promise<InstallationGrant | null> {
   const [installation, app] = await Promise.all([activeInstallation(db, orgId, appId), findApp(db, appId)]);
-  return installation && app ? grantOf(installation, app.subscribes) : null;
+  return installation && app ? grantOf(installation, app.subscribes, app.legacySubscribes) : null;
+}
+
+function lifetime({ id, generation }: Installation): InstallationLifetime {
+  return InstallationLifetime.parse({ id, generation });
 }
 
 /** What an installation row grants on the bus, given the filters its app's manifest declares now. */
-function grantOf(installation: Installation, declared: readonly string[]): InstallationGrant {
+function grantOf(installation: Installation, declared: readonly string[], legacy = declared): InstallationGrant {
   const scopes: string[] = installation.scopes;
   if (!scopes.includes("events:subscribe")) return { scopes, subscribes: [] };
-  // Rows installed before grants were recorded grant what the manifest declares now.
-  const granted = installation.subscribes ?? declared;
-  return { scopes, subscribes: granted.filter((g) => declared.some((d) => filterCovers(d, g))) };
+  // Preserve the old rule only for endpoint declarations supported then.
+  // New receive filters need a recorded installation decision.
+  const granted = installation.subscribes ?? legacy;
+  return { installation: lifetime(installation), scopes, subscribes: granted.filter((g) => declared.some((d) => filterCovers(d, g))) };
 }
 
 /**
@@ -287,7 +383,7 @@ function grantOf(installation: Installation, declared: readonly string[]): Insta
 export async function removedInstallationGrant(db: Db, orgId: string, appId: string, installationId: string): Promise<RemovedInstallationGrant | null> {
   const [installation, app] = await Promise.all([findInstallation(db, orgId, appId), findApp(db, appId)]);
   if (!installation || !app || installation.id !== installationId || installation.status !== INSTALLATION_STATUS.removed || !installation.removedAt) return null;
-  return { ...grantOf(installation, app.subscribes), removedAt: new Date(installation.removedAt).getTime() };
+  return { ...grantOf(installation, app.subscribes, app.legacySubscribes), removedAt: new Date(installation.removedAt).getTime() };
 }
 
 /**
@@ -307,7 +403,19 @@ export async function install(
   const existing = await findInstallation(db, input.orgId, input.appId);
   if (existing) {
     const update = { scopes, subscribes, tools: JSON.stringify(tools), status: INSTALLATION_STATUS.active, installedBy: input.by, updatedAt: now, removedAt: null, removedBy: null };
-    await db.update({ model: "appInstallation", where: [{ field: "id", value: existing.id }], update });
+    // A delayed refresh of a live row must never reactivate it after removal.
+    const changed = await db.update({
+      model: "appInstallation",
+      where: atObservation(existing),
+      update,
+    });
+    if (!changed) throw new InstallationChanged();
+    // An UPDATE ... RETURNING can still show the value before an AFTER trigger.
+    if (existing.status !== INSTALLATION_STATUS.active) {
+      const live = await activeInstallation(db, input.orgId, input.appId);
+      if (!live || live.id !== existing.id || live.generation !== existing.generation + 1) throw new InstallationChanged();
+      return live;
+    }
     return { ...existing, ...update, tools };
   }
   const data = {
@@ -332,16 +440,22 @@ export async function install(
  * The one thing the bus still sends the app is the `installation.removed`
  * event the caller publishes next (`removedInstallationGrant`).
  */
-export async function uninstall(db: Writable, input: { orgId: string; appId: string; by: string }): Promise<boolean> {
+export async function removeInstallation(db: Writable, input: { orgId: string; appId: string; by: string }): Promise<Installation | null> {
   const row = await activeInstallation(db, input.orgId, input.appId);
-  if (!row) return false;
+  if (!row) return null;
   const now = new Date();
-  await db.update({
+  // Tie the removal notice to the observed lifetime even if a concurrent
+  // admin removes and reinstalls between the read and the mutation.
+  const changed = await db.update({
     model: "appInstallation",
-    where: [{ field: "id", value: row.id }],
+    where: atObservation(row),
     update: { status: INSTALLATION_STATUS.removed, removedAt: now, removedBy: input.by, updatedAt: now },
   });
-  return true;
+  return changed ? row : null;
+}
+
+export async function uninstall(db: Writable, input: { orgId: string; appId: string; by: string }): Promise<boolean> {
+  return (await removeInstallation(db, input)) !== null;
 }
 
 /**
@@ -368,7 +482,10 @@ export async function machineOrgClaim(db: Db, body: unknown, client: { metadata?
   if (!org || !installation) throw tokenError("invalid_grant", "the app is not installed in that organization");
   const ungranted = scopes.filter((s) => !(installation.scopes as string[]).includes(s));
   if (ungranted.length) throw tokenError("invalid_scope", `not granted by the installation: ${ungranted.join(" ")}`);
-  return OrgClaim.parse({ id: org.id, slug: org.slug, name: org.name, role: APP_ROLE });
+  return OrgClaim.parse({
+    id: org.id, slug: org.slug, name: org.name, role: APP_ROLE,
+    ...(scopes.includes("events:subscribe") && { installation: lifetime(installation) }),
+  });
 }
 
 function tokenError(error: string, description: string): APIError {

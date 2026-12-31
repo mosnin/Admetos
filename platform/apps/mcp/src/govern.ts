@@ -1,3 +1,5 @@
+import { requestServiceJson, type ServiceReply } from "@admetos/sdk/http";
+import { gatewayGrant } from "./service-token.js";
 import {
   ApprovalState,
   POLICY_AUDIENCE,
@@ -25,37 +27,34 @@ export interface ServiceCredential {
 const REFRESH_MARGIN_MS = 30_000;
 
 export function accountsServiceToken(opts: { issuer: string; clientId: string; clientSecret: string; fetch?: typeof fetch; now?: () => number }): ServiceCredential & { forget(): void } {
-  const doFetch = opts.fetch ?? fetch;
   const now = opts.now ?? Date.now;
   let held: { token: string; expires: number } | undefined;
   let inflight: Promise<string> | undefined;
-  async function mint(signal: AbortSignal): Promise<string> {
-    const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
-    const res = await doFetch(`${opts.issuer.replace(/\/+$/, "")}/oauth2/token`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        accept: "application/json",
-        authorization: `Basic ${btoa(`${enc(opts.clientId)}:${enc(opts.clientSecret)}`)}`,
-      },
-      body: new URLSearchParams({ grant_type: "client_credentials", resource: POLICY_AUDIENCE, scope: POLICY_SCOPE }).toString(),
-      redirect: "manual",
-      signal,
-    });
-    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok || typeof json.access_token !== "string") throw new Error(`Accounts refused the service token: ${typeof json.error === "string" ? json.error : res.status}`);
-    const ttl = typeof json.expires_in === "number" && json.expires_in > 0 ? json.expires_in * 1000 : 60_000;
-    held = { token: json.access_token, expires: now() + ttl };
-    return json.access_token;
+  let generation = 0;
+  async function mint(signal: AbortSignal, epoch: number): Promise<string> {
+    const issued = now();
+    const form = new URLSearchParams({ grant_type: "client_credentials", resource: POLICY_AUDIENCE, scope: POLICY_SCOPE });
+    const grant = await gatewayGrant(opts, form, "policy", signal);
+    // Cache at most 15 minutes, counting from the start of the request.
+    const expires = issued + Math.min(900, grant.expires_in) * 1000;
+    if (epoch !== generation || signal.aborted || now() >= expires) throw new Error("service credential unavailable");
+    held = { token: grant.access_token, expires };
+    return grant.access_token;
   }
   return {
     async bearer(signal) {
+      signal.throwIfAborted();
       if (held && now() < held.expires - REFRESH_MARGIN_MS) return held.token;
-      // One mint at a time per isolate; every waiting call shares it.
-      inflight ??= mint(signal).finally(() => (inflight = undefined));
-      return inflight;
+      // An invalidated request cannot repopulate or clear a newer cache entry.
+      const epoch = generation;
+      inflight ??= mint(signal, epoch).finally(() => { if (generation === epoch) inflight = undefined; });
+      const token = await inflight;
+      if (epoch !== generation || signal.aborted) throw new Error("service credential unavailable");
+      return token;
     },
     forget() {
+      generation++;
+      inflight = undefined;
       held = undefined;
     },
   };
@@ -81,52 +80,47 @@ export interface ApprovalAuthority {
 export class ApprovalsUnavailable extends Error {}
 
 export function httpApprovals(opts: { url: string; credential: ServiceCredential; fetch?: typeof fetch }): ApprovalAuthority {
-  const doFetch = opts.fetch ?? fetch;
-  const base = `${opts.url.replace(/\/+$/, "")}/api/v2/approvals`;
-  async function call(method: "GET" | "POST", path: string, signal: AbortSignal, body?: unknown, traceId?: string): Promise<Response> {
-    let res: Response;
+  async function call(signal: AbortSignal, handle?: string, org?: string, body?: unknown, traceId?: string): Promise<ServiceReply> {
+    const path = ["api", "v2", "approvals"];
+    if (handle) path.push(handle);
+    if (handle && body) path.push("outcome");
     try {
-      res = await doFetch(`${base}${path}`, {
-        method,
-        headers: {
-          authorization: `Bearer ${await opts.credential.bearer(signal)}`,
-          accept: "application/json",
-          ...(body ? { "content-type": "application/json" } : {}),
-          ...(traceId ? { traceparent: `00-${traceId}-${"1".padStart(16, "0")}-01` } : {}),
-        },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-        redirect: "manual",
-        signal,
+      return await requestServiceJson({
+        baseUrl: opts.url, path, ...(org ? { query: new URLSearchParams({ org }) } : {}),
+        fetch: opts.fetch, bearer: s => opts.credential.bearer(s), signal,
+        ...(body ? { json: body } : {}), empty204: !!(handle && body),
+        ...(traceId ? { traceparent: `00-${traceId}-${"1".padStart(16, "0")}-01` } : {}),
       });
-    } catch (err) {
-      throw new ApprovalsUnavailable(signal.aborted ? "timed out" : `unreachable: ${err instanceof Error ? err.message : String(err)}`);
+    } catch {
+      throw new ApprovalsUnavailable(signal.aborted ? "timed out" : "no valid approval response");
     }
-    return res;
   }
-  const parsed = async (res: Response): Promise<ApprovalState> => {
-    const p = ApprovalState.safeParse(await res.json().catch(() => null));
-    if (!p.success) throw new ApprovalsUnavailable("answered something that is not an approval");
-    return p.data;
-  };
+
+  function parsed(reply: ServiceReply, handle: string, orgId: string): ApprovalState {
+    const state = ApprovalState.safeParse(reply.data);
+    if (!state.success || "error" in reply.data || state.data.handle !== handle || state.data.orgId !== orgId) {
+      throw new ApprovalsUnavailable("answered for another approval or with invalid data");
+    }
+    return state.data;
+  }
   return {
     async open(input, signal) {
-      const res = await call("POST", "", signal, input, input.request.context.traceId);
+      const res = await call(signal, undefined, undefined, input, input.request.context.traceId);
       if (res.status !== 201 && res.status !== 200) throw new ApprovalsUnavailable(`answered ${res.status}`);
-      const state = await parsed(res);
-      if (state.handle !== input.handle || state.orgId !== input.request.principal.org.id) throw new ApprovalsUnavailable("answered for another approval");
-      return state;
+      return parsed(res, input.handle, input.request.principal.org.id);
     },
     async state(orgId, handle, signal) {
-      const res = await call("GET", `/${encodeURIComponent(handle)}?org=${encodeURIComponent(orgId)}`, signal);
+      const res = await call(signal, handle, orgId);
       if (res.status === 404) return null;
       if (res.status !== 200) throw new ApprovalsUnavailable(`answered ${res.status}`);
-      const state = await parsed(res);
-      if (state.handle !== handle || state.orgId !== orgId) throw new ApprovalsUnavailable("answered for another approval");
-      return state;
+      return parsed(res, handle, orgId);
     },
     async report(orgId, handle, outcome, signal) {
-      const res = await call("POST", `/${encodeURIComponent(handle)}/outcome?org=${encodeURIComponent(orgId)}`, signal, outcome, outcome.traceId);
-      if (res.status !== 200 && res.status !== 204) throw new ApprovalsUnavailable(`answered ${res.status}`);
+      const res = await call(signal, handle, orgId, outcome, outcome.traceId);
+      if (res.status === 204) return;
+      if (res.status !== 200 || parsed(res, handle, orgId).status !== outcome.outcome) {
+        throw new ApprovalsUnavailable("outcome not confirmed");
+      }
     },
   };
 }

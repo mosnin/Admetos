@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FileProductActions, ObjectDeclaration, ToolPolicyDeclaration } from "@admetos/contracts";
+import { AppManifest, FileProductActions, ObjectDeclaration, ToolPolicyDeclaration, TypeFilter } from "@admetos/contracts";
 
 /** The access-token audience (RFC 8707 resource) of an app, by manifest id. */
 export function appAudience(appId: string): string {
@@ -21,8 +21,11 @@ export const AppMetadata = z.object({
   objects: z.array(ObjectDeclaration).optional(),
   /** The manifest's `opens`: the files it can open from Drive, and where (resolve.ts `openersFor`, ADR 0053 decision 25). */
   fileActions: FileProductActions.optional(),
-  opens: z.array(z.object({ label: z.string(), types: z.array(z.string()), url: z.string() })).optional(),
-  /** The manifest's `events.subscribes` filters: the most an installation can grant it on the bus (installations.ts). */
+  opens: AppManifest.shape.opens.unwrap().optional(),
+  /** Endpoint-free receive filters. Kept separate so legacy installations
+   * without a recorded filter list cannot pick up a new grant implicitly. */
+  consumes: z.array(TypeFilter.max(200)).max(50).optional(),
+  /** The manifest's `events.subscribes` filters, also read by older releases. */
   subscribes: z.array(z.string()).optional(),
 });
 export type AppMetadata = z.infer<typeof AppMetadata>;

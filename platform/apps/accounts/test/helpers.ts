@@ -21,7 +21,10 @@ import mcpAccess from "../migrations/0014_mcp_access.sql?raw";
 import workspaceSetup from "../migrations/0015_workspace_setup.sql?raw";
 import approvalRequester from "../migrations/0016_approval_requester.sql?raw";
 import platformAccess from "../migrations/0018_platform_access.sql?raw";
+import catalogIndex from "../migrations/0019_mcp_catalog.sql?raw";
 import agentColor from "../migrations/0017_agent_color.sql?raw";
+import installationGeneration from "../migrations/0021_installation_generation.sql?raw";
+import toolReleaseAudit from "../migrations/0020_tool_release_audit.sql?raw";
 import type { ActivityOptions } from "../src/activity.js";
 import { createApp, type AppOptions } from "../src/app.js";
 import { createAuth, type AuthDeps } from "../src/auth.js";
@@ -34,7 +37,7 @@ import type { GoogleConfig } from "../src/google.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess, workspaceSetup, approvalRequester, agentColor, platformAccess];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess, workspaceSetup, approvalRequester, agentColor, platformAccess, catalogIndex, toolReleaseAudit, installationGeneration];
 
 /**
  * A real salted hash, without scrypt's cost: for tests whose subject is how
@@ -272,7 +275,7 @@ export async function follow(browser: Browser, url: string): Promise<{ url: stri
  * the console before carrying on, and picks it on /select-org (they then have
  * two spaces). Ends at consent or the callback.
  */
-export async function signUpThroughPages(env: Env, browser: Browser, pending: Pending, user: { email: string; org?: string }) {
+export async function signUpThroughPages(env: Env, browser: Browser, pending: Pick<Pending, "url">, user: { email: string; org?: string }) {
   const login = await follow(browser, pending.url);
   if (!new URL(login.url).pathname.startsWith("/login")) throw new Error(`expected login, got ${login.url}`);
   const signedIn = await signInWithCode(env, browser, user.email, { oauthQuery: queryOf(login.url) });
@@ -374,7 +377,9 @@ export async function registerThroughPage(
   if (review.status !== 200) throw new Error(`review refused (${review.status}): ${reviewed}`);
   const manifest = /name="manifest" value="([^"]*)"/.exec(reviewed)?.[1];
   if (!manifest) throw new Error("review page carries no manifest");
-  const done = await browser.post("/operator/apps", { manifest: unescapeHtml(manifest), ...(opts.rotate ? { rotate: "true" } : {}), ...(opts.move ? { move: "true" } : {}) });
+  const revision = /name="reviewed" value="([^"]*)"/.exec(reviewed)?.[1];
+  if (!revision) throw new Error("review page carries no registration revision");
+  const done = await browser.post("/operator/apps", { manifest: unescapeHtml(manifest), reviewed: revision, ...(opts.rotate ? { rotate: "true" } : {}), ...(opts.move ? { move: "true" } : {}) });
   const page = await done.text();
   const clientId = textById(page, "client-id");
   if (done.status !== 200 || !clientId) throw new Error(`registration failed (${done.status}): ${page}`);

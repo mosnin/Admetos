@@ -1,0 +1,533 @@
+{
+  "format": 1,
+  "runtime": "v24.22.3",
+  "baseline": false,
+  "rows": [
+    {
+      "capacity": 8,
+      "heap": -4984,
+      "peak": 8,
+      "phases": [
+        {
+          "name": "fill",
+          "count": 1,
+          "accepted": 1,
+          "first": null,
+          "last": null,
+          "places": 8,
+          "cpuMicros": 111
+        },
+        {
+          "name": "known",
+          "count": 4,
+          "accepted": 4,
+          "first": null,
+          "last": null,
+          "places": 8,
+          "cpuMicros": 55
+        },
+        {
+          "name": "new",
+          "count": 1024,
+          "accepted": 0,
+          "first": 120,
+          "last": 120,
+          "places": 8,
+          "cpuMicros": 6669
+        },
+        {
+          "name": "replace",
+          "count": 1,
+          "accepted": 1,
+          "first": null,
+          "last": null,
+          "places": 8,
+          "cpuMicros": 59
+        }
+      ]
+    },
+    {
+      "capacity": 256,
+      "heap": -5576,
+      "peak": 256,
+      "phases": [
+        {
+          "name": "fill",
+          "count": 32,
+          "accepted": 32,
+          "first": null,
+          "last": null,
+          "places": 256,
+          "cpuMicros": 373
+        },
+        {
+          "name": "known",
+          "count": 128,
+          "accepted": 128,
+          "first": null,
+          "last": null,
+          "places": 256,
+          "cpuMicros": 2483
+        },
+        {
+          "name": "new",
+          "count": 1024,
+          "accepted": 0,
+          "first": 120,
+          "last": 120,
+          "places": 256,
+          "cpuMicros": 3573
+        },
+        {
+          "name": "replace",
+          "count": 32,
+          "accepted": 32,
+          "first": null,
+          "last": null,
+          "places": 256,
+          "cpuMicros": 753
+        }
+      ]
+    },
+    {
+      "capacity": 4096,
+      "heap": 615168,
+      "peak": 4096,
+      "phases": [
+        {
+          "name": "fill",
+          "count": 512,
+          "accepted": 512,
+          "first": null,
+          "last": null,
+          "places": 4096,
+          "cpuMicros": 8550
+        },
+        {
+          "name": "known",
+          "count": 512,
+          "accepted": 512,
+          "first": null,
+          "last": null,
+          "places": 4096,
+          "cpuMicros": 4439
+        },
+        {
+          "name": "new",
+          "count": 1024,
+          "accepted": 0,
+          "first": 60,
+          "last": 60,
+          "places": 4096,
+          "cpuMicros": 4442
+        },
+        {
+          "name": "replace",
+          "count": 512,
+          "accepted": 512,
+          "first": null,
+          "last": null,
+          "places": 4096,
+          "cpuMicros": 21956
+        }
+      ]
+    },
+    {
+      "capacity": 50000,
+      "heap": 7873728,
+      "peak": 50000,
+      "phases": [
+        {
+          "name": "fill",
+          "count": 6250,
+          "accepted": 6250,
+          "first": null,
+          "last": null,
+          "places": 50000,
+          "cpuMicros": 105473
+        },
+        {
+          "name": "known",
+          "count": 512,
+          "accepted": 512,
+          "first": null,
+          "last": null,
+          "places": 50000,
+          "cpuMicros": 4394
+        },
+        {
+          "name": "new",
+          "count": 1024,
+          "accepted": 0,
+          "first": 60,
+          "last": 60,
+          "places": 50000,
+          "cpuMicros": 6285
+        },
+        {
+          "name": "replace",
+          "count": 6250,
+          "accepted": 6250,
+          "first": null,
+          "last": null,
+          "places": 50000,
+          "cpuMicros": 188988
+        }
+      ]
+    },
+    {
+      "capacity": 8,
+      "heap": 2800,
+      "peak": 8,
+      "phases": [
+        {
+          "name": "fill",
+          "count": 1,
+          "accepted": 1,
+          "first": null,
+          "last": null,
+          "places": 8,
+          "cpuMicros": 235
+        },
+        {
+          "name": "known",
+          "count": 4,
+          "accepted": 4,
+          "first": null,
+          "last": null,
+          "places": 8,
+          "cpuMicros": 91
+        },
+        {
+          "name": "new",
+          "count": 1024,
+          "accepted": 0,
+          "first": 120,
+          "last": 120,
+          "places": 8,
+          "cpuMicros": 4795
+        },
+        {
+          "name": "replace",
+          "count": 1,
+          "accepted": 1,
+          "first": null,
+          "last": null,
+          "places": 8,
+          "cpuMicros": 42
+        }
+      ]
+    },
+    {
+      "capacity": 256,
+      "heap": 40384,
+      "peak": 256,
+      "phases": [
+        {
+          "name": "fill",
+          "count": 32,
+          "accepted": 32,
+          "first": null,
+          "last": null,
+          "places": 256,
+          "cpuMicros": 347
+        },
+        {
+          "name": "known",
+          "count": 128,
+          "accepted": 128,
+          "first": null,
+          "last": null,
+          "places": 256,
+          "cpuMicros": 570
+        },
+        {
+          "name": "new",
+          "count": 1024,
+          "accepted": 0,
+          "first": 120,
+          "last": 120,
+          "places": 256,
+          "cpuMicros": 3400
+        },
+        {
+          "name": "replace",
+          "count": 32,
+          "accepted": 32,
+          "first": null,
+          "last": null,
+          "places": 256,
+          "cpuMicros": 1286
+        }
+      ]
+    },
+    {
+      "capacity": 4096,
+      "heap": 617808,
+      "peak": 4096,
+      "phases": [
+        {
+          "name": "fill",
+          "count": 512,
+          "accepted": 512,
+          "first": null,
+          "last": null,
+          "places": 4096,
+          "cpuMicros": 6837
+        },
+        {
+          "name": "known",
+          "count": 512,
+          "accepted": 512,
+          "first": null,
+          "last": null,
+          "places": 4096,
+          "cpuMicros": 3240
+        },
+        {
+          "name": "new",
+          "count": 1024,
+          "accepted": 0,
+          "first": 60,
+          "last": 60,
+          "places": 4096,
+          "cpuMicros": 5167
+        },
+        {
+          "name": "replace",
+          "count": 512,
+          "accepted": 512,
+          "first": null,
+          "last": null,
+          "places": 4096,
+          "cpuMicros": 25838
+        }
+      ]
+    },
+    {
+      "capacity": 50000,
+      "heap": 7873328,
+      "peak": 50000,
+      "phases": [
+        {
+          "name": "fill",
+          "count": 6250,
+          "accepted": 6250,
+          "first": null,
+          "last": null,
+          "places": 50000,
+          "cpuMicros": 87959
+        },
+        {
+          "name": "known",
+          "count": 512,
+          "accepted": 512,
+          "first": null,
+          "last": null,
+          "places": 50000,
+          "cpuMicros": 2503
+        },
+        {
+          "name": "new",
+          "count": 1024,
+          "accepted": 0,
+          "first": 60,
+          "last": 60,
+          "places": 50000,
+          "cpuMicros": 3915
+        },
+        {
+          "name": "replace",
+          "count": 6250,
+          "accepted": 6250,
+          "first": null,
+          "last": null,
+          "places": 50000,
+          "cpuMicros": 210805
+        }
+      ]
+    },
+    {
+      "capacity": 8,
+      "heap": 2256,
+      "peak": 8,
+      "phases": [
+        {
+          "name": "fill",
+          "count": 1,
+          "accepted": 1,
+          "first": null,
+          "last": null,
+          "places": 8,
+          "cpuMicros": 70
+        },
+        {
+          "name": "known",
+          "count": 4,
+          "accepted": 4,
+          "first": null,
+          "last": null,
+          "places": 8,
+          "cpuMicros": 62
+        },
+        {
+          "name": "new",
+          "count": 1024,
+          "accepted": 0,
+          "first": 120,
+          "last": 120,
+          "places": 8,
+          "cpuMicros": 5232
+        },
+        {
+          "name": "replace",
+          "count": 1,
+          "accepted": 1,
+          "first": null,
+          "last": null,
+          "places": 8,
+          "cpuMicros": 40
+        }
+      ]
+    },
+    {
+      "capacity": 256,
+      "heap": 39712,
+      "peak": 256,
+      "phases": [
+        {
+          "name": "fill",
+          "count": 32,
+          "accepted": 32,
+          "first": null,
+          "last": null,
+          "places": 256,
+          "cpuMicros": 1968
+        },
+        {
+          "name": "known",
+          "count": 128,
+          "accepted": 128,
+          "first": null,
+          "last": null,
+          "places": 256,
+          "cpuMicros": 1389
+        },
+        {
+          "name": "new",
+          "count": 1024,
+          "accepted": 0,
+          "first": 120,
+          "last": 120,
+          "places": 256,
+          "cpuMicros": 3684
+        },
+        {
+          "name": "replace",
+          "count": 32,
+          "accepted": 32,
+          "first": null,
+          "last": null,
+          "places": 256,
+          "cpuMicros": 1005
+        }
+      ]
+    },
+    {
+      "capacity": 4096,
+      "heap": 619352,
+      "peak": 4096,
+      "phases": [
+        {
+          "name": "fill",
+          "count": 512,
+          "accepted": 512,
+          "first": null,
+          "last": null,
+          "places": 4096,
+          "cpuMicros": 6456
+        },
+        {
+          "name": "known",
+          "count": 512,
+          "accepted": 512,
+          "first": null,
+          "last": null,
+          "places": 4096,
+          "cpuMicros": 2386
+        },
+        {
+          "name": "new",
+          "count": 1024,
+          "accepted": 0,
+          "first": 60,
+          "last": 60,
+          "places": 4096,
+          "cpuMicros": 6772
+        },
+        {
+          "name": "replace",
+          "count": 512,
+          "accepted": 512,
+          "first": null,
+          "last": null,
+          "places": 4096,
+          "cpuMicros": 16348
+        }
+      ]
+    },
+    {
+      "capacity": 50000,
+      "heap": 7831808,
+      "peak": 50000,
+      "phases": [
+        {
+          "name": "fill",
+          "count": 6250,
+          "accepted": 6250,
+          "first": null,
+          "last": null,
+          "places": 50000,
+          "cpuMicros": 118842
+        },
+        {
+          "name": "known",
+          "count": 512,
+          "accepted": 512,
+          "first": null,
+          "last": null,
+          "places": 50000,
+          "cpuMicros": 1646
+        },
+        {
+          "name": "new",
+          "count": 1024,
+          "accepted": 0,
+          "first": 60,
+          "last": 60,
+          "places": 50000,
+          "cpuMicros": 8151
+        },
+        {
+          "name": "full",
+          "count": 1000000,
+          "accepted": 0,
+          "first": 60,
+          "last": 60,
+          "places": 50000,
+          "cpuMicros": 2012327
+        },
+        {
+          "name": "replace",
+          "count": 6250,
+          "accepted": 6250,
+          "first": null,
+          "last": null,
+          "places": 50000,
+          "cpuMicros": 165642
+        }
+      ]
+    }
+  ],
+  "peakRSSKiB": 190440
+}

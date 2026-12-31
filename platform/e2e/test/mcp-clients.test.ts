@@ -1,12 +1,21 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
-import { MCP_AUDIENCE, MCP_ORIGIN } from "@admetos/contracts";
-import { CLIENT_PROFILES, authorizationResponseProblems, checkMcpClient, type ClientProfileId, type McpClientProfile, type McpEndpoint } from "@admetos/conformance";
+import { formatUrn, MCP_AUDIENCE, MCP_ORIGIN } from "@admetos/contracts";
+import { CLIENT_PROFILE_RULES, CLIENT_PROFILES, authorizationResponseProblems, checkMcpClient, type ClientProfileId, type McpClientProfile, type McpEndpoint } from "@admetos/conformance";
 import { pkcePair } from "@admetos/sdk";
+import { mcp20260728 } from "@admetos/sdk/mcp";
 import { ISSUER, consent, follow, manifest, operatorBrowser, org, person, registerThroughPage, setup, type Browser } from "@admetos/accounts/test/helpers.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
 import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
+import { activeInstallation } from "@admetos/accounts/src/installations.js";
+import { bumpMembershipVersion, currentMembershipVersion } from "@admetos/accounts/src/security.js";
+import { memoryStore } from "@admetos/sdk/storage";
+import { connectGateway } from "@admetos/sdk/gateway";
+import { saveNote } from "../../packages/conformance/templates/notes/src/client.js";
+import { exerciseNotes } from "../../packages/conformance/templates/notes/src/checks.js";
+import { notes } from "../../packages/conformance/templates/notes/src/contract.js";
+import { createService, registry } from "../../packages/conformance/templates/notes/src/server.js";
 
 /**
  * "Any AI connects once" (ADR 0058): every major client, as a profile, adds
@@ -28,7 +37,7 @@ const CIMD_URL = "https://chatgpt.com/oauth/admetos-conformance/client.json";
 
 type World = Awaited<ReturnType<typeof world>>;
 
-async function world() {
+async function world(modern = false) {
   const cimdReads: string[] = [];
   const env = await setup({
     clientMetadataFetcher: {
@@ -46,13 +55,18 @@ async function world() {
   const operator = await operatorBrowser(env);
   const client = await registerThroughPage(env, { ...(manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }) as object), name: "Admetos MCP" }, { browser: operator });
   const acme = await org(env, "acme");
+  const applications = new Map<string, (request: Request) => Promise<Response>>();
   const gateway = createGateway({
+    ...(modern ? { mcp: mcp20260728 } : {}),
     origin: MCP_ORIGIN,
     issuer: ISSUER,
     verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
     accounts: httpAccounts({ issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!, fetch: accountsFetch }),
-    fetch: (async (input: RequestInfo | URL) => {
-      throw new TypeError(`no app at ${String(input)}`);
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const dispatch = applications.get(request.url);
+      if (!dispatch) throw new TypeError("Unexpected product URL");
+      return dispatch(request);
     }) as typeof fetch,
     resolve: async () => ["93.184.216.34"],
     policy: memoryPolicy(),
@@ -89,7 +103,7 @@ async function world() {
     };
   }
 
-  return { env, acme, network, cimdReads };
+  return { env, acme, network, cimdReads, applications, jwks };
 }
 
 /**
@@ -148,13 +162,14 @@ async function signIn(fetch: (req: Request) => Promise<Response>, profile: McpCl
   );
   if (profile.origin) expect(token.headers.get("access-control-allow-origin")).toBe(profile.origin);
   const body = (await token.json()) as { access_token?: string; refresh_token?: string };
-  expect(body.access_token, `${profile.id} token: ${JSON.stringify(body)}`).toBeTruthy();
+  expect(!!body.access_token, `${profile.id} token`).toBe(true);
   return { accessToken: body.access_token!, refreshToken: body.refresh_token, clientId: client_id, refused: [] as string[] };
 }
 
 /** A key minted on the console, as a person does for Grok; resolves what they paste as Grok's `authorization`. */
-async function mintKey(browser: Browser, slug: string): Promise<string> {
-  const body = new URLSearchParams({ name: "Grok", org: slug, days: "30" });
+async function mintKey(browser: Browser, slug: string, seed = false): Promise<string> {
+  const body = new URLSearchParams({ name: seed ? "Seed sample" : "Grok", org: slug, days: "30" });
+  if (seed) body.append("scope", "context:write");
   for (const s of ["org:read", "context:read"]) body.append("scope", s);
   const res = await browser.fetch("/mcp-keys", { method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" }, body: body.toString() });
   expect(res.status).toBe(200);
@@ -190,6 +205,130 @@ beforeAll(async () => {
 
 describe("any AI connects once: the client matrix against the gateway", () => {
   const ids = Object.keys(CLIENT_PROFILES) as ClientProfileId[];
+
+  it("proves one installed Field Notes read through each profile during a stateful app review", { timeout: 180_000 }, async () => {
+    const local = await world(true);
+    const { env, acme, applications, jwks } = local;
+    try {
+      const { owner, id: orgId } = acme;
+      const appId = notes.manifest.id;
+      await registerThroughPage(env, notes.manifest, { browser: await operatorBrowser(env) });
+      const page = await owner.browser.fetch("/install?app=" + appId);
+      const reviewedGrant = /name="reviewedGrant" value="([^"]+)"/.exec(await page.text())?.[1];
+      expect(reviewedGrant).toBeTruthy();
+      expect((await owner.browser.post("/install", { app: appId, organizationId: orgId, reviewedGrant: reviewedGrant! })).status).toBe(303);
+      const grant = await activeInstallation((await env.auth.$context).adapter, orgId, appId);
+      const membershipVersion = await currentMembershipVersion(env.auth.security.db, orgId, owner.id);
+      const store = memoryStore();
+      store.transaction(tx => {
+        registry.install(tx, { orgId, accountsId: grant!.id, accountsGeneration: grant!.generation, scopes: grant!.scopes, expectedRevision: 0 });
+        expect(registry.enroll(tx, { orgId, userId: owner.id, role: "owner", membershipVersion })).toBe(true);
+      });
+      const urn = formatUrn(appId, "note", "sample");
+      const content = "Profile integration";
+      let seeding = true;
+      const app = createService({
+        issuer: ISSUER, jwks, store, lookup: () => null, mcp: mcp20260728,
+        permit: (_tx, { principal, action }) =>
+          principal.kind === "person" && principal.id === owner.id && principal.org.id === orgId &&
+          (!action || (action.target === urn && ((action.effect === "read" && action.tool === "get") ||
+            (seeding && action.effect === "write" && action.tool === "save")))),
+      });
+      const reads: string[] = [];
+      const refusals: number[] = [];
+      let productRequests = 0;
+      let current = "";
+      applications.set(notes.manifest.mcp.url, async request => {
+        productRequests++;
+        const rpc = await request.clone().json() as { method: string; params?: { name?: string } };
+        const reply = await app.fetch(request);
+        if (!reply.ok) refusals.push(reply.status);
+        if (current && rpc.method === "tools/call" && rpc.params?.name === "get") {
+          const body = await reply.clone().json() as { result?: { structuredContent?: unknown; isError?: boolean } };
+          const data = notes.tools.get.output.safeParse(body.result?.structuredContent);
+          if (reply.ok && !body.result?.isError && data.success && data.data.version === 1 &&
+              data.data.value?.text === content) reads.push(current);
+        }
+        return reply;
+      });
+      // Write a nonempty value before any read. A schema-valid empty record must not count.
+      const writerNetwork = local.network(owner.browser, []);
+      const writer = await connectGateway({
+        slug: "acme", mode: "all", token: await mintKey(owner.browser, "acme", true),
+        fetch: async (input, init) => writerNetwork(new Request(input, init)),
+      });
+      const caller = { principal: { kind: "person" as const, id: owner.id }, orgId, store: memoryStore() };
+      expect(await saveNote(writer, caller, urn, content, "profile-seed")).toMatchObject({
+        kind: "result", value: { version: 1, subject: urn, orgId, principal: caller.principal },
+      });
+      seeding = false;
+      const pasted = async () => `Bearer ${await mintKey(owner.browser, "acme")}`;
+      const { ep, tokens } = endpoint(local, owner.browser, MCP_ORIGIN + "/acme/all", pasted);
+      const { review, delivery } = await exerciseNotes({
+        ...ep, call: { name: appId + "_get", arguments: { urn } },
+        async token(profile) {
+          current = profile.id;
+          return ep.token(profile);
+        },
+      });
+      expect(delivery.filter(r => !r.ok).map(r => r.id)).toEqual([]);
+      expect(review).toMatchObject({
+        appId, readyForReview: true, problems: [], missingSubscriptions: [], unproven: [], failed: [],
+      });
+      expect(review.passed).toEqual(expect.arrayContaining([...CLIENT_PROFILE_RULES]));
+      expect(reads.sort()).toEqual([...ids].sort());
+      current = "";
+      expect(await writer.call(notes, "get", { urn })).toMatchObject({
+        kind: "result", value: { version: 1, value: { text: content } },
+      });
+      expect(refusals).toEqual([]);
+      const reader = await connectGateway({
+        slug: "acme", token: tokens[0]!.accessToken, mcp: mcp20260728,
+        fetch: async (input, init) => writerNetwork(new Request(input, init)),
+      });
+      expect(await reader.call(notes, "get", { urn })).toMatchObject({ kind: "result", value: { version: 1 } });
+      store.transaction(tx => registry.install(tx, {
+        orgId, accountsId: grant!.id, accountsGeneration: grant!.generation,
+        scopes: grant!.scopes.filter(scope => scope !== "context:read"), expectedRevision: 1,
+      }));
+      // The gateway sanitizes the product's empty HTTP 403 into a generic tool error.
+      const refusal = await writer.call(notes, "get", { urn });
+      expect(refusal.kind).toBe("tool_error");
+      expect(JSON.stringify(refusal)).not.toContain(content);
+      expect(refusals).toEqual([403]);
+
+      // A role or team change advances the membership. Even warm sessions
+      // must check live authority before making a request to the product.
+      const before = productRequests;
+      await bumpMembershipVersion(env.auth.security.db, orgId, owner.id);
+      for (const client of [reader, writer]) {
+        expect(await client.call(notes, "get", { urn })).toMatchObject({ kind: "refused", code: 401 });
+        expect(productRequests).toBe(before);
+      }
+    } finally {
+      env.sqlite.close();
+    }
+  });
+
+  it("uses per-request metadata end to end after the same browser consent flow", { timeout: 60_000 }, async () => {
+    const dual = await world(true);
+    const { ep, tokens, consented } = endpoint(dual, dual.acme.owner.browser, `${MCP_ORIGIN}/acme`);
+    const wire = ep.fetch;
+    const methods: string[] = [];
+    ep.fetch = async req => {
+      if (new URL(req.url).origin === MCP_ORIGIN && req.method === "POST") {
+        const msg = await req.clone().json() as { method: string };
+        expect(mcp20260728.inspect(msg, req.headers)).toEqual({ kind: "accept", method: msg.method });
+        if (req.headers.has("authorization")) methods.push(msg.method);
+      }
+      return wire(req);
+    };
+    expect(await checkMcpClient({ ...CLIENT_PROFILES.modern, origin: CLIENT_PROFILES.browser.origin }, ep)).toEqual([]);
+    expect(methods).toEqual(["server/discover", "tools/list", "tools/call"]);
+    expect(consented).toHaveLength(1);
+    expect(tokens).toHaveLength(1);
+    expect(decodeJwt(tokens[0]!.accessToken).org).toMatchObject({ slug: "acme" });
+  });
 
   it.each(ids)("%s connects, signs in, lists and calls", { timeout: 60_000 }, async (id) => {
     const profile: McpClientProfile = CLIENT_PROFILES[id];

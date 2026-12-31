@@ -91,6 +91,29 @@ reach HeldCall HeldCall.cfg NeverSettledExecuted
 reach HeldCall HeldCall.cfg OutcomeNeverFirst
 reach HeldCall HeldCall.cfg NeverReaped
 
+check HeldReport HeldReport.cfg pass
+check HeldReport HeldReport_atomic.cfg violate:ConfirmedOrPending
+check HeldReport HeldReport_old_ack.cfg violate:CurrentAck
+check HeldReport HeldReport_redispatch.cfg violate:SingleEffect
+check HeldReport HeldReport_double.cfg violate:OnePerThreshold
+reach HeldReport HeldReport.cfg NoRecovery
+reach HeldReport HeldReport.cfg NoLostReply
+reach HeldReport HeldReport.cfg NoStaleAck
+reach HeldReport HeldReport.cfg NoContention
+reach HeldReport HeldReport.cfg NoOverlap
+reach HeldReport HeldReport.cfg NoAmbiguity
+
+check JournalApproval JournalApproval.cfg pass
+check JournalApproval JournalApproval_route.cfg violate:OneRoute
+check JournalApproval JournalApproval_orphan.cfg violate:NoOrphan
+check JournalApproval JournalApproval_stale.cfg violate:AtMostOne
+check JournalApproval JournalApproval_version.cfg violate:CurrentRecord
+reach JournalApproval JournalApproval.cfg NoConditionalRepair
+reach JournalApproval JournalApproval.cfg NoUncertainEffect
+reach JournalApproval JournalApproval.cfg NoStaleRelease
+reach JournalApproval JournalApproval.cfg NoDirect
+reach JournalApproval JournalApproval.cfg NoApprovedRace
+
 check MemberLifecycle MemberLifecycle.cfg pass
 check MemberLifecycle MemberLifecycle_today_safety.cfg pass
 check MemberLifecycle MemberLifecycle_today.cfg violate:NoRegression
@@ -117,6 +140,45 @@ check FilesReclamation FilesReclamation_stale_ack.cfg violate:MatchingReceipt
 check FilesReclamation FilesReclamation_outside_window.cfg violate:Tracked
 reach FilesReclamation FilesReclamation.cfg NeverReclaimedLate
 reach FilesReclamation FilesReclamation.cfg NeverSawStaleAck
+check SdkCommit SdkCommit.cfg pass
+check SdkCommit SdkCommit_grant.cfg violate:LatestGrant
+check SdkCommit SdkCommit_version.cfg violate:OnePerVersion
+check SdkCommit SdkCommit_key.cfg violate:OnePerKey
+check SdkCommit SdkCommit_routing.cfg violate:OneOwner
+check SdkCommit SdkCommit_atomicity.cfg violate:AtomicEvent
+reach SdkCommit SdkCommit.cfg NoRace
+reach SdkCommit SdkCommit.cfg NoOldWork
+reach SdkCommit SdkCommit.cfg NoReversal
+reach SdkCommit SdkCommit.cfg NoLostPair
+
+check SdkWake SdkWake.cfg pass
+check SdkWake SdkWake_fair.cfg pass
+check SdkWake SdkWake_post.cfg violate:Covered
+check SdkWake SdkWake_active.cfg violate:Covered
+check SdkWake SdkWake_stale.cfg violate:Covered
+check SdkWake SdkWake_ignore.cfg violate:Covered
+check SdkWake SdkWake_delay.cfg violate:Earlier
+check SdkWake SdkWake_abandon.cfg violate:Covered
+reach SdkWake SdkWake.cfg NoOverlap
+reach SdkWake SdkWake.cfg NoMidRead
+reach SdkWake SdkWake.cfg NoInterruption
+reach SdkWake SdkWake.cfg NoEarlyReturn
+reach SdkWake SdkWake.cfg NoLostResponse
+
+check SdkTransfer SdkTransfer.cfg pass
+check SdkTransfer SdkTransfer_fair.cfg pass
+check SdkTransfer SdkTransfer_cached.cfg violate:Stable
+check SdkTransfer SdkTransfer_one.cfg violate:Both
+check SdkTransfer SdkTransfer_count.cfg violate:Exact
+check SdkTransfer SdkTransfer_renew.cfg violate:Current
+check SdkTransfer SdkTransfer_parent.cfg violate:OneWriter
+check SdkTransfer SdkTransfer_early.cfg violate:OneWriter
+check SdkTransfer SdkTransfer_timeout.cfg violate:Permanent
+reach SdkTransfer SdkTransfer.cfg NoRepair
+reach SdkTransfer SdkTransfer.cfg NoEditBeforeRenewal
+reach SdkTransfer SdkTransfer.cfg NoOldReceipts
+reach SdkTransfer SdkTransfer.cfg NoPartialService
+reach SdkTransfer SdkTransfer.cfg NoRecoveredPair
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures TLC check(s) did not come out as expected" >&2

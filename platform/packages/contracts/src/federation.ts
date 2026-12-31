@@ -1,5 +1,5 @@
-import { z } from "zod";
-import { ObjectUrn, Ref, parseUrn, type ObjectCard } from "./objects.js";
+import * as z from "zod";
+import { ObjectUrn, Ref, parseUrn, compareGraphNames, type ObjectCard } from "./objects.js";
 
 /**
  * Agent federation (ADR 0055): one view of every agent a person or org has,
@@ -195,11 +195,6 @@ export function spendPeriod(ms: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-function canonicalRank(urn: string): number {
-  const app = parseUrn(urn)?.app;
-  return app === "govern" ? 0 : app === "agents" ? 1 : 2;
-}
-
 /**
  * Group the org's agent records into one entry per agent and roll them up.
  * Pure and order-independent: the same records, links and holds give the same
@@ -294,7 +289,7 @@ export function buildRegistry(input: RegistryInput): RegistryEntry[] {
         time: new Date(r.time).toISOString(),
       };
     });
-    const canonical = [...members].sort((a, b) => canonicalRank(a) - canonicalRank(b) || (a < b ? -1 : 1))[0]!;
+    const canonical = [...members].sort(compareGraphNames)[0]!;
     const named = records.find((r) => r.urn === canonical) ?? records[0]!;
     const spend = new Map<string, number>();
     for (const r of records) {

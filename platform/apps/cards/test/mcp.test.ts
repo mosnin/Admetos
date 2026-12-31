@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CARD_TOOLS, CARDS_AUDIENCE, CARDS_PAY_SCOPE, buildCompensatingCall, changedFields, missingWrittenField, writtenFields } from "@admetos/contracts";
+import { readCheckout, sendCheckout } from "@admetos/sdk/cards";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { runConformance, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
 import { ADA, AGENT, checkout, ORG, OTHER_AGENT, PAUSED, world } from "./harness.js";
@@ -100,6 +101,27 @@ describe("the MCP endpoint", () => {
 });
 
 describe("the checkout endpoint", () => {
+  it("binds an SDK checkout to the local vault, payment and one-time approval", async () => {
+    const w = await world();
+    const grantId = await w.grant(await w.addCard());
+    const { structuredContent: result } = await w.tool(await w.agentToken(), "pay", {
+      grantId, merchantDomain: "shop.example", amount: 900, currency: "USD",
+      description: "A cable", idempotencyKey: "order-0001",
+    });
+    const session = { checkoutUrl: result.checkoutUrl as string, checkoutToken: result.checkoutToken as string };
+    const opts = {
+      vaultOrigin: "https://cards.test",
+      fetch: (async (input, init) => w.app.request(String(input), init)) as typeof fetch,
+    };
+    const paused = { psp: PAUSED.psp, ...PAUSED.request };
+    await expect(sendCheckout(session, paused, { fetch: opts.fetch })).rejects.toMatchObject({ code: "invalid" });
+    expect((await sendCheckout(session, paused, opts)).status).toBe("awaiting_approval");
+    await expect(sendCheckout(session, paused, opts)).rejects.toMatchObject({ code: "checkout_closed", status: 409 });
+    w.fake.decide([...w.fake.authorizations.keys()][0]!, "approve");
+    expect(await readCheckout(session, opts)).toMatchObject({ paymentId: result.paymentId, status: "approved", response: { status: 200 } });
+    expect(w.fake.authorizations.size).toBe(1);
+  });
+
   it("sends once and reads back, for the bearer of the checkout credential only", async () => {
     const w = await world();
     const grantId = await w.grant(await w.addCard());

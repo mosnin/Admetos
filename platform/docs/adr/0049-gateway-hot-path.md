@@ -1,5 +1,7 @@
 # 0049 Gateway hot path: reuse the exchanged token and the session
 
+> [ADR 0080](0080-gateway-approval-continuity.md) proposes updated gateway behavior in SDK architecture 1.25. The decision below records the original design.
+
 Status: accepted (2026-12-08). Changes how the MCP gateway (ADR 0012, 0025) reaches a downstream app; no contract or wire change.
 
 ## Context

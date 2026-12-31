@@ -305,6 +305,24 @@ header {
   margin-bottom: 1.5rem;
   color: var(--read);
 }
+.workspace-links {
+  display: grid;
+  gap: .25rem;
+  border-top: var(--orbit-hairline, 1px) solid var(--border);
+  padding-top: .875rem;
+  margin-top: 1rem;
+}
+.workspace-links a {
+  display: flex;
+  align-items: center;
+  gap: .875rem;
+  font: var(--subhead);
+  border-radius: var(--ui-radius);
+  padding: .625rem 1rem;
+  color: var(--soft);
+}
+.workspace-links a:hover { color: var(--foreground); background: var(--muted); }
+.workspace-links svg { flex: none; }
 .workspace span,
 .grow span {
   white-space: nowrap;
@@ -839,6 +857,7 @@ label {
   }
 }
 @media (max-width: 54rem) {
+  .rail > .workspace-links { display: none; }
   :root {
     --rail: 0rem;
     --mast: 3.875rem;

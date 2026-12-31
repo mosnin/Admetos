@@ -1,20 +1,13 @@
+import { requestServiceJson } from "@admetos/sdk/http";
 import {
-  ObjectUrn,
   POLICY_CACHE_CEILING_SECONDS,
   POLICY_VERSION,
   PolicyDecision,
-  PolicyEnvironment,
-  UNDECLARED_TOOL,
-  callCardinality,
-  callFacts,
   canonicalJson,
   floorRules,
-  isIrreversibleEffect,
   isTainted,
-  type PolicyAction,
   type PolicyReason,
   type PolicyRequest,
-  type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import type { ServiceCredential } from "./govern.js";
 
@@ -37,35 +30,24 @@ export class PolicyUnavailable extends Error {}
  * request's trace is an answer.
  */
 export function httpPolicy(opts: { url: string; credential: ServiceCredential; fetch?: typeof fetch }): PolicyDecisionPoint {
-  const doFetch = opts.fetch ?? fetch;
-  const endpoint = `${opts.url.replace(/\/+$/, "")}/api/v2/enforce`;
   return {
     async decide(request, signal) {
-      let res: Response;
+      let reply;
       try {
-        const bearer = await opts.credential.bearer(signal);
-        res = await doFetch(endpoint, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${bearer}`,
-            "content-type": "application/json",
-            accept: "application/json",
-            traceparent: `00-${request.context.traceId}-${spanId()}-01`,
-          },
-          body: JSON.stringify(request),
-          redirect: "manual",
-          signal,
+        reply = await requestServiceJson({
+          baseUrl: opts.url, path: ["api", "v2", "enforce"], signal, json: request, fetch: opts.fetch,
+          bearer: s => opts.credential.bearer(s), traceparent: `00-${request.context.traceId}-${spanId()}-01`,
         });
-      } catch (err) {
-        throw new PolicyUnavailable(signal.aborted ? "timed out" : `unreachable or no service token: ${err instanceof Error ? err.message : String(err)}`);
+      } catch {
+        throw new PolicyUnavailable(signal.aborted ? "timed out" : "no valid policy response");
       }
-      if (res.status !== 200) {
-        await res.body?.cancel().catch(() => undefined);
-        throw new PolicyUnavailable(`answered ${res.status}`);
+      if (reply.status !== 200) throw new PolicyUnavailable(`answered ${reply.status}`);
+      const parsed = PolicyDecision.safeParse(reply.data);
+      if (!parsed.success || "error" in reply.data) throw new PolicyUnavailable("answered something that is not a decision");
+      if (parsed.data.traceId !== request.context.traceId ||
+          parsed.data.obligations.some(item => item.argumentsHash !== request.action.argumentsHash)) {
+        throw new PolicyUnavailable("answered for another request");
       }
-      const parsed = PolicyDecision.safeParse(await res.json().catch(() => null));
-      if (!parsed.success) throw new PolicyUnavailable("answered something that is not a decision");
-      if (parsed.data.traceId !== request.context.traceId) throw new PolicyUnavailable("answered for another request");
       return parsed.data;
     },
   };
@@ -122,40 +104,8 @@ export function memoryPolicy(
   return point;
 }
 
-/** SHA-256 of the arguments' canonical JSON, as `sha256:<hex>`. */
-export async function argumentsHash(args: unknown): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(args)));
-  return `sha256:${[...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
-}
-
-/**
- * What a call does, from the app's installed manifest and nothing the caller
- * says about it. A tool the manifest does not declare is assumed destructive
- * and irreversible. An environment read from an argument that is missing or
- * holds anything but a known name is production; a target that is not a URN
- * of this app is left out.
- */
-export async function toolAction(app: string, tool: string, declared: ToolPolicyDeclaration | undefined, args: Record<string, unknown>): Promise<PolicyAction> {
-  const effect = declared?.effect ?? UNDECLARED_TOOL.effect;
-  const env = declared?.environment;
-  const environment = typeof env === "string" ? env : env ? (PolicyEnvironment.safeParse(args[env.argument]).data ?? "production") : undefined;
-  const target = declared?.target ? ObjectUrn.safeParse(args[declared.target.argument]).data : undefined;
-  const facts = callFacts(declared, args);
-  const cardinality = callCardinality(declared, args);
-  return {
-    app,
-    tool,
-    ...(target && target.startsWith(`urn:admetos:${app}:`) ? { target } : {}),
-    effect,
-    irreversible: !declared || isIrreversibleEffect(effect) || declared.irreversible === true,
-    areas: [...new Set(declared?.areas ?? UNDECLARED_TOOL.areas)],
-    ...(environment ? { environment } : {}),
-    declared: Boolean(declared),
-    argumentsHash: await argumentsHash(args),
-    ...(facts ? { facts } : {}),
-    ...(cardinality ? { cardinality } : {}),
-  };
-}
+// Both the gateway and the application derive the action from one implementation.
+export { argumentsHash, toolAction } from "@admetos/contracts";
 
 /**
  * Decisions reused for the identical request (same principal, scopes, chain,
@@ -167,10 +117,10 @@ export async function toolAction(app: string, tool: string, declared: ToolPolicy
 export function decisionCache(opts: { now: () => number; max?: number }) {
   const max = opts.max ?? 1000;
   const entries = new Map<string, { expires: number; decision: PolicyDecision }>();
-  const keyOf = (r: PolicyRequest) => canonicalJson([r.principal, r.action, r.context.mandate ?? null, Boolean(r.context.taint), r.context.compensates ?? null]);
+  const keyOf = (r: PolicyRequest, binding: string) => canonicalJson([binding, r.principal, r.action, r.context.mandate ?? null, Boolean(r.context.taint), r.context.compensates ?? null]);
   return {
-    get(r: PolicyRequest): PolicyDecision | undefined {
-      const key = keyOf(r);
+    get(r: PolicyRequest, binding: string): PolicyDecision | undefined {
+      const key = keyOf(r, binding);
       const hit = entries.get(key);
       if (!hit) return undefined;
       if (hit.expires <= opts.now()) {
@@ -179,11 +129,11 @@ export function decisionCache(opts: { now: () => number; max?: number }) {
       }
       return hit.decision;
     },
-    set(r: PolicyRequest, d: PolicyDecision): void {
+    set(r: PolicyRequest, d: PolicyDecision, binding: string): void {
       const seconds = Math.min(d.maxAgeSeconds, POLICY_CACHE_CEILING_SECONDS[d.decision]);
       if (seconds <= 0) return;
       if (entries.size >= max) entries.delete(entries.keys().next().value!);
-      entries.set(keyOf(r), { expires: opts.now() + seconds * 1000, decision: d });
+      entries.set(keyOf(r, binding), { expires: opts.now() + seconds * 1000, decision: d });
     },
   };
 }

@@ -1,3 +1,7 @@
+import { directResponse } from "./response-source.js";
+import { privateJson } from "./private-json.js";
+import { deadline, serviceBase } from "./request-base.js";
+
 /**
  * Guard for URLs Admetos fetches on someone else's say-so: the bus's webhook
  * endpoints and the manifests an operator fetches in Accounts. Two parts:
@@ -10,6 +14,10 @@
  * reach private networks, which is the second line.
  */
 export function checkWebhookEndpoint(raw: string): { ok: true; url: URL } | { ok: false; reason: string } {
+  if (typeof raw !== "string" || raw.length > 2048) return { ok: false, reason: "invalid endpoint length" };
+  if (/[\s\x00-\x1f\x7f\\#]/.test(raw) || !/^https:\/\/[^/?]/i.test(raw)) {
+    return { ok: false, reason: "endpoint must be https without whitespace, backslashes or fragments" };
+  }
   let url: URL;
   try {
     url = new URL(raw);
@@ -17,11 +25,10 @@ export function checkWebhookEndpoint(raw: string): { ok: true; url: URL } | { ok
     return { ok: false, reason: "endpoint is not a URL" };
   }
   if (url.protocol !== "https:") return { ok: false, reason: "endpoint must be https" };
-  if (url.username || url.password) return { ok: false, reason: "endpoint must not carry credentials" };
-  if (raw.length > 2048) return { ok: false, reason: "endpoint is too long" };
+  if (url.username || url.password || /^https:\/\/[^/?]*@/i.test(raw)) return { ok: false, reason: "endpoint must not carry credentials" };
 
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
-  if (!host.includes(".") && !host.startsWith("[")) return { ok: false, reason: "endpoint host must be a public name" };
+  if (!host.startsWith("[") && (!host.includes(".") || host.length > 253 || host.split(".").some((part) => !part || part.length > 63))) return { ok: false, reason: "endpoint host must be a public name" };
   if (host === "localhost" || /\.(localhost|local|internal|home\.arpa)$/.test(host)) {
     return { ok: false, reason: "endpoint host is private" };
   }
@@ -38,20 +45,18 @@ export type Resolver = (hostname: string) => Promise<string[]>;
 
 export type ResolvedCheck = { ok: true } | { ok: false; reason: string; retry: boolean };
 
+function dnsFailure(host: string, cause: unknown): string {
+  const status = cause instanceof Error && /^DoH (?:HTTP [1-5]\d\d|status \d{1,2})$/.test(cause.message)
+    ? ": " + cause.message : "";
+  return "dns lookup failed for " + host + status;
+}
+
 /** Resolve the endpoint's hostname and refuse unless every address is public. IP literals were already checked. */
 export async function checkResolvedEndpoint(url: URL, resolve: Resolver): Promise<ResolvedCheck> {
-  const host = url.hostname.toLowerCase().replace(/\.$/, "");
-  if (host.startsWith("[") || parseIPv4(host)) return { ok: true };
-  let addresses: string[];
-  try {
-    addresses = await resolve(host);
-  } catch (err) {
-    return { ok: false, reason: `dns lookup failed for ${host}: ${err instanceof Error ? err.message : "error"}`.slice(0, 500), retry: true };
-  }
-  if (!addresses.length) return { ok: false, reason: `endpoint host ${host} does not resolve`, retry: true };
-  const bad = addresses.find(isPrivateAddress);
-  if (bad) return { ok: false, reason: `endpoint host ${host} resolves to non-public address ${bad}`, retry: false };
-  return { ok: true };
+  const fixed = checkWebhookEndpoint(url.href);
+  if (!fixed.ok) return { ok: false, retry: false, reason: fixed.reason };
+  const result = await publicAddress(fixed.url, resolve);
+  return result.ok ? { ok: true } : result;
 }
 
 /** A refusal by `guardedFetch`: the URL, an address it resolves to, or a redirect it answered with. */
@@ -85,12 +90,21 @@ export function workersConnect(fetcher: typeof fetch): PinnedFetch {
  */
 export function guardedFetch(resolve: Resolver, connect: PinnedFetch): (url: string, init?: RequestInit) => Promise<Response> {
   return async (raw, init = {}) => {
+    init.signal?.throwIfAborted();
     const fixed = checkWebhookEndpoint(raw);
     if (!fixed.ok) throw new EndpointRefused(fixed.reason);
-    const address = await publicAddress(fixed.url, resolve);
-    const res = await connect(fixed.url, { ...init, redirect: "manual" }, address);
+    const result = await publicAddress(fixed.url, resolve, init.signal ?? undefined);
+    if (!result.ok) throw new EndpointRefused(result.reason);
+    init.signal?.throwIfAborted();
+    const res = await connect(fixed.url, {
+      ...init, redirect: "manual", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
+    } as RequestInit, result.address);
+    if (init.signal?.aborted || !directResponse(res, fixed.url.href)) {
+      void res.body?.cancel().catch(() => {});
+      throw new EndpointRefused("unexpected endpoint response");
+    }
     if (res.status >= 300 && res.status < 400) {
-      await res.body?.cancel().catch(() => undefined);
+      void res.body?.cancel().catch(() => undefined);
       throw new EndpointRefused(`redirected (${res.status}); not followed`);
     }
     return res;
@@ -98,36 +112,62 @@ export function guardedFetch(resolve: Resolver, connect: PinnedFetch): (url: str
 }
 
 /** The address to connect to: the literal itself, or the first of the name's addresses once all are public. */
-async function publicAddress(url: URL, resolve: Resolver): Promise<string> {
+async function publicAddress(url: URL, resolve: Resolver, signal?: AbortSignal): Promise<
+  { ok: true; address: string } | Extract<ResolvedCheck, { ok: false }>
+> {
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
-  if (host.startsWith("[")) return host.slice(1, -1);
-  if (parseIPv4(host)) return host;
+  if (host.startsWith("[")) return { ok: true, address: host.slice(1, -1) };
+  if (parseIPv4(host)) return { ok: true, address: host };
   let addresses: string[];
   try {
-    addresses = await resolve(host);
-  } catch (err) {
-    throw new EndpointRefused(`dns lookup failed for ${host}: ${err instanceof Error ? err.message : "error"}`.slice(0, 500));
+    addresses = await deadline(5_000, signal, () => resolve(host));
+  } catch (error) {
+    return { ok: false, reason: dnsFailure(host, error), retry: true };
   }
-  if (!addresses.length) throw new EndpointRefused(`endpoint host ${host} does not resolve`);
-  const bad = addresses.find(isPrivateAddress);
-  if (bad) throw new EndpointRefused(`endpoint host ${host} resolves to non-public address ${bad}`);
-  return addresses[0]!;
+  if (!Array.isArray(addresses) || !addresses.length || addresses.length > 512) {
+    return { ok: false, reason: `endpoint host ${host} does not resolve`, retry: true };
+  }
+  // Check every entry, including empty values and holes. Only return the
+  // exact primitive we checked. Never include an arbitrary DNS payload in logs.
+  let first: string | undefined;
+  for (const address of addresses) {
+    if (isPrivateAddress(address)) {
+      const literal = typeof address === "string" && address.length <= 64 && (parseIPv4(address) || parseIPv6(address));
+      const detail = literal ? " " + address : "";
+      return { ok: false, reason: `endpoint host ${host} resolves to non-public address${detail}`, retry: false };
+    }
+    first ??= address;
+  }
+  if (!first) return { ok: false, reason: dnsFailure(host, undefined), retry: true };
+  return { ok: true, address: first };
 }
 
 /** DNS-over-HTTPS (JSON API) resolver for Workers, which have no DNS API. */
 export function dohResolver(fetcher: typeof fetch, endpoint = "https://cloudflare-dns.com/dns-query"): Resolver {
+  const base = serviceBase(endpoint);
   const query = async (name: string, type: "A" | "AAAA"): Promise<string[]> => {
-    const res = await fetcher(`${endpoint}?name=${encodeURIComponent(name)}&type=${type}`, {
+    const { status, data } = await privateJson(fetcher, `${base}?name=${encodeURIComponent(name)}&type=${type}`, {
       headers: { accept: "application/dns-json" },
-      redirect: "manual",
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (!res.ok) throw new Error(`DoH HTTP ${res.status}`);
-    const body = (await res.json()) as { Status?: number; Answer?: { type: number; data: string }[] };
-    if (body.Status === 3) return []; // NXDOMAIN
-    if (body.Status !== 0) throw new Error(`DoH status ${body.Status}`);
+    }, 64 * 1024, 5_000);
+    if (status !== 200) throw new Error(`DoH HTTP ${status}`);
+    if (typeof data.Status !== "number" || !Number.isSafeInteger(data.Status) ||
+        data.Status < 0 || data.Status > 99 || (data.TC !== undefined && data.TC !== false)) throw new Error("Incomplete DNS result");
+    if (data.Status === 3) return [];
+    if (data.Status !== 0) throw new Error("DoH status " + data.Status);
     const want = type === "A" ? 1 : 28;
-    return (body.Answer ?? []).filter((a) => a.type === want).map((a) => a.data);
+    const answers = data.Answer ?? [];
+    if (!Array.isArray(answers) || answers.length > 256) throw new Error("Invalid DNS result");
+    const result: string[] = [];
+    for (const record of answers) {
+      if (!record || typeof record.type !== "number" || typeof record.data !== "string") throw new Error("Invalid DNS record");
+      if (record.type === want) {
+        if (record.data.length > 64 || !(want === 1 ? parseIPv4(record.data) : parseIPv6(record.data))) {
+          throw new Error("Invalid DNS address");
+        }
+        result.push(record.data);
+      }
+    }
+    return result;
   };
   return async (host) => {
     const [a, aaaa] = await Promise.all([query(host, "A"), query(host, "AAAA")]);
@@ -137,6 +177,7 @@ export function dohResolver(fetcher: typeof fetch, endpoint = "https://cloudflar
 
 /** True for anything but a public unicast address, and for anything unparseable. */
 export function isPrivateAddress(addr: string): boolean {
+  if (typeof addr !== "string" || addr.length > 64) return true;
   if (addr.includes(":")) {
     const v6 = parseIPv6(addr);
     return !v6 || isPrivateIPv6(v6);
@@ -148,7 +189,7 @@ export function isPrivateAddress(addr: string): boolean {
 function parseIPv4(host: string): number[] | null {
   const parts = host.split(".");
   if (parts.length !== 4) return null;
-  const out = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number(p) : NaN));
+  const out = parts.map((p) => (/^(0|[1-9]\d{0,2})$/.test(p) ? Number(p) : NaN));
   return out.every((n) => n >= 0 && n <= 255) ? out : null;
 }
 
@@ -161,7 +202,8 @@ function isPrivateIPv4([a = 0, b = 0, c = 0]: number[]): boolean {
     (a === 169 && b === 254) || // link-local, cloud metadata
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
-    (a === 192 && b === 0) || // IETF protocol assignments, TEST-NET-1
+    (a === 192 && b === 0 && (c === 0 || c === 2)) || // IETF protocol assignments, TEST-NET-1
+    (a === 192 && b === 88 && c === 99) || // deprecated 6to4 relay prefix
     (a === 198 && (b === 18 || b === 19)) || // benchmarking
     (a === 198 && b === 51 && c === 100) || // TEST-NET-2
     (a === 203 && b === 0 && c === 113) || // TEST-NET-3
@@ -202,7 +244,9 @@ function isPrivateIPv6(g: number[]): boolean {
   if ((g0 & 0xff00) === 0xff00) return true; // multicast
   if (g0 === 0x64 && g1 === 0xff9b) return true; // NAT64
   if (g0 === 0x100 && g1 === 0 && g2 === 0 && g3 === 0) return true; // discard
-  if (g0 === 0x2001 && (g1 === 0 || g1 === 0xdb8)) return true; // Teredo, documentation
+  if ((g0 & 0xe000) !== 0x2000) return true; // require global unicast space
+  if (g0 === 0x2001 && (g1 < 0x200 || g1 === 0xdb8)) return true; // IETF special uses and documentation
+  if (g0 === 0x3fff && g1 < 0x1000) return true; // RFC 9637 documentation
   if (g0 === 0x2002) return isPrivateIPv4(v4(g1, g2)); // 6to4 carries an IPv4
   return false;
 }

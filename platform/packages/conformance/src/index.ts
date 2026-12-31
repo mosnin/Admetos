@@ -23,13 +23,14 @@ import { OUTBOUND_CHECKS } from "./outbound.js";
 import { POLICY_CHECKS } from "./policy.js";
 import { CLIENT_CHECKS, CLIENT_PROFILES, type ClientProfileId, type McpEndpoint } from "./clients.js";
 
+export { webFixture, type WebIdentity } from "./web.js";
 export { mockIssuer, orgClaim, RETIRING_KID, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
 export { FAKE_TOKEN_TTL_SECONDS, recordingBus, untracedRequests, type BusMode, type FakeSubscription, type IssuedToken, type RecordedRequest, type RecordingBus } from "./bus.js";
 export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } from "./check.js";
 export { byCausation, bySubject } from "./outbound.js";
 export { agentHoldNotice, CONFORMANCE_TEAMS, ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, HELD_AGENT, holdsAgents, holdsSessions, OTHER_ORG_ID, QUIET_SUBSCRIPTION, quietNotice, REVOKED_AGENT } from "./inbound.js";
 export { RUNTIME_WORDS, touchesRuntime } from "./policy.js";
-export { rateLimitedResponseProblems } from "./ratelimit.js";
+export { rateLimitedResponseProblems, mcpRateLimitProblems } from "./ratelimit.js";
 export { authorizationResponseProblems, checkMcpClient, CLIENT_PROFILES, MODERN_PROTOCOL_VERSION, MODERN_UNSUPPORTED_VERSION_CODE, type ClientProfileId, type McpClientProfile, type McpEndpoint } from "./clients.js";
 export { checkConnectionsProvider, checkDeveloperEvent, checkSlackChannelsChanged, fakeConnectionsProvider, fakeDirectConnector, type FakeConnectionsProvider, type FakeDirectConnector, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
 export { checkMessagingProvider, fakeMessagingProvider, FAKE_LINES, FAKE_MESSAGING_SECRET, type FakeMessagingProvider, type FakeSend, type MessagingCheckResult, type MessagingProviderUnderTest } from "./messaging.js";

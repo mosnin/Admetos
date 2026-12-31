@@ -1,0 +1,441 @@
+{
+  "experiment": 1,
+  "compiler": "5.9.3",
+  "node": "v22.24.0",
+  "from": {
+    "@admetos/contracts": "0.1.0",
+    "@admetos/sdk": "0.1.0",
+    "@admetos/conformance": "0.8.0",
+    "zod": "4.6.7",
+    "jose": "6.3.0"
+  },
+  "to": {
+    "@admetos/contracts": "0.9.0",
+    "@admetos/sdk": "0.9.0",
+    "@admetos/conformance": "0.9.0",
+    "zod": "4.6.7",
+    "jose": "6.3.0"
+  },
+  "fingerprints": {
+    "before": {
+      "@admetos/contracts": "7d1d955a45338e80807e9f02dd3319e6b02613d83aa95c666b1ad72f71061ea9",
+      "@admetos/sdk": "bf8e521d1699d1679948830eb629ae3b53e1c85c7efd6f1edaaee112026f9093",
+      "@admetos/conformance": "72085a47300e84b6d7957bd22cc6969ef8a00b7927f303e62f046b89ff50024b"
+    },
+    "after": {
+      "@admetos/contracts": "0b7f70e1db0ff260a2fd71da640d7ff4b93b286278e255a8ee4b1b878075be40",
+      "@admetos/sdk": "4a1c94e41a7be0e6012701f7914de19b5690e339e9c14d0f09e2e2f079424cef",
+      "@admetos/conformance": "da9ce47bfc3a8fd32ebba683a7c61ab2462b50694077d2a36cc08e6bcf906955"
+    }
+  },
+  "entries": {
+    "old": 20,
+    "current": 38,
+    "added": [
+      "@admetos/conformance/review",
+      "@admetos/contracts/placement",
+      "@admetos/sdk/agent",
+      "@admetos/sdk/alarms",
+      "@admetos/sdk/app",
+      "@admetos/sdk/capacity",
+      "@admetos/sdk/discovery",
+      "@admetos/sdk/fleet",
+      "@admetos/sdk/gateway",
+      "@admetos/sdk/geometry",
+      "@admetos/sdk/inbox",
+      "@admetos/sdk/layouts",
+      "@admetos/sdk/lifecycle",
+      "@admetos/sdk/outbox",
+      "@admetos/sdk/owners",
+      "@admetos/sdk/records",
+      "@admetos/sdk/signin",
+      "@admetos/sdk/storage"
+    ]
+  },
+  "total": {
+    "runtime": 1122,
+    "declarations": 1373,
+    "values": 1122,
+    "types": 498,
+    "generic": 19,
+    "any": 0,
+    "added": 29
+  },
+  "previous": {
+    "@admetos/contracts": {
+      "runtime": 868,
+      "declarations": 995,
+      "values": 868,
+      "types": 356,
+      "generic": 5,
+      "any": 0,
+      "added": 29
+    },
+    "@admetos/sdk": {
+      "runtime": 36,
+      "declarations": 54,
+      "values": 36,
+      "types": 20,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/auth": {
+      "runtime": 18,
+      "declarations": 26,
+      "values": 18,
+      "types": 10,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/events": {
+      "runtime": 3,
+      "declarations": 6,
+      "values": 3,
+      "types": 3,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/realtime": {
+      "runtime": 5,
+      "declarations": 9,
+      "values": 5,
+      "types": 4,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/manifest": {
+      "runtime": 2,
+      "declarations": 3,
+      "values": 2,
+      "types": 1,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/webhooks": {
+      "runtime": 2,
+      "declarations": 2,
+      "values": 2,
+      "types": 0,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/ssrf": {
+      "runtime": 7,
+      "declarations": 10,
+      "values": 7,
+      "types": 4,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/objects": {
+      "runtime": 6,
+      "declarations": 8,
+      "values": 6,
+      "types": 2,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/trace": {
+      "runtime": 17,
+      "declarations": 22,
+      "values": 17,
+      "types": 5,
+      "generic": 3,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/headers": {
+      "runtime": 4,
+      "declarations": 4,
+      "values": 4,
+      "types": 0,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/ratelimit": {
+      "runtime": 14,
+      "declarations": 20,
+      "values": 14,
+      "types": 9,
+      "generic": 3,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/safety": {
+      "runtime": 24,
+      "declarations": 40,
+      "values": 24,
+      "types": 21,
+      "generic": 8,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/spans": {
+      "runtime": 20,
+      "declarations": 32,
+      "values": 20,
+      "types": 12,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/cards": {
+      "runtime": 6,
+      "declarations": 11,
+      "values": 6,
+      "types": 6,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/connections": {
+      "runtime": 5,
+      "declarations": 7,
+      "values": 5,
+      "types": 3,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/agents": {
+      "runtime": 3,
+      "declarations": 3,
+      "values": 3,
+      "types": 1,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/messaging": {
+      "runtime": 2,
+      "declarations": 4,
+      "values": 2,
+      "types": 3,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/sdk/logs": {
+      "runtime": 11,
+      "declarations": 16,
+      "values": 11,
+      "types": 5,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    },
+    "@admetos/conformance": {
+      "runtime": 69,
+      "declarations": 101,
+      "values": 69,
+      "types": 33,
+      "generic": 0,
+      "any": 0,
+      "added": 0
+    }
+  },
+  "generics": [
+    [
+      "@admetos/contracts",
+      "changedFields",
+      "callable"
+    ],
+    [
+      "@admetos/contracts",
+      "VaultResult",
+      "quantified"
+    ],
+    [
+      "@admetos/contracts",
+      "DriveResult",
+      "quantified"
+    ],
+    [
+      "@admetos/contracts",
+      "scrubJson",
+      "callable"
+    ],
+    [
+      "@admetos/contracts",
+      "Scrubbed",
+      "quantified"
+    ],
+    [
+      "@admetos/sdk/trace",
+      "runWithTrace",
+      "callable"
+    ],
+    [
+      "@admetos/sdk/trace",
+      "withTrace",
+      "callable"
+    ],
+    [
+      "@admetos/sdk/trace",
+      "inTrace",
+      "callable"
+    ],
+    [
+      "@admetos/sdk/ratelimit",
+      "tierFor",
+      "callable"
+    ],
+    [
+      "@admetos/sdk/ratelimit",
+      "parseOrgOverrides",
+      "callable"
+    ],
+    [
+      "@admetos/sdk/ratelimit",
+      "LimitPolicy",
+      "quantified"
+    ],
+    [
+      "@admetos/sdk/safety",
+      "processOnce",
+      "callable"
+    ],
+    [
+      "@admetos/sdk/safety",
+      "debouncer",
+      "callable"
+    ],
+    [
+      "@admetos/sdk/safety",
+      "CoalesceOptions",
+      "quantified"
+    ],
+    [
+      "@admetos/sdk/safety",
+      "Flush",
+      "quantified"
+    ],
+    [
+      "@admetos/sdk/safety",
+      "Coalescer",
+      "quantified"
+    ],
+    [
+      "@admetos/sdk/safety",
+      "FanInResult",
+      "quantified"
+    ],
+    [
+      "@admetos/sdk/safety",
+      "FanInBarrier",
+      "quantified"
+    ],
+    [
+      "@admetos/sdk/safety",
+      "SubjectSequencer",
+      "quantified"
+    ]
+  ],
+  "controls": [
+    [
+      "@admetos/sdk/trace",
+      "CURRENT_TRACEPARENT",
+      [
+        "new value to old"
+      ]
+    ],
+    [
+      "@admetos/sdk/ratelimit",
+      "TokenBuckets",
+      [
+        "new value to old",
+        "new type to old",
+        "old type to new"
+      ]
+    ],
+    [
+      "@admetos/sdk/ratelimit",
+      "RateLimitCounter",
+      [
+        "new value to old",
+        "new type to old",
+        "old type to new"
+      ]
+    ],
+    [
+      "@admetos/sdk/ratelimit",
+      "TripTracker",
+      [
+        "new value to old",
+        "new type to old",
+        "old type to new"
+      ]
+    ],
+    [
+      "@admetos/sdk/safety",
+      "DedupeLedger",
+      [
+        "new value to old",
+        "new type to old",
+        "old type to new"
+      ]
+    ],
+    [
+      "@admetos/sdk/safety",
+      "Coalescer",
+      [
+        "new value to old",
+        "new type to old",
+        "old type to new"
+      ]
+    ],
+    [
+      "@admetos/sdk/safety",
+      "FanInBarrier",
+      [
+        "new value to old",
+        "new type to old",
+        "old type to new"
+      ]
+    ],
+    [
+      "@admetos/sdk/safety",
+      "FlapGuard",
+      [
+        "new value to old",
+        "new type to old",
+        "old type to new"
+      ]
+    ],
+    [
+      "@admetos/sdk/safety",
+      "SubjectSequencer",
+      [
+        "new value to old",
+        "new type to old",
+        "old type to new"
+      ]
+    ]
+  ],
+  "changedDeclarations": [],
+  "failureControls": [
+    "missing",
+    "return",
+    "input and output type",
+    "generic result"
+  ],
+  "examples": {
+    "urn": 11,
+    "hash": 8,
+    "canonical": 10,
+    "manifest": 2,
+    "event": 2,
+    "trace": 5,
+    "publish": 14
+  },
+  "failures": []
+}

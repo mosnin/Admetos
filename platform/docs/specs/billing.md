@@ -31,6 +31,8 @@ Operators are the platform's operators, not a scope: a person whose user id is i
 |---|---|---|
 | `GET /v1/wallet` | `wallet:read` | `{wallet, budgets}`: balance, held, available (micro-dollars and credits), each budget with what it has spent and holds in its current window. |
 | `GET /v1/ledger?after=&limit=` | `wallet:read` | The org's ledger in order, keyset-paginated by line id. |
+| `POST /v1/meter/inspect` | Machine `wallet:charge` | Read one exact request or the current state for a release. No new wallet operation. Uses the read limiter. |
+| `POST /v1/meter/submit` | Machine `wallet:charge` | Submit an approved usage debit, hold, capture or release with the existing wallet engine. Uses the metering limiter. |
 | `POST /v1/usage` | `wallet:charge` | `{idempotencyKey, credits or micros, meter, quantity?, agentId?, description?}`. Charges now. 201 `{entry, wallet}`. |
 | `POST /v1/holds` | `wallet:charge` | `{idempotencyKey, credits or micros, agentId?, meter?, ttlSeconds?}` (30 s to 7 days, default 15 min). 201 `{hold}`. |
 | `GET /v1/holds/:id` | `wallet:charge` | The calling app's hold. |
@@ -62,6 +64,12 @@ Kinds: `topup`, `import`, `usage`, `hold`, `capture`, `release`, `reversal`. Eac
 
 Keys are scoped to (org, app). A write that took effect records `(key, route, body fingerprint, result)` in the same transaction. The same key with the same body answers the first result (status 200, header `idempotent-replayed: true`); with a different body, 409 `idempotency_conflict`. A refused write records nothing. Concurrent twins race on the primary key; the loser answers the winner's result.
 
+## Product meter v1
+
+Both [meter routes](../sdk/v1/protocol.md) accept the same strict JSON request up to 16 KiB. Billing verifies the app role, client subject, product id, workspace and scope. The app verifies actor and price. The SDK additionally checks its private grant. The normalized operation shares the existing request key, route, parsed body and transaction even when an earlier write used a legacy endpoint. Keyed observations return 200 with `recorded`, `unseen` or `conflict`. Release observations return `current` with the scoped hold. No read spends, releases, sweeps or opens a payment challenge. A 404 cannot establish that a keyed debit failed.
+
+New keyed submissions return 201. A replay returns 200 with `Idempotent-Replayed: true`. Release returns 200, with that header on an already closed hold. A metering refusal carries a version, request binding and error code only. In particular a 402 on `/v1/meter/submit` carries no payment instructions. Responses omit balances and the ledger of unrelated operations. Keep the original routes for products that use a wallet summary or payment challenge.
+
 ## Holds
 
 A hold reserves an amount against the wallet and every applicable budget's current window. Captures move held to spent in those same windows (even if a later window has begun) and never exceed the hold. Each capture and release is guarded by the hold's version, so racing captures settle one at a time. A capture after expiry is refused with `hold_expired`; the cron releases expired holds, and a write refused for funds releases the org's expired holds once and retries.
@@ -81,6 +89,8 @@ An operator corrects the ledger with a new line, never an edit. A reversal of a 
 - Every reversal writes an `audit_log` row (actor, `ledger.reversed`, org, the reversed line, the new line, amount and how many budgets it restored) in its batch. `audit_log` is append-only.
 
 ## Refusals
+
+The 402 challenge in this table applies to the original routes. The optional product meter has the compact refusal above.
 
 | Status | `error` | |
 |---|---|---|
@@ -127,8 +137,8 @@ Through the SDK's `RateLimiter` (ADR 0023), with the Durable Object adapter (`RA
 
 | Class | Routes | Per principal | Per org |
 |---|---|---|---|
-| `meter` | `POST /v1/usage`, `POST /v1/holds`, capture, release | 1200 | 3000 |
-| `read` | `GET /v1/wallet`, `/v1/ledger`, `/v1/budgets`, `/v1/holds/:id` | 300 | 600 |
+| `meter` | `POST /v1/usage`, `POST /v1/holds`, capture, release, `POST /v1/meter/submit` | 1200 | 3000 |
+| `read` | `GET /v1/wallet`, `/v1/ledger`, `/v1/budgets`, `/v1/holds/:id`, `POST /v1/meter/inspect` | 300 | 600 |
 | `manage` | `PUT` and `DELETE /v1/budgets`, `POST /v1/challenges`, `/v1/topups/card`, `/v1/imports` | 60 | 120 |
 
 A principal is a product (its manifest id, for every client and machine token of it) or a person (their user id), within its org. `RATE_LIMITS`, a var holding JSON `{"<org id>": {"meter": {"principal": n, "org": n}}}`, overrides only what it names; malformed JSON is logged and ignored.
