@@ -14,7 +14,7 @@ import { copyable, copyStays } from "../access/policy.js";
 import { VIEWER } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";
 import { actorOf, canWrite, type Actor, type Principal } from "../core/identity.js";
-import { auditStmt, evActor, eventStmt, iso, type Guard } from "../core/journal.js";
+import { auditStmt, evActor, eventStmt, iso, versionEventStmt, type Guard } from "../core/journal.js";
 import { fileView, spaceOf, type FileRow, type FolderRow, type SpaceKind } from "../core/rows.js";
 import { beginDrop } from "../drop.js";
 import { BULK_LEASE_MS, finishPlan, stateOf, storePlan, type BulkResult, type PlanItem, type PlanRow } from "./plans.js";
@@ -62,14 +62,13 @@ export function copyStmts(
          WHERE v.id = (SELECT version_id FROM file WHERE id = ?) AND ${made.when}`,
       )
       .bind(to.versionId, to.id, actor.type, actor.id, now, src.id, ...made.args),
-    eventStmt(
-      d,
-      src.org_id,
-      DRIVE_EVENT_TYPES.fileCreated,
-      driveUrn("file", to.id),
-      { org: src.org_id, fileId: to.id, space: to.kind, by: evActor(actor), versionId: to.versionId, version: 1 },
-      to.versionId,
-    ),
+    versionEventStmt(d, DRIVE_EVENT_TYPES.fileCreated, {
+      org: src.org_id,
+      fileId: to.id,
+      space: to.kind,
+      by: evActor(actor),
+      versionId: to.versionId,
+    }),
     auditStmt(d, src.org_id, actor, "file.copied", to.id, { from: src.id, version: to.versionId }, to.versionId),
   ];
 }

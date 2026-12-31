@@ -40,6 +40,37 @@ function beforeCommit(w: World, match: RegExp, step: () => Promise<void>) {
 }
 
 describe("Files transfer consistency", () => {
+  it("records the committed version in the outbox when another replacement wins just before publication", async () => {
+    const w = world(),
+      d = w.drive;
+    const base = await writeFile(d, owner, { name: "plan.txt", bytes: text("first") });
+    const replace = (value: string) => writeFile(d, owner, { name: base.name, bytes: text(value), replaceFileId: base.id });
+    beforeCommit(w, /INSERT INTO file_upload_guard/, async () => {
+      await replace("second");
+    });
+    const last = await replace("third");
+    expect(last.version).toBe(3);
+    const saved = w.raw.prepare("SELECT id AS versionId,version FROM file_version ORDER BY version").all();
+    expect(w.outbox().map(({ data: { version, versionId } }) => ({ versionId, version }))).toEqual(saved);
+  });
+
+  it("returns the committed upload even when the next replacement lands before indexing finishes", async () => {
+    const w = world(),
+      d = w.drive;
+    const base = await writeFile(d, owner, { name: "plan.txt", bytes: text("first") });
+    const replace = (value: string) => writeFile(d, owner, { name: base.name, bytes: text(value), replaceFileId: base.id });
+    const put = d.text.put.bind(d.text);
+    vi.spyOn(d.text, "put").mockImplementationOnce(async (...args) => {
+      await replace("third");
+      await put(...args);
+    });
+    const second = await replace("second");
+    expect(second.version).toBe(2);
+    expect(second.versionId).toBe(w.outbox()[1]!.data.versionId);
+    expect(second.excerpt).toBe("second");
+    expect(await new Response((await readContent(d, owner, base.id)).object.body).text()).toBe("third");
+  });
+
   it("does not acknowledge or complete a part while a replacement write is in flight", async () => {
     const { drive, blobs } = world();
     const t = await startUpload(drive, owner, { name: "copy.txt", bytes: 3 });

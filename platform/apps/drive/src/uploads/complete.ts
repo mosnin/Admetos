@@ -1,11 +1,11 @@
-import { DRIVE_APP, DRIVE_EVENT_TYPES, DRIVE_WRITE_SCOPE, driveUrn, type DriveFile } from "@admetos/contracts";
+import { DRIVE_EVENT_TYPES, DRIVE_WRITE_SCOPE, driveUrn, type DriveFile } from "@admetos/contracts";
 import { fileNode, fileRow, folderNode, folderRow, levelOn, type Node } from "../access/authority.js";
 import { CONTRIBUTE } from "../access/roles.js";
 import { appMayFinish } from "../access/selections.js";
 import { DriveError, type Drive } from "../core/context.js";
 import type { Actor, Principal } from "../core/identity.js";
-import { auditStmt, evActor, eventStmt } from "../core/journal.js";
-import { fileView } from "../core/rows.js";
+import { auditStmt, evActor, eventStmt, versionEventStmt } from "../core/journal.js";
+import { fileView, type FileRow } from "../core/rows.js";
 import { currentActor } from "../current.js";
 import { guardEarlierDestination, publishDrop } from "../drop.js";
 import { stillInvited } from "../guest.js";
@@ -310,8 +310,7 @@ export async function finish(
   }
   // Choose a live same-space backing object inside the publication
   // transaction. The final physical byte count is what reaches the meter.
-  const reuse = verdict === "clean" ? stmts.length : -1;
-  if (reuse >= 0)
+  if (verdict === "clean")
     stmts.push(
       d.db
         .prepare(
@@ -382,20 +381,29 @@ export async function finish(
     );
   if (verdict === "blocked")
     stmts.push(eventStmt(d, u.org_id, DRIVE_EVENT_TYPES.fileBlocked, subject, { ...base, versionId: u.version_id }));
-  else {
-    const version = replacing ? ((await fileRow(d, u.file_id))?.version ?? 0) + 1 : 1;
+  else
     stmts.push(
-      eventStmt(d, u.org_id, replacing ? DRIVE_EVENT_TYPES.fileVersioned : DRIVE_EVENT_TYPES.fileCreated, subject, {
+      versionEventStmt(d, replacing ? DRIVE_EVENT_TYPES.fileVersioned : DRIVE_EVENT_TYPES.fileCreated, {
         ...base,
         versionId: u.version_id,
-        version,
       }),
     );
-  }
-  let shared = false;
+
+  // Resolve the receipt and physical key in the publication snapshot.
+  // Post-commit work can overlap a replacement, rename or purge.
+  stmts.push(
+    d.db
+      .prepare(
+        `SELECT f.*, v.object_key<>? AS reused FROM file f
+    JOIN file_version v ON v.id=f.version_id AND v.file_id=f.id AND v.org_id=f.org_id
+    WHERE f.id=? AND f.org_id=? AND v.id=?`,
+      )
+      .bind(key, u.file_id, u.org_id, u.version_id),
+  );
+  let saved: (FileRow & { reused: number }) | undefined;
   try {
-    const published = await d.db.batch(stmts);
-    shared = reuse >= 0 && !!published[reuse]?.meta.changes;
+    const published = await d.db.batch<FileRow & { reused: number }>(stmts);
+    saved = published.at(-1)?.results[0];
   } catch (err) {
     if (String(err).includes("files_encrypted_disabled")) {
       await abortClaim(d, u);
@@ -413,8 +421,11 @@ export async function finish(
     await abortClaim(d, u);
     throw new DriveError("conflict", "This file changed while you were editing it");
   }
-  if (shared) await releaseObjects(d, [key]).catch(() => undefined);
+  if (!saved) throw new DriveError("unavailable", "The saved version receipt is unavailable");
+  if (saved.reused) await releaseObjects(d, [key]).catch(() => undefined);
   if (verdict === "clean") await indexSaved(d, u.file_id, u.version_id);
   await pruneVersions(d, u.file_id, by.type === "link");
-  return fileView((await fileRow(d, u.file_id))!);
+  // Migration 0072 clears the previous search excerpt on replacement.
+  // Supply only the inspected excerpt of the version we just committed.
+  return fileView({ ...saved, excerpt });
 }

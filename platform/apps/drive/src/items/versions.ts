@@ -1,10 +1,10 @@
-import { DRIVE_EVENT_TYPES, DRIVE_MAX_VERSIONS, driveUrn, type VersionAction } from "@admetos/contracts";
+import { DRIVE_EVENT_TYPES, DRIVE_MAX_VERSIONS, type VersionAction } from "@admetos/contracts";
 import { fileFor } from "../access/authority.js";
 import { enforce, forRecipient } from "../access/delivery.js";
 import { CONTRIBUTE, LIBRARIAN, REMOVE } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";
 import { actorOf, type Principal } from "../core/identity.js";
-import { auditStmt, evActor, eventStmt } from "../core/journal.js";
+import { auditStmt, evActor, versionEventStmt } from "../core/journal.js";
 import { checkContentLock, lockConflict } from "./locks.js";
 import { peakStmt } from "../storage/capacity.js";
 import { indexSaved } from "../storage/previews.js";
@@ -215,14 +215,13 @@ export async function restoreVersion(
           "UPDATE file SET version = version + 1, version_id = ?, media_type = ?, bytes = ?, sha256 = ?, scan = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND EXISTS (SELECT 1 FROM file_version WHERE id = ?)",
         )
         .bind(newVersion, v.media_type, v.bytes, v.sha256, v.scan, now, file.id, newVersion),
-      eventStmt(
-        d,
-        file.org_id,
-        DRIVE_EVENT_TYPES.fileVersioned,
-        driveUrn("file", file.id),
-        { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor), versionId: newVersion, version: file.version + 1 },
-        newVersion,
-      ),
+      versionEventStmt(d, DRIVE_EVENT_TYPES.fileVersioned, {
+        org: file.org_id,
+        fileId: file.id,
+        space: file.space_kind,
+        by: evActor(actor),
+        versionId: newVersion,
+      }),
       auditStmt(d, file.org_id, actor, "file.version_restored", file.id, { from: versionId, version: newVersion }, newVersion),
       ...(recovery
         ? [
