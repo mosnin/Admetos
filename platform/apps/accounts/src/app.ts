@@ -3203,7 +3203,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         ])
       : [{ notLogged: true } as const, { notLogged: true } as const, undefined, undefined];
     const recent = "rows" in ended ? ended.rows.filter((d) => d.decision === "require_approval" && d.handle && d.status && d.status !== "held").slice(0, 20) : [];
+    // Offer the hand-off only when this deployment has a registered approval page.
+    const reviewHandle = typeof selected === "object" ? selected.record.handle : undefined;
+    const destination = reviewHandle && await resolveUrn(v.db, "urn:admetos:govern:call_approval:" + reviewHandle);
     return approvalsPage({
+      reviewAvailable: Boolean(destination && destination.ok),
       org: v.org,
       connected: Boolean(source),
       queue,

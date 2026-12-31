@@ -92,7 +92,9 @@ export function needs(d: Pick<LoggedDecision, "obligations">): string {
     .concat(", not the one who asked");
 }
 
-const short = (hash: string) => (hash.length > 20 ? `${hash.slice(0, 15)}…${hash.slice(-6)}` : hash);
+function differentApproval(d: LoggedDecision, state: ApprovalState | null | undefined) {
+  return !!state && (state.argumentsHash !== d.argumentsHash || state.handle !== d.handle || state.orgId !== d.orgId);
+}
 
 /** What the tool declares, in words. */
 function doesWhat(d: LoggedDecision): string {
@@ -116,7 +118,7 @@ function decisionFacts(d: LoggedDecision, n: DecisionNames): string {
       ...(d.action.target ? [{ label: "Record", valueHtml: target(d) }] : []),
       { label: d.decision === "deny" ? "Why refused" : d.decision === "unavailable" ? "Why refused" : "Why held", valueHtml: reasons || "No reason given" },
       ...(d.decision === "require_approval" ? [{ label: "Needs", valueHtml: esc(needs(d)) }] : []),
-      { label: "Arguments", valueHtml: `Not shown here. Bound to <code title="${esc(d.argumentsHash)}">${esc(short(d.argumentsHash))}</code>` },
+      { label: "Arguments", valueHtml: `<details><summary>Review fingerprint</summary><p>Compare this value in Govern before deciding.</p><code>${esc(d.argumentsHash)}</code></details>` },
       { label: "Trace", valueHtml: `<code class="trace">${esc(d.traceId)}</code>` },
     ],
     "The call",
@@ -145,6 +147,7 @@ function votes(state: ApprovalState | null | undefined, n: DecisionNames): strin
 /** What happened to the call, in order. */
 function story(d: LoggedDecision, state: ApprovalState | null | undefined, now: number, n: DecisionNames): string {
   const s = standing(d, now);
+  if (differentApproval(d, state)) state = undefined;
   const steps: Parameters<typeof timeline>[0][number][] = [
     { title: `${who(d, n)} asked to run ${d.tool}`, timeHtml: at(d.at) },
     {
@@ -170,7 +173,7 @@ function story(d: LoggedDecision, state: ApprovalState | null | undefined, now: 
 const URN = (handle: string) => `urn:admetos:govern:call_approval:${handle}`;
 
 /** The decision pane: what answering does, and where. */
-function decidePane(d: LoggedDecision | undefined, state: ApprovalState | null | undefined, now: number, n: DecisionNames, report: AutonomyReport | undefined): string {
+function decidePane(d: LoggedDecision | undefined, state: ApprovalState | null | undefined, now: number, n: DecisionNames, report: AutonomyReport | undefined, available: boolean): string {
   if (!d) {
     const a = report?.approvals;
     const body = a
@@ -185,16 +188,27 @@ function decidePane(d: LoggedDecision | undefined, state: ApprovalState | null |
   if (!isWaiting(d, now) || !d.handle) {
     return `<div class="ui-pane ui-pane-decide">${section("Decision", `<div class="ui-decide">${stateWord(s.word, s.tone)}${d.decision === "require_approval" ? "" : `<p>Nothing ran.</p>`}</div>`)}</div>`;
   }
-  const approved = state?.status === "approved";
+  const mismatch = differentApproval(d, state);
+  const approved = !mismatch && state?.status === "approved";
+  const finished = state && state.status !== "pending" && !approved;
+  const expiry = d.expiresAt || state?.expiresAt;
+  const deadline = expiry ? Date.parse(expiry) : 0;
+  const remaining = deadline > now ? `Lapses in ${span(deadline - now)}` : "Held";
   const agent = who(d, n);
+  const next = mismatch ? callout("The approval details do not match this request. Refresh before taking any action.", "bad")
+    : approved ? `${stateWord("Approved", "good")}<p>${esc(agent)} can now request execution. The gateway rechecks access first.</p>`
+    : finished ? stateWord("Govern · " + state.status, state.status === "executed" ? "good" : "bad")
+    : state === null ? `<p>This request has no active record in Govern.</p>`
+    : !available ? `<p>Govern’s review page is unavailable. Ask your workspace administrator to check the Govern registration.</p>`
+    : `${stateWord(remaining, "warn")}
+       <p>Review the exact inputs in Govern. Approval covers one call to <code>${esc(d.tool)}</code>. Refusing ends the request.</p>
+       <a class="ui-btn orbit-button" data-primary href="/l/${encodeURIComponent(URN(d.handle))}">Answer in Govern</a>`;
   return `<div class="ui-pane ui-pane-decide">${section(
     "Decision",
     `<div class="ui-decide">
-${approved ? stateWord("Approved", "good") : stateWord(`Lapses in ${span(Date.parse(d.expiresAt!) - now)}`, "warn")}
-${approved ? `<p>It runs the next time ${esc(agent)} checks.</p>` : `<a class="ui-btn orbit-button" data-primary href="/l/${encodeURIComponent(URN(d.handle))}">Answer in Govern</a>
-<p>Approving runs <code>${esc(d.tool)}</code> once, exactly as asked. Refusing ends it and nothing runs.</p>`}
+${next}
 </div>`,
-  )}${section("Answers so far", votes(state, n))}</div>`;
+  )}${mismatch ? "" : section("Answers so far", votes(state, n))}</div>`;
 }
 
 /**
@@ -204,6 +218,7 @@ ${approved ? `<p>It runs the next time ${esc(agent)} checks.</p>` : `<a class="u
 export function approvalsPage(opts: {
   org: { slug: string; name: string };
   connected: boolean;
+  reviewAvailable?: boolean;
   queue: DecisionsRead;
   /** Held calls that ended lately, newest first. */
   recent: LoggedDecision[];
@@ -253,7 +268,7 @@ export function approvalsPage(opts: {
   const panes = `<div class="ui-panes"${opts.selected ? " data-selected" : ""}>
 <div class="ui-pane ui-pane-queue">${queue}</div>
 <div class="ui-pane ui-pane-evidence">${middle}</div>
-${decidePane(sel?.record, sel?.approval, now, names, opts.report)}
+${decidePane(sel?.record, sel?.approval, now, names, opts.report, opts.reviewAvailable === true)}
 </div>`;
   return page(
     sel ? `${sel.record.tool} held for approval` : `${opts.org.name} approvals`,
@@ -261,6 +276,10 @@ ${decidePane(sel?.record, sel?.approval, now, names, opts.report)}
       title: "Approvals",
       ...(answer ? { answer } : {}),
       back: opts.selected ? { href: `${base}/approvals`, label: "Approvals" } : { href: base, label: opts.org.name },
+      actionHtml: `<div class="account-choices">
+        <a href="/mcp-permissions?org=${encodeURIComponent(opts.org.slug)}">Permissions</a>
+        <a class="ui-btn orbit-button" href="${esc(base)}/approvals${selId ? "/" + encodeURIComponent(selId) : ""}">Refresh</a>
+      </div>`,
       bodyHtml: panes,
       wide: true,
     }),
