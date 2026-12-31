@@ -46,6 +46,22 @@ bash specs/tla/run.sh
 
 `pnpm mcp:check` from this workspace runs targeted gateway and end-to-end tests. It does not run the entire workspace, build packages, validate rendered production configuration, log in to vendors or release artifacts. An offline profile represents a client's observed or documented behavior. A real host pilot is a separate release gate.
 
+## Continuous integration
+
+[Platform CI](../../../.github/workflows/platform-ci.yml) uses Node 22. The existing `Typecheck, test, build, conformance` result depends on seven suites. A failed, cancelled or skipped verification matrix cannot satisfy it. Independent failures remain visible because sibling jobs run to completion. Run the full release sequence above for local sign-off.
+
+| Suite | Responsibility |
+| --- | --- |
+| `packages` | Workspace typechecking, licence check, Candor inventory, builds and an isolated consumer installing the actual tarballs |
+| `workspace` | Tests for every package except the root, Accounts and end-to-end tests. New packages enter this set by default. |
+| `accounts` | Account, authentication and authorization tests, then exhaustive key transitions |
+| `e2e` | Tests crossing application boundaries |
+| `clients` | Host kits, agent skills, discovery, catalog and deployment inputs |
+| `stores` | The Python wheel, paired PostgreSQL readers, generated D1 reader and pinned services |
+| `workers` | Worker reservation races, local multi-service rehearsal and its software inventory |
+
+Each suite installs the same frozen lockfile. The two inventories are uploaded by the jobs that built them. Workers, disposable databases and browser measurements can contend for CPU. The 35-minute limits bound each suite independently. TLC and the production dependency audit have their own checks. Browser measurements run in the separate [benchmark workflow](../../../.github/workflows/platform-benchmark.yml). The workflows use read-only repository access and never deploy.
+
 ## Bundled Worker rehearsal
 
 `pnpm mcp:workerd` builds eleven [dry-run bundles](../../e2e/workerd/check.mjs) into a temporary directory, then starts [Miniflare](../../e2e/workerd/stack.mjs) on loopback. It reads the checked-in service bindings and migration directories. D1, R2 and SQLite Durable Objects are local. The test creates its own issuer, first-party registrations, organization, person, keys and agent. It uses a fake Cards provider, a schema-only connection fixture and an in-process Govern decision point. The fixture checks the service token. Other network requests from the Workers are denied. Bundles are removed on exit. Run only from a trusted source revision.

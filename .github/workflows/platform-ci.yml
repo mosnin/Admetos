@@ -24,12 +24,17 @@ defaults:
 env:
   DO_NOT_TRACK: "1"
   MCPJAM_TELEMETRY_DISABLED: "1"
+  WRANGLER_SEND_METRICS: "false"
 
 jobs:
-  check:
-    name: Typecheck, test, build, conformance
+  verify:
+    name: Platform / ${{ matrix.suite }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [packages, workspace, accounts, e2e, clients, stores, workers]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,15 +48,30 @@ jobs:
           cache: pnpm
           cache-dependency-path: platform/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
+      - name: Typecheck every workspace
+        if: matrix.suite == 'packages'
+        run: pnpm -r --workspace-concurrency=2 typecheck
+      # Run the two large suites independently. Future packages enter the
+      # catch-all by default. Exclude the root recursive test script.
+      - name: Test remaining workspaces
+        if: matrix.suite == 'workspace'
+        run: pnpm -r --workspace-concurrency=1 --no-bail --filter '!admetos-platform' --filter '!@admetos/accounts' --filter '!@admetos/e2e' test
+      - name: Test Accounts
+        if: matrix.suite == 'accounts'
+        run: pnpm --filter @admetos/accounts --fail-if-no-match test
+      - name: Test end to end
+        if: matrix.suite == 'e2e'
+        run: pnpm --filter @admetos/e2e --fail-if-no-match test
       - name: Verify every fixed-key ticket transition through 12 tools
+        if: matrix.suite == 'accounts'
         run: pnpm mcp:verify:key-slots
       - name: Verify signed ASGI reads and race both SDKs on a disposable PostgreSQL primary
+        if: matrix.suite == 'stores'
         run: |
           pnpm mcp:check:python --postgres --out "$RUNNER_TEMP/python-mcp"
           python3 -I -B integrations/mcp/test/wheel_test.py "$RUNNER_TEMP"/python-mcp/*.whl
       - name: Validate client packages and bounded discovery
+        if: matrix.suite == 'clients'
         run: |
           pnpm mcp:clients:test
           pnpm mcp:preflight --source
@@ -66,20 +86,19 @@ jobs:
           python3 integrations/mcp/pack.py "$RUNNER_TEMP/mcp-kit" "$RUNNER_TEMP/mcp-zips"
           (cd "$RUNNER_TEMP/mcp-kit" && sha256sum -c SHA256SUMS)
       - name: Race real local Worker reservations
-        env:
-          WRANGLER_SEND_METRICS: "false"
+        if: matrix.suite == 'workers'
         run: node apps/mcp/test/local/check.mjs
       - name: Check the generated private read Worker with local D1
-        env:
-          WRANGLER_SEND_METRICS: "false"
+        if: matrix.suite == 'stores'
         run: pnpm mcp:verify:worker-starter
       - name: Reproduce independently pinned private service sets
+        if: matrix.suite == 'stores'
         run: pnpm mcp:verify:services
       - name: Exercise both gateway instances and the local product Workers
-        env:
-          WRANGLER_SEND_METRICS: "false"
+        if: matrix.suite == 'workers'
         run: pnpm mcp:workerd --sbom "$RUNNER_TEMP/mcp-workers.cdx.json"
       - name: Keep the tested MCP Worker JavaScript inventory
+        if: matrix.suite == 'workers'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mcp-workers-sbom
@@ -88,16 +107,20 @@ jobs:
           retention-days: 7
       # Candor's production dependencies: every licence on the allowlist (apps/candor/PROVENANCE.md), and an SBOM.
       - name: Candor licence gate and SBOM
+        if: matrix.suite == 'packages'
         run: node apps/candor/scripts/licences.ts --sbom "$RUNNER_TEMP/candor-sbom.cdx.json"
       - name: Keep Candor's SBOM
+        if: matrix.suite == 'packages'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candor-sbom
           path: ${{ runner.temp }}/candor-sbom.cdx.json
           if-no-files-found: error
       - name: Build the published packages
+        if: matrix.suite == 'packages'
         run: pnpm build:packages
       - name: Pack the published packages
+        if: matrix.suite == 'packages'
         run: |
           mkdir -p "$RUNNER_TEMP/packs"
           for p in contracts sdk conformance; do
@@ -105,7 +128,23 @@ jobs:
           done
           ls -l "$RUNNER_TEMP/packs"
       - name: Conformance CLI from the packed packages
+        if: matrix.suite == 'packages'
         run: bash ../.github/scripts/consumer-smoke.sh "$RUNNER_TEMP/packs" packages/conformance/test/fixtures
+
+  # Preserve the original status name for branch protection. A failed,
+  # cancelled or skipped matrix must never yield a green aggregate.
+  check:
+    name: Typecheck, test, build, conformance
+    if: always()
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every verification suite
+        working-directory: .
+        env:
+          RESULT: ${{ needs.verify.result }}
+        run: test "$RESULT" = success
 
   models:
     name: TLA+ models (TLC)
