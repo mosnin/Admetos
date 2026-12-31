@@ -37,7 +37,8 @@ try {
   const $ = id => page.locator("#" + id);
   const text = id => $(id).textContent();
   const jump = async dest => {
-    const key = dest.split("/")[0].split("--")[0];
+    const root = dest.split("/")[0].split("--")[0];
+    const key = root === "layers" ? "architecture" : root === "imports" ? "languages" : root;
     await page.evaluate(d => { location.hash = d; }, dest);
     await page.waitForFunction(id => document.querySelector("article.current")?.id === id, key);
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
@@ -119,6 +120,94 @@ try {
   await layout("tutorial");
   await jump("architecture");
   await layout("architecture");
+  await jump("layers/application");
+  assert.equal(await $("layer-pick").inputValue(), "application");
+  await layout("layers");
+  await $("layer-summary").locator('a[href="#layers/owner"]').click();
+  await page.waitForFunction(() => document.getElementById("layer-pick").value === "owner");
+  assert.equal(await $("layer-summary").locator('a[href="#layers/authority"]').count(), 1);
+  await $("layer-pick").selectOption("ledger");
+  assert.equal(await $("layer-summary").locator('a[href="#layers/admission"]').count(), 1);
+  await jump("layers/toString");
+  assert.equal(await $("layer-pick").inputValue(), "application");
+
+  await jump("imports/@admetos/sdk/auth");
+  assert.equal(await $("import-pick").inputValue(), "@admetos/sdk/auth");
+  await layout("imports");
+  await $("import-summary").locator('a[href="#layers/authority"]').click();
+  await page.waitForFunction(() => document.getElementById("layer-pick").value === "authority");
+  await $("search").click();
+  await $("query").fill("admetos_agent.https");
+  await $("query").press("Enter");
+  await page.waitForFunction(() => document.getElementById("import-pick").value === "admetos_agent.https");
+  assert.equal(await $("import-summary").locator("b").textContent(), "Existing");
+  for (const [kind, count] of [["Peer",8],["Native",19],["Existing",21],["Host",11],["",59]]) {
+    await $("import-status").selectOption(kind);
+    assert.equal(await $("import-pick").locator("option").count(), count);
+  }
+  await $("import-filter").fill("admetos_agent");
+  assert.equal(await $("import-pick").locator("option").count(), 2);
+  await $("import-filter").fill("zzzz-not-an-import");
+  assert.ok(await $("import-pick").isDisabled());
+  await jump("imports/__proto__");
+  assert.equal(await $("import-pick").inputValue(), "@admetos/sdk/auth");
+  if (verify) {
+    report.maps = await page.evaluate(() => {
+      const $ = id => document.getElementById(id);
+      const choose = (type, name) => {
+        const field = $(type + "-pick");
+        field.value = name;
+        field.dispatchEvent(new Event("change"));
+        const el = $(type + "-summary");
+        const links = Array.from(el.querySelectorAll("a"), a => a.getAttribute("href"));
+        for (const href of links) {
+          if (!href.startsWith("#")) throw Error("Unexpected map link");
+          const dest = href.slice(1);
+          if (dest.startsWith("layers/") || dest.startsWith("imports/")) continue;
+          if (dest.startsWith("files/") ? !Object.hasOwn(data.files,dest.slice(6)) : !$(dest)) {
+            throw Error("Unresolved map destination " + dest);
+          }
+        }
+        return { el, links };
+      };
+      const data = JSON.parse($("catalog").textContent);
+      const plan = JSON.parse(data.files["rust/inventory/layers-1.27.json"]);
+      const parts = [...plan.groups, ...plan.isolated];
+      for (const part of parts) {
+        const {el,links} = choose("layer",part.id);
+        const all = new Set(part.requires);
+        for (const name of all) {
+          for (const dep of parts.find(p => p.id === name).requires) all.add(dep);
+        }
+        for (const name of all) if (!links.includes("#layers/" + name)) throw Error("Missing prerequisite");
+        const direct = Array.from(el.querySelectorAll(".map-sides > :first-child a"),a => a.textContent);
+        const reverse = Array.from(el.querySelectorAll(".map-sides > :last-child a"),a => a.textContent);
+        if (direct.join() !== part.requires.join() ||
+            reverse.join() !== parts.filter(p => p.requires.includes(part.id)).map(p => p.id).join() ||
+            !links.includes("#files/rust/" + part.exercise) || !el.textContent.includes(part.role)) {
+          throw Error("Wrong dependency map for " + part.id);
+        }
+      }
+      const paths = Array.from(document.querySelectorAll("tr[data-import]"));
+      for (const tr of paths) {
+        const name = tr.dataset.import;
+        const {el,links} = choose("import",name);
+        if (tr.cells[1].textContent === "Native") {
+          const geometry = tr.cells[2].querySelector("a").hash.startsWith("#files/rust/geometry/");
+          const deps = links.filter(url => url.startsWith("#layers/"));
+          if (geometry ? (!links.includes("#files/rust/geometry/tests/placement.rs") || deps.length) :
+              (deps.length !== 1 || !parts.some(p => deps.includes("#layers/" + p.id)))) {
+            throw Error("Missing native boundary for " + name);
+          }
+        }
+        if (!links.includes("#imports/" + name) || !el.textContent.includes(tr.cells[3].textContent) ||
+            el.querySelector("b").textContent !== tr.cells[1].textContent ||
+            !el.textContent.includes(tr.cells[2].textContent)) throw Error("Wrong import result for " + name);
+      }
+      return { boundaries:parts.length, imports:paths.length };
+    });
+    assert.deepEqual(report.maps, {boundaries:13, imports:59});
+  }
   await jump("reads");
   await layout("reads");
   assert.equal(await text("case-title"), "Running · version 14");
@@ -210,6 +299,10 @@ try {
   await layout("mobile-case");
   await jump("architecture");
   await layout("mobile-architecture");
+  await jump("layers/protocol");
+  await layout("mobile-layers");
+  await jump("imports/@admetos/contracts/writer-transfer");
+  await layout("mobile-imports");
   await jump("welcome");
   await $("open-menu").click();
   await page.locator('#chapters .nav-group a[href="#placement"]').click();
@@ -238,6 +331,18 @@ try {
         await layout("");
       }
     }
+    await jump("reads");
+    await page.setViewportSize({width:320,height:844});
+    const overflow = page.locator("#reads .table-wrap[tabindex='0']").last();
+    await overflow.waitFor();
+    assert.match(await overflow.getAttribute("aria-label"), /Scroll table/);
+    await overflow.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(() => [...document.querySelectorAll("#reads .table-wrap")].some(t => t.scrollLeft > 0));
+    await page.setViewportSize({width:1280,height:890});
+    await page.waitForFunction(() => [...document.querySelectorAll("#reads .table-wrap")].every(t =>
+      t.hasAttribute("tabindex") === (t.scrollWidth > t.clientWidth)));
+    report.keyboardTable = true;
     await jump("api");
     report.checked = await page.evaluate(() => {
       const input = document.getElementById("api-pick");
@@ -290,6 +395,21 @@ try {
     await $("finder").waitFor({state:"hidden"});
     assert.equal(await $("finder").isVisible(),false);
     assert.equal(await page.evaluate(() => document.activeElement.id),"files");
+    // A reader with scripts disabled still gets every chapter, both
+    // checked tables and focusable horizontal regions on a small screen.
+    const plain = await browser.newContext({offline:true, javaScriptEnabled:false,
+      serviceWorkers:"block", viewport:{width:320,height:844}});
+    const copy = await plain.newPage();
+    await copy.route(label, route => route.fulfill({contentType:"text/html; charset=utf-8", body:source}));
+    await copy.goto(label);
+    assert.equal(await copy.locator("article:visible").count(), 21);
+    assert.equal(await copy.locator("tr[data-layer]:visible").count(), 13);
+    assert.equal(await copy.locator("tr[data-import]:visible").count(), 59);
+    assert.equal(await copy.locator("select:visible,button:visible,input:visible").count(), 0);
+    assert.ok(await copy.locator("#contents").isVisible());
+    assert.equal(await copy.locator(".table-wrap:not([tabindex='0'])").count(), 0);
+    report.staticChapters = 21;
+    await plain.close();
     await jump("files/toString");
     assert.equal(await $("file-pick").inputValue(),"rust/README.md");
   }

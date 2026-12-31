@@ -1,6 +1,7 @@
 """Create an offline backend handbook from verified release inputs. No Cargo or network access."""
 from argparse import ArgumentParser
 from base64 import b64encode
+from collections import Counter
 from hashlib import sha256
 from html import escape as esc
 import json
@@ -143,6 +144,42 @@ def slug(value):
     return re.sub(r"\s+", "-", re.sub(r"[^\w -]", "", value.casefold()).strip())
 
 
+def mark_map(soup, key, files):
+    """Index the checked tables once. They remain readable in print and without JavaScript."""
+    if key == "architecture":
+        table = soup.find(id="architecture--dependency-direction").find_next_sibling("table")
+        plan = json.loads(files["rust/inventory/layers-1.27.json"])
+        parts = plan["groups"] + plan["isolated"]
+        require(len(parts) == 13, "Review the layer plan")
+        for tr, scope in zip(table.select("tbody tr"), parts, strict=True):
+            name, modules, needed, role = tr.select("td")
+            require(name.get_text() == scope["id"] and role.get_text() == scope["role"]
+                    and role.a["href"] == "#files/rust/" + scope["exercise"]
+                    and needed.get_text() == (", ".join(scope["requires"]) or "None")
+                    and [a.get_text() for a in modules.select("a")] ==
+                    [p.replace("/", "::") for p in scope["modules"]], "Layer table differs from the build plan")
+            tr["data-layer"] = scope["id"]
+        table.insert_before(soup.new_tag("div", id="layers", attrs={"class": "interactive inspector", "tabindex": "-1"}))
+
+    if key == "languages":
+        packages = json.loads(files["docs/sdk/v1/api.json"])["packages"]
+        paths = {name for pkg in packages.values() for name in pkg["exports"]}
+        paths.update(k for k in json.loads(files["docs/sdk/v1/python-api.json"]) if k.startswith("admetos_agent"))
+        intro, *tables = soup.select("table")
+        seen = {}
+        for table, package in zip(tables, ("@admetos/sdk", "@admetos/contracts", "@admetos/conformance", ""), strict=True):
+            for tr in table.select("tbody tr"):
+                name, status, _, _ = tr.select("td")
+                part = name.get_text()
+                path = (package if part == "." else package + "/" + part) if package else part
+                require(path not in seen, "Repeated language mapping")
+                tr["data-import"] = path
+                seen[path] = status.get_text()
+        require(set(seen) == paths and Counter(seen.values()) ==
+                dict(Native=19, Peer=8, Host=11, Existing=21), "Language entries differ from the current inventories")
+        intro.insert_after(soup.new_tag("div", id="imports", attrs={"class": "interactive inspector", "tabindex": "-1"}))
+
+
 def chapter(files, key, path):
     parser = MarkdownIt("commonmark", {"html": False, "highlight": syntax}).enable("table")
     body = re.sub(r"^<!-- layers:(begin|end) -->\n", "", files[path], flags=re.M)
@@ -178,6 +215,7 @@ def chapter(files, key, path):
         require(flow and len(flow.find_all("li", recursive=False)) == 4
                 and len(flow.select("ul > li")) == 2, "Review the protected read flow")
         flow["class"] = "request-map"
+    mark_map(soup, key, files)
     for cell in soup.select("[style]"):
         require(cell.name in ("td", "th") and cell["style"] == "text-align:right", "Unexpected inline style")
         del cell["style"]
@@ -185,7 +223,7 @@ def chapter(files, key, path):
     for table in soup.find_all("table"):
         for th in table.select("thead th"):
             th["scope"] = "col"
-        table.wrap(soup.new_tag("div", attrs={"class": "table-wrap"}))
+        table.wrap(soup.new_tag("div", attrs={"class": "table-wrap", "tabindex": "0"}))
     return str(soup), headings
 
 
@@ -207,7 +245,7 @@ def read_table(files):
         require(native["transport"] == "rust" and dict(native, transport="mcp") == peer,
                 "Entry points disagree")
     counts = {"returned": 20, "absent": 20, "refused": 160, "uncertain": 88, "capacity": 48}
-    html = ['<div class="table-wrap"><table><thead><tr>']
+    html = ['<div class="table-wrap" tabindex="0"><table><thead><tr>']
     for field in ("Outcome", "Calls", "Opened", "Lookups", "Finished", "Discarded"):
         html.append(f'<th scope="col">{field}</th>')
     html.append("</tr></thead><tbody>")
@@ -270,6 +308,10 @@ def prepare(platform, assets):
         require(href.startswith("#"), "Unexpected destination")
         if href.startswith("#files/"):
             require(href[7:] in files, "Missing file " + href)
+        elif href.startswith(("#layers/", "#imports/")):
+            section, value = href[1:].split("/", 1)
+            require(value in {tr["data-" + section[:-1]] for tr in markup.select(f"tr[data-{section[:-1]}]")},
+                    "Missing map entry " + href)
         elif href.startswith("#reads/"):
             require(href[7:].isdecimal() and 1 <= int(href[7:]) <= 336, "Unknown case " + href)
         elif href.startswith("#api/"):
@@ -279,7 +321,7 @@ def prepare(platform, assets):
     # JSON payload remains inert. Only the trusted script is covered by script-src.
     raw = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     raw = raw.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-    code = text("reader.js")
+    code = "(() => {\n" + text("boundaries.js") + "\n" + text("reader.js") + "\n})();"
     style = text("reader.css").replace("@@FONT@@", encode(resources["assets/fonts/inter-latin-opsz.woff2"]))
     require(re.fullmatch(r"[A-Za-z0-9. -]+", label), "Invalid edition name")
     style = style.replace("@@REFERENCE@@", label)
