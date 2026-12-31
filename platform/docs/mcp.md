@@ -304,6 +304,8 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1906–D1918](adr/0253-mcp-membership-fixtures.md) | How do owners test a real membership revision and connection across Node and Python? | [Product guide](specs/mcp-product-guide.md#test-a-versioned-membership) and [evidence](testing/mcp-evidence.md#versioned-discovery-and-pilot-reads) |
 | [D1919–D1933](adr/0254-mcp-private-policy.md) | How do decisions and approvals stay on the same private route? | [Operator drills](runbooks/mcp.md#private-govern-rollout) and [target review](runbooks/mcp-targets.md#private-govern-review) |
 | [D1934–D1940](adr/0255-mcp-service-inventory.md) | What belongs in a build with 64 independent services and a private policy authority? | [Owner rollout](runbooks/mcp-owner-targets.md#size-a-private-release) and [checks](testing/mcp-evidence.md#complete-service-inventory) |
+| [D1941–D1954](adr/0256-mcp-policy-receiver.md) | How does the policy service authenticate the gateway and reconcile its answers? | [Receiver SDK](testing/mcp-policy-service.md#receive-policy-requests) and [decision checks](specs/mcp-gateway.md#policy-service-credentials) |
+| [D1955–D1964](adr/0257-mcp-service-credentials.md) | How can concurrent calls share a service grant across independent deadlines? | [Credential lifecycle](specs/mcp-gateway.md#policy-service-credentials) and [coverage](testing/mcp-evidence.md#policy-receiver-and-credential-lifecycle) |
 
 ## Limits that affect a rollout
 

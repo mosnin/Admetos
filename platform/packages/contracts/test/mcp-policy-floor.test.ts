@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import {
-  FLOOR_RULES, POLICY_VERSION, PolicyRequest, floorRules, isTainted, mcpPolicyDecisionMatches,
+  FLOOR_RULES, POLICY_REASON_CODES, POLICY_VERSION, PolicyRequest, floorRules, isTainted, mcpPolicyDecisionMatches,
   Mandate, NO_USE, mandateProblems, mcpPolicyFloor, type FloorOutcome, type PolicyDecision, type PolicyPrincipal,
 } from "../src/index.js";
 
@@ -44,6 +44,36 @@ it("requires a fresh request binding, usable receipt and at least the locally ce
   expect(mcpPolicyDecisionMatches(production, allow)).toBe(false);
 });
 
+it("checks every nonempty set of service reasons in both orders against all three decisions", () => {
+  const read: PolicyRequest = {
+    ...original, action: { ...original.action, areas: [], effect: "read", irreversible: false },
+  };
+  const choices = [allow, decision(floorRules(original)), deny];
+  const codes = [...POLICY_REASON_CODES];
+  expect(codes).toHaveLength(13);
+  let checked = 0;
+  for (let mask = 1; mask < 2 ** codes.length; mask++) {
+    const selected = codes.filter((_, i) => mask & (1 << i));
+    const invalid = selected.some(c => c.startsWith("mandate.") || c === "policy.unavailable");
+    const veto = selected.some(c => c.startsWith("principal.") || c === "policy.denied" ||
+      c === "floor.agent_production_write" || c === "floor.undo_for_another");
+    const hold = selected.some(c => c === "policy.requires_approval" || c === "taint.untrusted_input" ||
+      c === "floor.irreversible_two_agents" || c === "floor.sensitive_human_approval");
+    const reasons = selected.map(code => ({ code }));
+    for (const answer of choices) {
+      const valid = !invalid && (answer.decision === "deny" ||
+        (!veto && (answer.decision === "require_approval" || !hold)));
+      for (const sequence of [reasons, [...reasons].reverse()]) {
+        if (mcpPolicyDecisionMatches(read, { ...answer, reasons: sequence }) !== valid) {
+          throw Error("Contradictory policy result at set " + mask + " for " + answer.decision);
+        }
+        checked++;
+      }
+    }
+  }
+  expect(checked).toBe(49_146);
+});
+
 function code(result: FloorOutcome) {
   if (result.decision === "allow") return 0;
   if (result.decision === "deny") return 8;
@@ -74,6 +104,9 @@ it("requires evidence before a mandate lifts a rule and never permits incompatib
   expect(mcpPolicyDecisionMatches(req, allow)).toBe(false);
   expect(mcpPolicyDecisionMatches(req, applied)).toBe(true);
   expect(mcpPolicyDecisionMatches(req, { ...applied, maxAgeSeconds: 1 })).toBe(false);
+  for (const code of ["principal.inactive", "principal.unknown", "policy.requires_approval", "policy.denied", "policy.unavailable"] as const) {
+    expect(mcpPolicyDecisionMatches(req, { ...applied, reasons: [...applied.reasons, { code }] })).toBe(false);
+  }
   expect(mcpPolicyDecisionMatches(req, { ...deny, maxAgeSeconds: 1 })).toBe(false);
   expect(mcpPolicyDecisionMatches(req, { ...applied, reasons: [...applied.reasons, ...applied.reasons] })).toBe(false);
   expect(mcpPolicyDecisionMatches(req, { ...applied, reasons: [...applied.reasons, { code: "mandate.unusable" }] })).toBe(false);

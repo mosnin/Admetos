@@ -25,6 +25,7 @@ import { defineMcpLocalRead, createMcpReadAdapter, type McpLocalKey } from "@adm
 import { d1McpCommands, postgresMcpCommands, prunePostgresMcpCommands, MCP_POSTGRES_COMMANDS_SQL } from "@admetos/sdk/mcp-commands";
 import { scaffoldMcpStore } from "@admetos/conformance/mcp-store";
 import { protocol } from "@admetos/sdk/mcp-wire";
+import { createMcpPolicyHandler, type McpPolicyAuthority } from "@admetos/sdk/mcp-policy";
 import {
   createGatewayClient, createGatewayProofs, planMcpReadChecks, mcpReadPlanBudget, type GatewayGuide,
 } from "@admetos/sdk/mcp-client";
@@ -45,6 +46,17 @@ if (!verifyMcpMandateHistory({
   after: { calls: 1, records: 0, recipients: 0, credits: 0 },
   samples: [{ begin: 0, end: 1, result: "applied", records: 0, recipients: 0 }],
 }).ok) throw Error("Missing conformance history support");
+const unused = async (): Promise<never> => { throw Error("Unauthenticated policy dispatch"); };
+const authority: McpPolicyAuthority = {
+  policy: { decide: unused }, approvals: { open: unused, state: unused, report: unused },
+};
+const receive = createMcpPolicyHandler({
+  ...authority, base: "https://policy.example.org", issuer: "https://accounts.example.org",
+  clientId: "example", jwks: unused,
+});
+if ((await receive(new Request("https://policy.example.org/api/v2/enforce", { method: "POST" }))).status !== 401) {
+  throw Error("Packed policy receiver accepted a request without a service credential");
+}
 let cleaned = false;
 const policyStop: McpPolicySandbox = {
   mode: "disposable", async provision() { throw Error("No service configured"); },

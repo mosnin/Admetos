@@ -15,6 +15,25 @@ pnpm mcp:verify:approval-coverage
 
 The [reference adapter](../../e2e/test/mcp-policy-sandbox.ts) uses the gateway's service-token, policy and approval HTTP clients, the Accounts test application and local public keys. It checks the issuer, audience, client and scope on each request. All HTTP stays in process. It uses the shared policy and ballot functions, a test implementation of one team rule and an in-memory SQLite database. A barrier makes all twelve contenders see the same available unit before attempting a conditional debit. Their receipt IDs and traces are distinct. Eight mixed-size contenders also share a starting snapshot. Three [spending histories](#verify-a-spending-history) cover eighteen requests and check the independently committed totals. These are simulated Govern and Operate services.
 
+## Receive policy requests
+
+The [receiving SDK](../../packages/sdk/src/mcp-policy.ts) exports `createMcpPolicyHandler` and `McpPolicyAuthority`. See the [composition example](../../packages/sdk/README.md#serving-the-gateway-policy-contract). It uses the same typed `policy.decide`, `approvals.open`, `approvals.state` and `approvals.report` operations as the sandbox. Only the sandbox has direct observation, vote and clock controls. There is no network route for those controls in the SDK.
+
+| Check | Accepted contract |
+| --- | --- |
+| Configuration | Canonical HTTPS base and issuer, fixed gateway client ID, trusted Accounts key resolver, all four operations. Keep a key cache per issuer and handle verified retirements. |
+| Machine credential | A bearer of at most 4,096 characters. Exactly the protected header fields `alg=ES256`, `typ=at+jwt` and `kid`. A valid signature using a trusted issuer key. |
+| Claims | Exact issuer, scalar `aud=urn:admetos:policy`, `scope=policy:decide`, `app=mcp`, `sub=client_id=azp` equal to the selected gateway, `jti`, `iat` and `exp`. Additional claims, including an organization or sender constraint, fail closed. A profile change requires a compatible receiver rollout. |
+| Lifetime | Integer NumericDate values, positive lifetime at most 300 seconds, at most five seconds of future issue skew and no expiry grace. The gateway reuses a service token during its validity. `jti` identifies that token. It is unsuitable as a per-operation idempotency key. |
+| Request | One of the [four exact private routes](../specs/mcp-gateway.md#private-govern-transport). A single canonically escaped organization on lookup and outcome paths. Each POST uses uncompressed `application/json` and the gateway's compact `JSON.stringify` representation. The body limit is 256 KiB. Bound the total request at ingress too. |
+| Correlation | Each POST requires a nonzero W3C trace and span matching the message's trace ID. The engine sees typed inputs and a cancellation signal. It receives no bearer or arbitrary request headers. |
+| Reply | Validate the full decision against the original trace, receipt shape, floor and argument commitments. Reconcile opened approval state against the original organization, handle, argument hash, expiry and obligations. Match polled state against organization and handle. Decisions are limited to 256 KiB and approval state to 1 MiB. |
+| Failure | Empty, non-cacheable errors. Missing authentication yields 401 and an invalid grant yields 403. Unmapped routes or absent state yield 404. Malformed, large or unsupported input yields 400, 413 or 415. Inconsistent replies, owner errors and deadlines yield 502, 503 or 504. |
+
+Set ingress controls independently. Enforce caller and network restrictions, resource budgets, request limits, isolated service logs and key rotation. The handler authenticates the gateway before consuming its POST body. It races the operation against cancellation and a local 1.5 second decision or three second approval deadline. The gateway has its own budgets, including the trip to the service. CPU-bound code must yield for timers to run. Honor the signal in the engine, keep ledger updates atomic and handle an unknown commit separately from a rejection. Service authentication alone cannot establish the live status of a principal, vote, mandate or existing receipt.
+
+Use `pnpm --filter @admetos/sdk exec vitest run test/mcp-policy.test.ts` for the isolated credential and wire tests. `pnpm mcp:verify:policy-service` uses a real disposable Accounts grant at the receiving SDK and an independent SQLite usage ledger. `pnpm mcp:workerd:policy` exercises the same handler on a named private Worker and both gateway replicas. Keep the [deployment tests](mcp-evidence.md#private-govern-transport) separate from release approval.
+
 ## Connect an isolated service
 
 Use the [typed profile](../../packages/conformance/src/mcp-policy-profile.ts) and [runner](../../packages/conformance/src/mcp-policy-service.ts) from the same release. Supply two functions inside the service owner's tests. For example, with `isolated` implemented by the owner, the call is

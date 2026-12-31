@@ -980,6 +980,14 @@ The decision point is Govern, `POST <POLICY_URL>/api/v2/enforce` with `Authoriza
 
 The service token (ADR 0026; `specs/tokens.md`, "Policy service token") is a client credentials token of the gateway's own client (`MCP_CLIENT_ID`, `MCP_CLIENT_SECRET`) for `resource=urn:admetos:policy`, `scope=policy:decide`, cached until 30 s before it expires. `POLICY_SECRET`, a fixed bearer of at least 32 characters, is a development fallback only: the gateway logs a warning when it is set, and Govern does not accept it in production.
 
+### Policy service credentials
+
+The gateway obtains a client credentials grant from Accounts for `urn:admetos:policy` with the single `policy:decide` scope. Only a 200 response with a bounded bearer token, a matching scope if present, and an integral lifetime of 1 to 300 seconds qualifies. The gateway rejects duplicate JSON members, unsafe integers, fractional or exponent notation for counters and undeclared decision fields. A grant carrying an OAuth error is invalid. Whitespace and standard JSON string escapes in replies are accepted. The [receiver](../../packages/sdk/src/mcp-policy.ts) independently verifies the signature, exact machine token profile and gateway client. See the [integration requirements](../testing/mcp-policy-service.md#receive-policy-requests).
+
+Overlapping requests can share one exchange in the current gateway runtime. A caller can stop waiting without cancelling another caller. The refresh expires after three seconds at most. The gateway reuses a credential only before the final 30 seconds of the conservative lifetime measured from request start. A 401 or 403 discards the matching credential for future requests. No rejected decision, hold, report or lookup is automatically repeated. Keep the owner ledger authoritative for revocation and reconciliation.
+
+For each enterprise answer the gateway checks all typed reasons independently of their order. An inactive or unknown principal, denial or absolute floor prohibition requires denial. Approval reasons require approval or denial. `policy.unavailable` cannot occur in a valid service answer. The existing mandate, ballot coverage and argument checks still apply. A contradictory decision is an unavailable result. See [the decision rule](../adr/0256-mcp-policy-receiver.md#decision-rule).
+
 ### Private Govern transport
 
 The optional private port speaks the same versioned HTTPS contract. Configure the gateway with `MCP_POLICY_TRANSPORT=service`, the original `POLICY_URL` and a private Worker binding named `MCP_POLICY` to the authority's `McpPolicy` entrypoint. Only enterprise deployments can select it. Leaving the transport unset or selecting `https` requires the binding to be absent. Selecting `service` requires a usable binding. The application registry, tools and user grants cannot select a port.

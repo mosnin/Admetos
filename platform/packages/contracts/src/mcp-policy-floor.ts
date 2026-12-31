@@ -1,6 +1,6 @@
 import {
-  MandateId, POLICY_VERSION, ReceiptId, TAINT_MIN_WINDOW_SECONDS, floorRules, isTainted,
-  type PolicyDecision, type PolicyRequest,
+  FLOOR_RULES, MandateId, POLICY_VERSION, ReceiptId, TAINT_MIN_WINDOW_SECONDS, floorRules, isTainted, strictness,
+  type PolicyDecision, type PolicyDecisionKind, type PolicyReasonCode, type PolicyRequest,
 } from "./policy.js";
 import { mcpApprovalImplies } from "./mcp-approval-coverage.js";
 import { AgentId } from "./ids.js";
@@ -31,6 +31,25 @@ function lowerBound(request: PolicyRequest, mandate: boolean) {
   });
 }
 
+// A typed reason can only raise the lower bound. Free text cannot lower
+// it. Mandates have additional checks below. "unavailable" is a gateway
+// failure marker and can never be an authenticated service answer.
+const minimum = {
+  [FLOOR_RULES.agentProductionWrite]: "deny",
+  [FLOOR_RULES.undoForAnother]: "deny",
+  [FLOOR_RULES.irreversibleTwoAgents]: "require_approval",
+  [FLOOR_RULES.sensitiveHumanApproval]: "require_approval",
+  [FLOOR_RULES.untrustedInput]: "require_approval",
+  "principal.inactive": "deny",
+  "principal.unknown": "deny",
+  "policy.denied": "deny",
+  "policy.requires_approval": "require_approval",
+  "policy.allowed": "allow",
+  "mandate.applied": "allow",
+  "mandate.unusable": "allow",
+  "policy.unavailable": null,
+} as const satisfies Record<PolicyReasonCode, PolicyDecisionKind | null>;
+
 /** Use only with authenticated, parsed decisions on a fresh trace.
  * A true result can be a denial or an approval requirement. Recheck
  * the original and current ballots separately before any delivery. */
@@ -42,8 +61,11 @@ export function mcpPolicyDecisionMatches(request: PolicyRequest, answer: PolicyD
       answer.obligations.some(o => o.argumentsHash !== request.action.argumentsHash)) return false;
   // ADR 0040. Only a consumed grant can lift a requirement. Never infer
   // coverage from free text, the caller's claim or an approval request.
+  const level = strictness(answer.decision);
   let applied = false, unusable = false;
   for (const r of answer.reasons) {
+    const required = minimum[r.code];
+    if (!required || level < strictness(required)) return false;
     if (r.code === "mandate.applied") {
       if (applied) return false;
       applied = true;

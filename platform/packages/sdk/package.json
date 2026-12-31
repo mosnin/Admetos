@@ -35,6 +35,7 @@
     "./mcp": "./src/mcp.ts",
     "./mcp-local": "./src/mcp-local.ts",
     "./mcp-commands": "./src/mcp-commands.ts",
+    "./mcp-policy": "./src/mcp-policy.ts",
     "./mcp-wire": "./src/mcp-wire.ts",
     "./mcp-downstream": "./src/mcp-downstream.ts",
     "./mcp-client": "./src/mcp-client.ts",
@@ -127,6 +128,10 @@
       "./mcp-local": {
         "types": "./dist/mcp-local.d.ts",
         "default": "./dist/mcp-local.js"
+      },
+      "./mcp-policy": {
+        "types": "./dist/mcp-policy.d.ts",
+        "default": "./dist/mcp-policy.js"
       },
       "./mcp-commands": {
         "types": "./dist/mcp-commands.d.ts",

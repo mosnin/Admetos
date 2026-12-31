@@ -1,9 +1,9 @@
 // Disposable test fixture only. This Worker has no routes, production
 // credentials, network access or durable approval ledger. Never deploy it.
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
-import { POLICY_AUDIENCE, POLICY_SCOPE, PolicyRequest } from "@admetos/contracts";
+import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
+import { createMcpPolicyHandler, type McpPolicyAuthority } from "@admetos/sdk/mcp-policy";
 
 interface Env {
   BASE: "https://govern.sh" | "https://policy.admetos.invalid";
@@ -15,31 +15,55 @@ interface Env {
   CONTROLS?: Fetcher;
 }
 
-let current: { keys: string; verify: ReturnType<typeof createLocalJWKSet> } | undefined;
-const reject = (status: number) => new Response(null, { status });
-const floor = memoryPolicy();
+function controlled(port: Fetcher): McpPolicyAuthority {
+  // The observer gets only validated operation parameters. It cannot see
+  // the HTTP headers or the credential handled by the service boundary.
+  async function call<T>(body: unknown, signal: AbortSignal): Promise<T> {
+    const result = await port.fetch("https://fixture.invalid/control", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      redirect: "manual", signal,
+    });
+    if (result.status !== 200) throw Error("Local fixture unavailable");
+    return result.json<T>();
+  }
+  return {
+    policy: { decide: (request, signal) => call({ type: "decide", request }, signal) },
+    approvals: {
+      open: (request, signal) => call({ type: "open", request }, signal),
+      state: (org, handle, signal) => call({ type: "state", org, handle }, signal),
+      report: async (org, handle, request, signal) => { await call({ type: "report", org, handle, request }, signal); },
+    },
+  };
+}
 
+function local(): McpPolicyAuthority {
+  const floor = memoryPolicy();
+  const unavailable = async (): Promise<never> => { throw Error("Read load fixture"); };
+  return {
+    policy: {
+      async decide(question, signal) {
+        try { return await floor.decide(question, signal); }
+        finally { floor.requests.length = 0; }
+      },
+    },
+    approvals: { open: unavailable, state: unavailable, report: unavailable },
+  };
+}
+
+const handlers = new WeakMap<Env, ReturnType<typeof createMcpPolicyHandler>>();
 export class McpPolicy extends WorkerEntrypoint<Env> {
-  async fetch(req: Request) {
-    if (!req.url.startsWith(this.env.BASE + "/api/v2/")) return reject(404);
-    const token = req.headers.get("authorization")?.match(/^Bearer (\S+)$/)?.[1];
-    if (!token) return reject(401);
-    if (current?.keys !== this.env.KEYS) current = {
-      keys: this.env.KEYS, verify: createLocalJWKSet(JSON.parse(this.env.KEYS) as JSONWebKeySet),
-    };
-    const result = await jwtVerify(token, current.verify, {
-      issuer: this.env.ISSUER, audience: POLICY_AUDIENCE, requiredClaims: ["exp"],
-    }).catch(() => null);
-    if (!result || result.payload.scope !== POLICY_SCOPE || result.payload.client_id !== this.env.CLIENT) return reject(403);
-    if (this.env.CONTROLS) return this.env.CONTROLS.fetch(req);
-    if (req.method !== "POST" || req.url !== this.env.BASE + "/api/v2/enforce") return reject(404);
-    const request = PolicyRequest.parse(await req.json());
-    const trace = /^00-([0-9a-f]{32})-[0-9a-f]{16}-0[01]$/.exec(req.headers.get("traceparent") ?? "");
-    if (!trace || trace[1] !== request.context.traceId) return reject(400);
-    const answer = await floor.decide(request, AbortSignal.timeout(1000));
-    floor.requests.length = 0;
-    return Response.json(answer);
+  fetch(req: Request) {
+    let handle = handlers.get(this.env);
+    if (!handle) {
+      handle = createMcpPolicyHandler({
+        base: this.env.BASE, issuer: this.env.ISSUER, clientId: this.env.CLIENT,
+        jwks: createLocalJWKSet(JSON.parse(this.env.KEYS) as JSONWebKeySet),
+        ...(this.env.CONTROLS ? controlled(this.env.CONTROLS) : local()),
+      });
+      handlers.set(this.env, handle);
+    }
+    return handle(req);
   }
 }
 
-export default { fetch: () => reject(404) };
+export default { fetch: () => new Response(null, { status: 404 }) };

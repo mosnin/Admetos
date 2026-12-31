@@ -1,6 +1,7 @@
 import { issueFixedReads } from "../test/mcp-fixed-read-fixture.js";
-import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
-import { ApprovalOpen, ApprovalOutcome, POLICY_AUDIENCE, POLICY_SCOPE } from "@admetos/contracts";
+import { createLocalJWKSet, type JSONWebKeySet } from "jose";
+import { createMcpPolicyHandler } from "@admetos/sdk/mcp-policy";
+import { ApprovalOpen, ApprovalOutcome, PolicyRequest } from "@admetos/contracts";
 import type { Browser, Env } from "@admetos/accounts/test/helpers.js";
 import type { RegisteredApp } from "@admetos/accounts/src/clients.js";
 import { memoryApprovals } from "@admetos/mcp/src/govern.js";
@@ -16,30 +17,37 @@ export async function fixture(bundles: string, env: Env, client: RegisteredApp, 
   const mode = process.env.MCP_LOCAL_POLICY;
   if (mode && !["controlled", "direct"].includes(mode)) throw Error("Unknown local policy fixture");
   const policy = memoryPolicy(), approvals = memoryApprovals();
-  async function authenticate(token: string) {
-    const { payload } = await jwtVerify(token, jwks, { issuer: ISSUER, audience: POLICY_AUDIENCE });
-    if (payload.scope !== POLICY_SCOPE || payload.client_id !== client.clientId) throw Error("Wrong local policy caller");
-  }
   let available = true;
+  const serve = createMcpPolicyHandler({
+    base: rehearsal ? "https://policy.admetos.invalid" : "https://govern.sh",
+    issuer: ISSUER, clientId: client.clientId, jwks, policy, approvals,
+  });
+  const unavailable = () => new Response(null, { status: 503 });
+  // The optional private Worker posts validated synthetic inputs to this
+  // test-only observer. It never forwards the service credential.
+  async function control(request: Request) {
+    if (request.url !== "https://fixture.invalid/control" || request.method !== "POST" ||
+        request.headers.has("authorization") || !available) return unavailable();
+    const action = await request.json() as { type: string; org: string; handle: string; request: unknown };
+    switch (action.type) {
+      case "decide":
+        return Response.json(await policy.decide(PolicyRequest.parse(action.request), AbortSignal.timeout(1000)));
+      case "open":
+        return Response.json(await approvals.open(ApprovalOpen.parse(action.request)));
+      case "state":
+        return Response.json(await approvals.state(action.org, action.handle));
+      case "report":
+        await approvals.report(action.org, action.handle, ApprovalOutcome.parse(action.request));
+        return Response.json(null);
+      default:
+        return unavailable();
+    }
+  }
   const stack = await start({
-    ...(mode && { privatePolicy: { keys: JSON.stringify(keys), controlled: mode === "controlled" } }),
+    ...(mode && { privatePolicy: { keys: JSON.stringify(keys), ...(mode === "controlled" && { control }) } }),
     bundles, compare, rehearsal, recordWorkers, ownerWorkers, sqlite: env.sqlite, issuer: { BETTER_AUTH_SECRET: env.config.BETTER_AUTH_SECRET },
     gateway: { MCP_CLIENT_ID: client.clientId, MCP_CLIENT_SECRET: client.clientSecret! },
-    async approval(token, action) {
-      await authenticate(token);
-      if (!available) return new Response(null, { status: 503 });
-      if (action.type === "open") return Response.json(await approvals.open(ApprovalOpen.parse(action.request)), { status: 201 });
-      if (action.type === "report") {
-        await approvals.report(action.org, action.handle, ApprovalOutcome.parse(action.request));
-        return new Response(null, { status: 204 });
-      }
-      const state = await approvals.state(action.org, action.handle);
-      return state ? Response.json(state) : new Response(null, { status: 404 });
-    },
-    async decide(token, request) {
-      await authenticate(token);
-      return available ? policy.decide(request, AbortSignal.timeout(1000)) : undefined;
-    },
+    async servePolicy(request) { return available ? serve(request) : unavailable(); },
   });
   async function submit(browser: Browser, path: "/mcp-keys" | "/mcp-keys/reads" | "/mcp-clients" | "/mcp-permissions" | "/mcp-permissions/disconnect" | "/mcp-permissions/receipt" | "/mcp-safety" | "/mcp-inputs", form: URLSearchParams) {
     const response = await stack.send("accounts", ISSUER + path, {

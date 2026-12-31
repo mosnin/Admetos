@@ -1,4 +1,4 @@
-import { readJson } from "@admetos/sdk/mcp-wire";
+import { readAuthorityJson } from "./authority-json.js";
 import {
   ObjectUrn,
   POLICY_CACHE_CEILING_SECONDS,
@@ -48,6 +48,7 @@ export function httpPolicy(opts: { url: string; credential: ServiceCredential; f
       let res: Response;
       try {
         const bearer = await opts.credential.bearer(signal);
+        signal.throwIfAborted();
         res = await doFetch(endpoint, {
           method: "POST",
           headers: {
@@ -60,21 +61,22 @@ export function httpPolicy(opts: { url: string; credential: ServiceCredential; f
           redirect: "manual",
           signal,
         });
-      } catch (err) {
-        throw new PolicyUnavailable(signal.aborted ? "timed out" : `unreachable or no service token: ${err instanceof Error ? err.message : String(err)}`);
+        if (res.status === 401 || res.status === 403) opts.credential.rejected?.(bearer);
+      } catch {
+        throw new PolicyUnavailable(signal.aborted ? "timed out" : "unreachable or no service token");
       }
       if (res.status !== 200) {
-        await res.body?.cancel().catch(() => undefined);
+        void res.body?.cancel().catch(() => undefined);
         throw new PolicyUnavailable(`answered ${res.status}`);
       }
-      const raw = await readJson(res, 256 * 1024, signal).catch(() => {
+      const raw = await readAuthorityJson(res, 256 * 1024, signal).catch(() => {
         throw new PolicyUnavailable("incomplete or unreadable decision");
       });
       const parsed = PolicyDecision.safeParse(raw);
       if (!parsed.success) throw new PolicyMismatch("answered something that is not a decision");
       if (parsed.data.traceId !== request.context.traceId) throw new PolicyMismatch("answered for another request");
-      if (parsed.data.obligations.length && (canonicalJson(parsed.data.obligations) !== canonicalJson((raw as PolicyDecision).obligations) ||
-          parsed.data.obligations.some(o => o.argumentsHash !== request.action.argumentsHash))) {
+      if (canonicalJson(parsed.data) !== canonicalJson(raw)) throw new PolicyMismatch("unrecognized decision fields");
+      if (parsed.data.obligations.some(o => o.argumentsHash !== request.action.argumentsHash)) {
         throw new PolicyMismatch("approval requirements do not match");
       }
       return parsed.data;

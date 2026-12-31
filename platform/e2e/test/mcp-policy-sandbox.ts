@@ -1,8 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
-import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
+import { createLocalJWKSet, type JSONWebKeySet } from "jose";
+import { createMcpPolicyHandler } from "@admetos/sdk/mcp-policy";
 import { ISSUER, manifest, register, setup } from "@admetos/accounts/test/helpers.js";
 import {
-  ApprovalOpen, ApprovalOutcome, MandateUse, POLICY_AUDIENCE, POLICY_SCOPE, PolicyRequest,
+  MandateUse, type PolicyRequest,
   mandateCost, mandateProblems, type PolicyDecision,
 } from "@admetos/contracts";
 import type { McpPolicyProfile, McpPolicySandbox, McpPolicyServices } from "@admetos/conformance";
@@ -28,12 +29,7 @@ export async function policyIssuer() {
   return {
     credential,
     issued: () => issued,
-    async authenticate(request: Request) {
-      const token = request.headers.get("authorization");
-      if (!token?.startsWith("Bearer ")) throw Error("Missing service identity");
-      const { payload } = await jwtVerify(token.slice(7), keys, { issuer: ISSUER, audience: POLICY_AUDIENCE });
-      if (payload.scope !== POLICY_SCOPE || payload.client_id !== client.clientId) throw Error("Wrong caller");
-    },
+    connection: { issuer: ISSUER, clientId: client.clientId, jwks: keys },
     close: () => env.sqlite.close(),
   };
 }
@@ -112,40 +108,16 @@ export function policySandbox(issuer: Issuer, intercept?: Intercept) {
       }
 
       const url = "https://govern.invalid";
+      const serve = createMcpPolicyHandler({
+        ...issuer.connection, base: url, approvals: events,
+        policy: { async decide(input) { checks.decisions++; return decide(input); } },
+      });
       const fetch: typeof globalThis.fetch = async (input, init) => {
         signal.throwIfAborted();
         const request = new Request(input, init);
-        const location = new URL(request.url);
-        if (location.origin !== url || request.redirect !== "manual") throw Error("Unexpected route");
-        await issuer.authenticate(request);
+        if (new URL(request.url).origin !== url || request.redirect !== "manual") throw Error("Unexpected route");
         checks.http++;
-        function checkTrace(id: string) {
-          if (request.headers.get("traceparent")?.split("-")[1] !== id) throw Error("Missing trace correlation");
-        }
-        const path = location.pathname;
-        if (path === "/api/v2/enforce" && request.method === "POST") {
-          const r = PolicyRequest.parse(await request.json());
-          checkTrace(r.context.traceId);
-          checks.decisions++;
-          return Response.json(await decide(r));
-        }
-        if (path === "/api/v2/approvals" && request.method === "POST") {
-          const r = ApprovalOpen.parse(await request.json());
-          checkTrace(r.request.context.traceId);
-          return Response.json(await events.open(r), { status: 201 });
-        }
-        const org = location.searchParams.get("org");
-        const match = path.match(/^\/api\/v2\/approvals\/(apr_[0-9a-z]{26})(\/outcome)?$/);
-        if (!org || !match?.[1]) throw Error("Unexpected approval path");
-        if (match[2] && request.method === "POST") {
-          const report = ApprovalOutcome.parse(await request.json());
-          checkTrace(report.traceId);
-          await events.report(org, match[1], report);
-          return new Response(null, { status: 204 });
-        }
-        if (match[2] || request.method !== "GET") throw Error("Unexpected approval request");
-        const state = await events.state(org, match[1]);
-        return state ? Response.json(state) : new Response(null, { status: 404 });
+        return serve(request);
       };
       const options = { url, fetch, credential: issuer.credential };
       const clients: McpPolicyServices = {

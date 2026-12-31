@@ -114,9 +114,9 @@ async function fixture(options: {
 }
 
 it("refuses a policy response below the local floor before any exchange or hold", async () => {
-  for (const variant of ["allow", "veto", "wrongTrace", "invalidReceipt", "production"] as const) {
+  for (const variant of ["allow", "veto", "wrongTrace", "invalidReceipt", "production", "conflict"] as const) {
     const w = await fixture();
-    w.declared.areas = ["billing"];
+    w.declared.areas = variant === "conflict" ? [] : ["billing"];
     if (variant === "production") {
       w.declared.environment = "production";
       w.live.caller.delegation = [{ kind: "agent", id: "agt_other" }];
@@ -124,6 +124,7 @@ it("refuses a policy response below the local floor before any exchange or hold"
     const decide = w.policy.decide;
     w.policy.decide = async (...args) => {
       const d = await decide(...args);
+      if (variant === "conflict") return { ...d, decision: "allow", obligations: [], reasons: [{ code: "policy.denied" }] };
       if (variant === "wrongTrace") return { ...d, traceId: "1".repeat(32) };
       if (variant === "invalidReceipt") return { ...d, receipt: { ...d.receipt, id: "invalid id" } };
       if (variant === "veto") return { ...d, obligations: [{ ...d.obligations[0]!, team: "tem_" + "a".repeat(26), count: 2 }] };

@@ -2869,3 +2869,20 @@ MCP_SERVICE_MATRIX=1 python3 -I -B -S integrations/mcp/test/target_owners_test.p
 Exercise 64 independent services alongside eight built-ins. Confirm that proposal pins still use the original full base, that no owner's Worker executes during release preparation, and that the software inventory contains the intended modules and dependencies. The component test checks the optional private authority, 64 owners including one suspended and refusal of a 65th addition. The target tests check missing, duplicate, stale and inactive references. Count active service edges separately from entries. The policy service can add one more entry and edge. It cannot expand a read list.
 
 For an actual release, follow the [offline build flow](../runbooks/mcp-targets.md#measure-the-target-build) twice. Use `--expect-sbom` on the second run. Verify the inventory digest, review identifier, active service set and the individual owner materials. The machine checks [ADR 0255](../adr/0255-mcp-service-inventory.md) against supplied inputs. Production versions and consumer lists still need inspection in the deployment account.
+## Policy receiver and credential lifecycle
+
+From `platform` run the following.
+
+```sh
+pnpm --filter @admetos/sdk exec vitest run test/mcp-policy.test.ts
+pnpm --filter @admetos/mcp exec vitest run test/govern-credentials.test.ts test/change.test.ts
+pnpm mcp:verify:policy-floor
+pnpm mcp:verify:policy-service
+pnpm mcp:workerd:policy
+```
+
+The [SDK tests](../../packages/sdk/test/mcp-policy.test.ts) cover the four operations, signed grant, trust configuration, principal kind, organization, malformed message, changed reply, cancellation and deadlines. The [service profile](mcp-policy-service.md) checks the receiver with a real grant from the Accounts test application. The private Worker tests use the same handler on a named entrypoint. An additional [package consumer](../../../.github/scripts/consumer-smoke.sh) exercises a 401 response from the packed SDK.
+
+The [decision check](../../packages/contracts/test/mcp-policy-floor.test.ts) enumerates the 8,191 nonempty subsets of 13 reason codes on a simple read, in forward and reverse order, across the three decisions. This gives 49,146 checks. The existing independent floor model covers 112,000 requests. The [gateway test](../../apps/mcp/test/change.test.ts) verifies that a conflicting allow cannot create a hold or obtain an execution permit.
+
+The [credential test](../../apps/mcp/test/govern-credentials.test.ts) checks 128 callers with two cancellations including the initiator. It also tests all 32 cancellation subsets of five waiters, in each direction, across success, failure and invalidation. Those 192 cases share a deterministic scheduler. The [reply decoder](../../apps/mcp/src/authority-json.ts) counts the members on the wire and after parsing. Each duplicate strictly decreases the parsed count, even for escaped names or a replaced subtree. Tests include formatted strings, colliding names, fractional values and counters outside the safe range. Separate tests cover timeouts with an uncooperative transport, late replies, clock changes, malformed grants, stale refusals, reentry and listener cleanup. See [the concurrency argument](../adr/0257-mcp-service-credentials.md#concurrency-argument) for its scope. A deployment still needs regional measurements, live issuer rotation and connection loss drills.

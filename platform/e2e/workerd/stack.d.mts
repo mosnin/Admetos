@@ -1,4 +1,3 @@
-import type { PolicyDecision, PolicyRequest } from "@admetos/contracts";
 import type { setup } from "@admetos/accounts/test/helpers.js";
 
 export declare const apps: readonly string[];
@@ -10,7 +9,7 @@ export type OwnerFixtures = boolean | readonly {
 }[];
 export declare function start(input: {
   bundles: string;
-  privatePolicy?: { keys: string; controlled: boolean };
+  privatePolicy?: { keys: string; control?: (request: Request) => Promise<Response> };
   rehearsal?: string;
   recordWorkers?: boolean;
   ownerWorkers?: OwnerFixtures;
@@ -18,9 +17,7 @@ export declare function start(input: {
   sqlite: Awaited<ReturnType<typeof setup>>["sqlite"];
   issuer: { BETTER_AUTH_SECRET: string };
   gateway: { MCP_CLIENT_ID: string; MCP_CLIENT_SECRET: string };
-  approval(token: string, action: { type: "open"; request: unknown } | { type: "state"; org: string; handle: string } |
-    { type: "report"; org: string; handle: string; request: unknown }): Promise<Response>;
-  decide(token: string, request: PolicyRequest): Promise<PolicyDecision | undefined>;
+  servePolicy(request: Request): Promise<Response>;
 }): Promise<{
   db(name: string): Promise<D1Database>;
   quota(secondary: boolean): Promise<import("@admetos/sdk/ratelimit").CounterNamespace>;

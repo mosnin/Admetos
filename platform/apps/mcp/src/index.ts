@@ -3,7 +3,7 @@ export { McpProofStore } from "./proofs.js";
 import definitions from "../definitions.json";
 import { durableOperations } from "./operations.js";
 import { issuerKeys } from "@admetos/sdk/auth";
-import { WorkerEntrypoint } from "cloudflare:workers";
+import { WorkerEntrypoint, waitUntil } from "cloudflare:workers";
 import { dohResolver } from "@admetos/sdk/ssrf";
 import { MCP_ORIGIN, MCP_REVIEWED_ROUTES } from "@admetos/contracts";
 import type { SearchView } from "./search-view.js";
@@ -131,7 +131,7 @@ function accountsFetch(env: Env) {
 function credentialFor(env: Env): ServiceCredential {
   return env.POLICY_SECRET
     ? sharedSecret(env.POLICY_SECRET)
-    : accountsServiceToken({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, fetch: accountsFetch(env) });
+    : accountsServiceToken({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, fetch: accountsFetch(env), waitUntil });
 }
 
 const runtimeFor = deploymentCache((env: Env) => {

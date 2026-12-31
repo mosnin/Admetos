@@ -1,4 +1,4 @@
-import { readJson } from "@admetos/sdk/mcp-wire";
+import { readAuthorityJson } from "./authority-json.js";
 import {
   ApprovalState,
   POLICY_AUDIENCE,
@@ -22,16 +22,33 @@ import {
  */
 export interface ServiceCredential {
   bearer(signal: AbortSignal): Promise<string>;
+  /** Invalidate only the credential actually refused. No action retry. */
+  rejected?(bearer: string): void;
 }
 
 const REFRESH_MARGIN_MS = 30_000;
+const MINT_TIMEOUT_MS = 3000;
+const issuerErrors = new Set(["invalid_request", "invalid_client", "invalid_target", "invalid_scope", "unauthorized_client"]);
+class TokenRefused extends Error {}
+type Ticket = { token: string; started: number; expires: number };
+type Mint = {
+  controller: AbortController;
+  timer: ReturnType<typeof setTimeout>;
+  release?: () => void;
+  waiters: Set<(value: Ticket | Error) => void>;
+};
 
-export function accountsServiceToken(opts: { issuer: string; clientId: string; clientSecret: string; fetch?: typeof fetch; now?: () => number }): ServiceCredential & { forget(): void } {
+export function accountsServiceToken(opts: {
+  issuer: string; clientId: string; clientSecret: string; fetch?: typeof fetch; now?: () => number;
+  /** Keep the initiating Worker event alive until settlement, including cancellation. */
+  waitUntil?: (task: Promise<void>) => void;
+}): ServiceCredential & { forget(): void } {
   const doFetch = opts.fetch ?? fetch;
   const now = opts.now ?? Date.now;
-  let held: { token: string; expires: number } | undefined;
-  let inflight: Promise<string> | undefined;
-  async function mint(signal: AbortSignal): Promise<string> {
+  let held: Ticket | undefined;
+  let inflight: Mint | undefined;
+  async function mint(signal: AbortSignal): Promise<Ticket> {
+    const started = now();
     const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
     const res = await doFetch(`${opts.issuer.replace(/\/+$/, "")}/oauth2/token`, {
       method: "POST",
@@ -44,21 +61,93 @@ export function accountsServiceToken(opts: { issuer: string; clientId: string; c
       redirect: "manual",
       signal,
     });
-    const json = (await readJson(res, 64 * 1024, signal).catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok || typeof json.access_token !== "string") throw new Error(`Accounts refused the service token: ${typeof json.error === "string" ? json.error : res.status}`);
-    const ttl = typeof json.expires_in === "number" && json.expires_in > 0 ? json.expires_in * 1000 : 60_000;
-    held = { token: json.access_token, expires: now() + ttl };
-    return json.access_token;
+    signal.throwIfAborted();
+    const json = (await readAuthorityJson(res, 64 * 1024, signal).catch(() => ({}))) as Record<string, unknown>;
+    if (res.status !== 200 || typeof json?.access_token !== "string" || !/^[A-Za-z0-9._~-]{1,4096}$/.test(json.access_token) ||
+        json.error !== undefined || typeof json.token_type !== "string" || json.token_type.toLowerCase() !== "bearer" ||
+        (json.scope !== undefined && json.scope !== POLICY_SCOPE) ||
+        typeof json.expires_in !== "number" || !Number.isSafeInteger(json.expires_in) ||
+        json.expires_in < 1 || json.expires_in > 300) {
+      const reason = typeof json?.error === "string" && issuerErrors.has(json.error) ? json.error : res.status;
+      throw new TokenRefused("Accounts refused the service token (" + reason + ")");
+    }
+    const expires = started + json.expires_in * 1000;
+    const at = now();
+    if (at < started || expires <= at) throw new TokenRefused("Expired service token");
+    return { token: json.access_token, started, expires };
+  }
+
+  function settle(batch: Mint, result: Ticket | Error) {
+    // An abandoned or forgotten mint may still resolve. Never let a late
+    // completion clear a newer batch or install the old credential.
+    if (inflight !== batch) return;
+    inflight = undefined;
+    clearTimeout(batch.timer);
+    batch.release?.();
+    if (!(result instanceof Error)) held = result;
+    for (const done of batch.waiters) done(result);
+    batch.waiters.clear();
+  }
+  function stop(batch: Mint) {
+    settle(batch, new TokenRefused("Service token refresh cancelled"));
+    batch.controller.abort();
+  }
+  function begin(): Mint {
+    const batch: Mint = {
+      controller: new AbortController(), waiters: new Set(),
+      timer: setTimeout(() => stop(batch), MINT_TIMEOUT_MS),
+    };
+    inflight = batch;
+    return batch;
+  }
+  function start(batch: Mint) {
+    // Other requests may still need this event's I/O after its own caller
+    // disconnects. Register exactly once and release even on a hung fetch.
+    try {
+      opts.waitUntil?.(new Promise<void>(resolve => { batch.release = resolve; }));
+    } catch {
+      stop(batch);
+      return;
+    }
+    if (inflight !== batch) return;
+    void mint(batch.controller.signal).then(
+      ticket => settle(batch, ticket),
+      error => settle(batch, error instanceof TokenRefused ? error : new TokenRefused("Service token unavailable")),
+    );
   }
   return {
     async bearer(signal) {
-      if (held && now() < held.expires - REFRESH_MARGIN_MS) return held.token;
-      // One mint at a time per isolate; every waiting call shares it.
-      inflight ??= mint(signal).finally(() => (inflight = undefined));
-      return inflight;
+      if (signal.aborted) throw new TokenRefused("Service token request cancelled");
+      const at = now();
+      if (held && held.started <= at && at < held.expires - REFRESH_MARGIN_MS) return held.token;
+      held = undefined;
+      // No caller owns another's cancellation signal. Keep only live
+      // waiters, and stop the issuer request when the last one leaves.
+      const leader = !inflight;
+      const batch = inflight ?? begin();
+      return new Promise<string>((resolve, reject) => {
+        const done = (value: Ticket | Error) => {
+          signal.removeEventListener("abort", cancel);
+          if (value instanceof Error) reject(value);
+          else resolve(value.token);
+        };
+        const cancel = () => {
+          if (!batch.waiters.delete(done)) return;
+          done(new TokenRefused("Service token request cancelled"));
+          if (!batch.waiters.size) stop(batch);
+        };
+        batch.waiters.add(done);
+        signal.addEventListener("abort", cancel, { once: true });
+        if (signal.aborted) cancel();
+        else if (leader) start(batch);
+      });
+    },
+    rejected(bearer) {
+      if (held?.token === bearer) held = undefined;
     },
     forget() {
       held = undefined;
+      if (inflight) stop(inflight);
     },
   };
 }
@@ -88,10 +177,12 @@ export function httpApprovals(opts: { url: string; credential: ServiceCredential
   async function call(method: "GET" | "POST", path: string, signal: AbortSignal, body?: unknown, traceId?: string): Promise<Response> {
     let res: Response;
     try {
+      const bearer = await opts.credential.bearer(signal);
+      signal.throwIfAborted();
       res = await doFetch(`${base}${path}`, {
         method,
         headers: {
-          authorization: `Bearer ${await opts.credential.bearer(signal)}`,
+          authorization: `Bearer ${bearer}`,
           accept: "application/json",
           ...(body ? { "content-type": "application/json" } : {}),
           ...(traceId ? { traceparent: `00-${traceId}-${"1".padStart(16, "0")}-01` } : {}),
@@ -100,13 +191,21 @@ export function httpApprovals(opts: { url: string; credential: ServiceCredential
         redirect: "manual",
         signal,
       });
-    } catch (err) {
-      throw new ApprovalsUnavailable(signal.aborted ? "timed out" : `unreachable: ${err instanceof Error ? err.message : String(err)}`);
+      if (res.status === 401 || res.status === 403) opts.credential.rejected?.(bearer);
+    } catch {
+      throw new ApprovalsUnavailable(signal.aborted ? "timed out" : "unreachable");
     }
     return res;
   }
+  function discard(res: Response) {
+    void res.body?.cancel().catch(() => undefined);
+  }
+  function unexpected(res: Response): never {
+    discard(res);
+    throw new ApprovalsUnavailable(`answered ${res.status}`);
+  }
   const parsed = async (res: Response, signal: AbortSignal): Promise<ApprovalState> => {
-    const value = await readJson(res, 1024 * 1024, signal).catch(() => null);
+    const value = await readAuthorityJson(res, 1024 * 1024, signal).catch(() => null);
     const p = ApprovalState.safeParse(value);
     if (!p.success || canonicalJson(value) !== canonicalJson(p.data)) throw new ApprovalsUnavailable("invalid approval");
     return p.data;
@@ -114,22 +213,23 @@ export function httpApprovals(opts: { url: string; credential: ServiceCredential
   return {
     async open(input, signal) {
       const res = await call("POST", "", signal, input, input.request.context.traceId);
-      if (res.status !== 201 && res.status !== 200) throw new ApprovalsUnavailable(`answered ${res.status}`);
+      if (res.status !== 201 && res.status !== 200) unexpected(res);
       const state = await parsed(res, signal);
       if (state.handle !== input.handle || state.orgId !== input.request.principal.org.id) throw new ApprovalsUnavailable("answered for another approval");
       return state;
     },
     async state(orgId, handle, signal) {
       const res = await call("GET", `/${encodeURIComponent(handle)}?org=${encodeURIComponent(orgId)}`, signal);
-      if (res.status === 404) return null;
-      if (res.status !== 200) throw new ApprovalsUnavailable(`answered ${res.status}`);
+      if (res.status === 404) { discard(res); return null; }
+      if (res.status !== 200) unexpected(res);
       const state = await parsed(res, signal);
       if (state.handle !== handle || state.orgId !== orgId) throw new ApprovalsUnavailable("answered for another approval");
       return state;
     },
     async report(orgId, handle, outcome, signal) {
       const res = await call("POST", `/${encodeURIComponent(handle)}/outcome?org=${encodeURIComponent(orgId)}`, signal, outcome, outcome.traceId);
-      if (res.status !== 200 && res.status !== 204) throw new ApprovalsUnavailable(`answered ${res.status}`);
+      if (res.status !== 200 && res.status !== 204) unexpected(res);
+      discard(res);
     },
   };
 }

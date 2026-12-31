@@ -54,7 +54,7 @@ async function seed(db, source) {
   assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
 }
 
-export async function start({ bundles, privatePolicy, sqlite, issuer, gateway, decide, approval, compare, rehearsal, recordWorkers, ownerWorkers }) {
+export async function start({ bundles, privatePolicy, sqlite, issuer, gateway, servePolicy, compare, rehearsal, recordWorkers, ownerWorkers }) {
   // The optional tree is generated for an isolated target. Treat even
   // the local fixture's origins as constants, never read them from a plan.
   const suffix = rehearsal ? ".admetos.invalid" : ".admetos.org";
@@ -72,27 +72,7 @@ export async function start({ bundles, privatePolicy, sqlite, issuer, gateway, d
     unexpected.push("Unmapped outbound request");
     return new Response(null, { status: 503 });
   };
-  const policy = async req => {
-    if (!req.url.startsWith(govern + "/api/v2/")) return reject();
-    const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
-    if (!token) return new Response(null, { status: 401 });
-    if (req.method === "POST" && req.url === govern + "/api/v2/enforce") {
-      const request = await req.json();
-      const trace = /^00-([0-9a-f]{32})-[0-9a-f]{16}-0[01]$/.exec(req.headers.get("traceparent") ?? "");
-      if (!trace || trace[1] !== request.context.traceId) return reject();
-      const body = await decide(token, request);
-      return body ? Response.json(body) : new Response(null, { status: 503 });
-    }
-    if (req.method === "POST" && req.url === govern + "/api/v2/approvals") {
-      return approval(token, { type: "open", request: await req.json() });
-    }
-    const url = new URL(req.url), org = url.searchParams.get("org");
-    const parts = /^\/api\/v2\/approvals\/(apr_[0-9a-z]{26})(\/outcome)?$/.exec(url.pathname);
-    if (!org || url.searchParams.size !== 1 || !parts) return reject();
-    if (req.method === "GET" && !parts[2]) return approval(token, { type: "state", org, handle: parts[1] });
-    if (req.method === "POST" && parts[2]) return approval(token, { type: "report", org, handle: parts[1], request: await req.json() });
-    return reject();
-  };
+  const policy = req => req.url.startsWith(govern + "/api/v2/") ? servePolicy(req) : reject();
   // Permit only the fixture issuer's public JWKS. A service binding keeps
   // verification inside workerd even when a product uses standard fetch.
   const relay = {
@@ -213,7 +193,7 @@ export async function start({ bundles, privatePolicy, sqlite, issuer, gateway, d
       compatibilityFlags: ["nodejs_compat", "fetch_redirect_error"],
       modulesRoot: directory, scriptPath: resolve(directory, scripts[0]),
       bindings: { ISSUER: site("accounts"), CLIENT: gateway.MCP_CLIENT_ID, KEYS: privatePolicy.keys, BASE: govern },
-      ...(privatePolicy.controlled && { serviceBindings: { CONTROLS: policy } }),
+      ...(privatePolicy.control && { serviceBindings: { CONTROLS: privatePolicy.control } }),
       outboundService: reject,
     }, {
       name: "fixture-policy-probe", routes: [], compatibilityDate: "2026-12-01", modules: true,

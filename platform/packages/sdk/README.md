@@ -653,6 +653,34 @@ The default concurrency is three. Choose one for sequential reads. Inputs are pr
 
 Each slot has the original `index`, `name` and a `state`. A `success` has the complete `result` and `receipt`. Keep the result’s trust labels. A `tool_error` or `rpc_error` keeps the gateway reply. An `http_error` has only the status. A `too_large` item exceeded the 512 KiB reply cap. `unconfirmed` covers malformed, missing or unverified replies. Interrupted requests may have reached the product. A `not_sent` slot never left the queue. Inspect partial results only when the task can tolerate missing evidence. Never treat an unavailable service as an empty result or switch to a broader tool after refusal.
 
+## Serving the gateway policy contract
+
+Use `@admetos/sdk/mcp-policy` in a trusted Govern deployment. A product integration never needs the gateway credential. The handler runs on the receiving side of the [policy route](../../docs/specs/mcp-gateway.md#private-govern-transport) and requires the owner's policy engine and approval operations. It creates no rules, grants, votes or persistence of its own.
+
+```ts
+import { issuerKeys } from "@admetos/sdk/auth";
+import {
+  createMcpPolicyHandler,
+  type McpPolicyAuthority,
+} from "@admetos/sdk/mcp-policy";
+
+export function governPort(
+  settings: { issuer: string; base: string; clientId: string },
+  authority: McpPolicyAuthority,
+) {
+  const jwks = issuerKeys(settings.issuer);
+  const serve = createMcpPolicyHandler({
+    issuer: settings.issuer, base: settings.base, clientId: settings.clientId,
+    jwks, policy: authority.policy, approvals: authority.approvals,
+  });
+  return { serve, jwks };
+}
+```
+
+Create the port once per trusted configuration. Expose `serve(request)` only on the dedicated policy routes or the named private entrypoint. Connect authenticated signing-key retirement events to that same key set. Replace the port and its key set on issuer changes. Supply the registered gateway client ID and the canonical HTTPS policy base from the target review. No input to this constructor comes from a request or a product manifest.
+
+The service verifies the current Accounts machine-token shape and dispatches exactly one typed operation per request. It validates the returned decision against the question before accepting an answer. The service owner must still check the principal, current workspace policy and mandate, authorize each state transition, implement durable concurrency control and reconcile uncertain outcomes. A cancellation can arrive after a durable change. Never retry a debit, ballot or report based only on a transport failure. Follow [the owner checks](../../docs/testing/mcp-policy-service.md#receive-policy-requests) before selecting a release.
+
 ## Verifying tokens
 
 ```ts

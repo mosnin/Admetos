@@ -1273,6 +1273,13 @@ describe("the Govern adapter", () => {
     await expect(reply(new Response("no", { status: 503 }))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(reply(new Response(null, { status: 307, headers: { location: "https://evil.test" } }))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(reply(Response.json({ ...answer, decision: "maybe" }))).rejects.toBeInstanceOf(PolicyMismatch);
+    for (const extra of [{ policyOverride: true }, { receipt: { ...answer.receipt, admin: true } },
+      { reasons: [{ ...answer.reasons[0], internal: "hidden" }] }]) {
+      await expect(reply(Response.json({ ...answer, ...extra }))).rejects.toBeInstanceOf(PolicyMismatch);
+    }
+    const pretty = JSON.stringify({ ...answer, reasons: [{ code: "policy.allowed", message: 'value:1.1e2 \\ "ok"' }] }, null, 2);
+    expect((await reply(new Response(pretty))).decision).toBe("allow");
+    await expect(reply(new Response('{"dec\\u0069sion":"deny",' + pretty.slice(1)))).rejects.toBeInstanceOf(PolicyUnavailable);
     const obligation = { type: "approval", count: 1, reason: "policy.requires_approval", distinctRoles: false,
       approvers: ["person"], excludeRequester: true, argumentsHash: request.action.argumentsHash };
     const review = { ...answer, decision: "require_approval", obligations: [obligation] };

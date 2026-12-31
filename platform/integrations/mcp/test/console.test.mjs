@@ -129,7 +129,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1940);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1964);
   const records = [...new Set(data.decisions.map(d => d.adr))];
   assert.deepEqual(data.areas.map(([id]) => id), records);
   assert.ok(data.areas.every(([, label]) => label.trim().length > 0));
