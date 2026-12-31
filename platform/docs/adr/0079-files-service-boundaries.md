@@ -30,6 +30,12 @@ The compatibility module is an explicit list of exports for existing consumers. 
 - Deletion is at least once. Never reuse the key of a superseded single-part attempt. A receipt for a deleted object cannot acknowledge a newer request for the same key. Search, previews and physical reclamation can lag a committed write.
 - An R2 handle can exist before the first D1 statement. A bucket lifecycle rule for incomplete uploads covers that interval. Recovery also depends on the scheduler, private inspection services and access to both stores.
 
+### What the checks establish
+
+The [publication model](../../specs/tla/README.md#files-publication) checks the ordering of claims, callbacks, publication and cancellation. The [reclamation model](../../specs/tla/README.md#files-reclamation) records a necessary timing assumption. Cancellation and replacement try an eager delete. An unconfirmed single-part PUT keeps a second pass on the schedule for one ticket lifetime. The first response cannot acknowledge the later pass. If a provider applies the write after both deletes and the original Worker is gone, use [inventory reconciliation](../runbooks/files-recovery.md#reconcile-the-private-bucket). No later version reuses that key.
+
+Run the [bounded models and their controls](../testing/files.md#check-transfer-interleavings) when changing either protocol. Pair them with the transaction tests. Ordering checks alone cannot validate D1 statements, cloud bindings or actual provider delays.
+
 ## Alternatives considered
 
 | Option | Trade-off |

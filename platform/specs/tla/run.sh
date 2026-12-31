@@ -99,6 +99,25 @@ reach MemberLifecycle MemberLifecycle.cfg NeverErased
 reach MemberLifecycle MemberLifecycle.cfg ErasureNeverFirst
 reach MemberLifecycle MemberLifecycle.cfg NeverReaddedBySignIn
 
+check FilesPublication FilesPublication.cfg pass
+check FilesPublication FilesPublication_without_adoption.cfg violate:StagingWins
+check FilesPublication FilesPublication_reused_key.cfg violate:PublishedMatchesReceipt
+check FilesPublication FilesPublication_without_etags.cfg violate:PublishedMatchesReceipt
+check FilesPublication FilesPublication_without_claim.cfg violate:OwnerDecides
+reach FilesPublication FilesPublication.cfg NeverRecovered
+reach FilesPublication FilesPublication.cfg NeverRetried
+reach FilesPublication FilesPublication.cfg NeverReleased
+reach FilesPublication FilesPublication.cfg NeverResumed
+reach FilesPublication FilesPublication.cfg NeverRefused
+
+check FilesReclamation FilesReclamation.cfg pass
+check FilesReclamation FilesReclamation_without_delay.cfg violate:Tracked
+check FilesReclamation FilesReclamation_late_decision.cfg violate:Tracked
+check FilesReclamation FilesReclamation_stale_ack.cfg violate:MatchingReceipt
+check FilesReclamation FilesReclamation_outside_window.cfg violate:Tracked
+reach FilesReclamation FilesReclamation.cfg NeverReclaimedLate
+reach FilesReclamation FilesReclamation.cfg NeverSawStaleAck
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures TLC check(s) did not come out as expected" >&2
   exit 1

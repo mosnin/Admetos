@@ -12,6 +12,7 @@ const guides = [
   "docs/runbooks/files.md",
   "docs/runbooks/files-recovery.md",
   "docs/testing/files.md",
+  "specs/tla/README.md",
 ];
 
 // Only check local Markdown destinations. A release may be built offline.

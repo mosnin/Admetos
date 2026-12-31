@@ -89,6 +89,17 @@ For a new race test, use [`world()`](../../apps/drive/test/harness.ts) and move 
 
 Before release run `pnpm --filter @admetos/drive test` and the joined browser suite above. The [Cloudflare account proof](files-proof.md) is a separate step. Local D1, memory storage and offline account fixtures cannot establish production access or retention settings.
 
+### Check transfer interleavings
+
+Run both bounded models from `platform/` after changing the protocol. Use Java 11 or later. The [model runner](../../specs/tla/README.md) checks a pinned jar and accepts a local copy through `TLA2TOOLS`.
+
+```sh
+bash specs/tla/run.sh FilesPublication
+bash specs/tla/run.sh FilesReclamation
+```
+
+The [publication model](../../specs/tla/README.md#files-publication) checks the part identity, owner and ledger. The [cleanup model](../../specs/tla/README.md#files-reclamation) checks late arrivals and old replies. A successful run includes counterexamples to the intentionally weakened configurations. If a counterexample disappears, confirm that the model still reaches the race. Translate a failing trace into a controlled Worker test before changing the implementation. These models check the stated assumptions in a small state space. They do not execute SQL or exercise the deployed storage provider.
+
 ## What each check exercises
 
 | Check | Coverage |

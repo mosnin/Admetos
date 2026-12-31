@@ -118,6 +118,8 @@ A file request or edit link has its own [limited receipt](../../apps/drive/src/s
 
 ## Schema and test references
 
+Two [bounded models](../testing/files.md#check-transfer-interleavings) exercise the ordering between D1, R2 and delayed callers. Follow [the publication model](../../specs/tla/README.md#files-publication) when changing claims and [the reclamation model](../../specs/tla/README.md#files-reclamation) when changing acknowledgement or retry logic.
+
 | Boundary | Migrations | Regression cases |
 | --- | --- | --- |
 | Claims, destination and capacity | [0011](../../apps/drive/migrations/0011_files_consistency.sql), [0045](../../apps/drive/migrations/0045_upload_holds.sql), [0067](../../apps/drive/migrations/0067_drop_review.sql) | [Consistency](../../apps/drive/test/consistency.test.ts), [claim ownership](../../apps/drive/test/completion-owner.test.ts) |

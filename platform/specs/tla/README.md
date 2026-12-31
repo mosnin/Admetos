@@ -1,6 +1,6 @@
 # TLA+ models
 
-Three protocols where at-least-once delivery, concurrency and reordering decide
+Five models where at-least-once delivery, concurrency and reordering decide
 whether the ecosystem is correct. Each one is modelled small enough for TLC to
 search every interleaving, and `run.sh` checks every model in a few minutes,
 offline once the jar is cached. CI runs it as the `models` job in
@@ -176,6 +176,77 @@ A version is bumped just after the change it names, so for a moment a token
 can carry the version from before the change. The model's `>=` accepts an
 equal version; the newer event always arrives with a larger one, so the
 product converges.
+
+## Files publication
+
+[FilesPublication](FilesPublication.tla) follows one new, unique file through
+reservation, part delivery and inspection. A D1 transaction is one step.
+An R2 write and the response to it are separate steps. TLC explores two
+same-length payloads, two possible claim owners and both single-part and
+multipart storage. For multipart storage, one contested part represents a
+manifest whose other parts agree. A claim number stands for the timestamp,
+revision, token and inspection state that identify a completion owner.
+
+| Invariant | Required behavior | Implementation and evidence |
+| --- | --- | --- |
+| `StagingWins` | Once recovery owns the provisional handle, a delayed reservation cannot adopt it. | [Staging](../../apps/drive/src/storage/multipart.ts), [lost replies](../../apps/drive/test/reservation-recovery.test.ts) |
+| `PublishedMatchesReceipt` | A saved version and its publication event identify the acknowledged payload even if an earlier PUT finishes last. | [Part claims](../../apps/drive/src/uploads/parts.ts), [sealing](../../apps/drive/src/uploads/seal.ts), [integrity tests](../../apps/drive/test/upload-integrity.test.ts) |
+| `OwnerDecides` | Only the winning inspector can publish, hold or refuse a transfer. | [Claim predicate](../../apps/drive/src/uploads/claims.ts), [takeover tests](../../apps/drive/test/completion-owner.test.ts) |
+| `LedgerBalanced` | A ticket reserves one unit until publication or cancellation. Only publication uses that unit and creates a version event. | [Publication](../../apps/drive/src/uploads/publication.ts), [abort](../../apps/drive/src/uploads/abort.ts), [transaction tests](../../apps/drive/test/consistency.test.ts) |
+
+The [normal configuration](FilesPublication.cfg) checks all four invariants.
+Each control changes one assumption. TLC must find the stated counterexample.
+
+| Control | Failing trace |
+| --- | --- |
+| [No adoption guard](FilesPublication_without_adoption.cfg) | A late reservation opens a ticket while recovery can still abort its handle. |
+| [Reused single-part key](FilesPublication_reused_key.cfg) | A late PUT changes the bytes associated with the newer receipt. |
+| [Omitted ETags](FilesPublication_without_etags.cfg) | The store seals a part that differs from its acknowledgement. |
+| [No owner comparison](FilesPublication_without_claim.cfg) | The earlier inspector decides after a takeover. |
+
+Reachability checks require a recovered multipart save with an older caller
+still outstanding, a replacement published while the first PUT is in flight,
+release of a provisional handle, a successful retry after a hold and a refusal.
+This model checks safety without assuming that any provider recovers. The
+[transfer guide](../../docs/design/files-uploads.md) covers permissions,
+deduplication, retention, quarantine and ticket expiry outside this model.
+
+## Files reclamation
+
+[FilesReclamation](FilesReclamation.tla) starts when a single-use key is
+retired without a confirmed PUT outcome. An eager delete races with storage
+and the scheduler. Each delete has three steps. It reads the eligible
+generation, asks R2 to delete and then acknowledges the result in D1.
+
+- `Tracked` requires outstanding cleanup whenever the retired object exists.
+- `MatchingReceipt` prevents one generation from acknowledging its successor.
+- `Recovers` checks eventual removal of both the job and the bytes. It assumes
+  the pending PUT settles, continuously eligible work gets a scheduler turn,
+  and a delete and its acknowledgement eventually succeed if retried
+  indefinitely. The eager caller can disappear.
+
+The [normal configuration](FilesReclamation.cfg) assumes the PUT settles
+before the scheduled second pass. The clock is represented by this ordering.
+The code uses one upload ticket lifetime, currently 24 hours. Two reachability
+checks require successful cleanup of a late object and a stale reply after
+replacement of the job.
+
+| Control | Failing trace |
+| --- | --- |
+| [No delay](FilesReclamation_without_delay.cfg) | Removal of a missing object clears the only job before the PUT lands. |
+| [Eligibility checked on reply](FilesReclamation_late_decision.cfg) | The scheduler claims work while an earlier deletion reply is in flight. That reply clears the scheduler’s job. |
+| [No generation comparison](FilesReclamation_stale_ack.cfg) | A reply for the first job clears the second. |
+| [Outside the window](FilesReclamation_outside_window.cfg) | R2 applies the PUT after the second deletion. The original caller is gone. |
+
+The last control documents an operational limit. Follow the
+[read-only inventory procedure](../../docs/runbooks/files-recovery.md#reconcile-the-private-bucket)
+when a provider incident may have exceeded the window. See the
+[receipt reader](../../apps/drive/src/storage/release.ts),
+[scheduled claims](../../apps/drive/src/jobs/cleanup.ts) and
+[overlap tests](../../apps/drive/test/maintenance.test.ts).
+The model follows one immutable retired key, two cleanup workers and one
+replacement generation. It excludes retained references, previews and the
+physical provider’s internal implementation.
 
 ## Changing a model
 
