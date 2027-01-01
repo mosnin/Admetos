@@ -13,6 +13,7 @@
   "products/symbolic/index.html",
   "products/clusters/index.html",
   "connect/index.html",
+  "docs/index.html",
   "developers/index.html",
   "company/index.html",
   "research/index.html",
@@ -34,6 +35,5 @@
   "systems/index.html",
   "lab/index.html",
   "mission/index.html",
-  "mcp/index.html",
-  "docs/index.html"
+  "mcp/index.html"
 ]

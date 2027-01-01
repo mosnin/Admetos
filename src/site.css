@@ -464,3 +464,40 @@ body { min-width: 280px; }
   .product-controls .orbit-segments button:first-child { grid-column: 1/-1; }
   .product-controls .orbit-segments button { min-height: 38px; }
 }
+.help-center { max-width: 1072px; }
+.help-question { display: grid; gap: 25px; justify-items: center; padding: clamp(42px,5vw,85px) 0 clamp(55px,7vw,106px); }
+.help-question h1 { text-align: center; font: 595 clamp(39px,5vw,68px)/1.07 var(--orbit-display); letter-spacing: -.057em; }
+.help-question label { position: relative; width: min(100%,600px); }
+.help-question label svg { position: absolute; left: 21px; top: 50%; transform: translateY(-50%); color: var(--orbit-secondary); }
+.help-question input { width: 100%; border-radius: 34px; min-height: 58px; padding: 12px 20px 12px 54px; font-size: 16px; box-shadow: 0 5px 28px rgb(0 0 0 / .05); }
+.help-status { font-size: 14px; }
+.help-grid { display: grid; grid-template-columns: minmax(205px,1fr) minmax(0,2.55fr); align-items: start; gap: clamp(28px,7.5vw,120px); }
+.help-grid aside { position: sticky; top: 104px; }
+.help-grid nav { display: grid; gap: 6px; }
+.help-grid nav a { display: flex; gap: 12px; align-items: center; border-radius: 13px; padding: 12px; font-size: 15px; font-weight: 515; }
+.help-grid nav a:hover { background: var(--orbit-soft); }
+.help-grid nav a svg { flex-shrink: 0; color: var(--orbit-accent); }
+.help-contact { padding: 20px; margin-top: 34px; background: var(--orbit-canvas); border: 1px solid var(--orbit-line); border-radius: 21px; }
+.help-contact p { margin-block: 10px 16px; font-size: 14px; }
+.help-grid .site-link { font-size: 14px; color: var(--orbit-accent); }
+.help-answers section + section { margin-top: 55px; }
+.help-answers h2 { font: 570 clamp(24px,2.6vw,32px)/1.18 var(--orbit-display); letter-spacing: -.04em; margin-bottom: 20px; }
+.help-answers summary { display: flex; list-style: none; justify-content: space-between; align-items: center; gap: 12px; padding-block: 21px; cursor: pointer; font-size: clamp(16px,1.42vw,18px); font-weight: 505; letter-spacing: -.019em; }
+.help-answers summary::-webkit-details-marker { display: none; }
+.help-answers summary svg { flex-shrink: 0; transition: transform var(--orbit-duration-base) var(--orbit-ease-out-quart); }
+.help-answers details { border-top: 1px solid var(--orbit-line); }
+.help-answers details:last-child { border-bottom: 1px solid var(--orbit-line); }
+.help-answers details[open] summary svg { transform: rotate(90deg); }
+.help-answers details[open] { padding-bottom: 22px; }
+.help-answers details[open] summary { padding-bottom: 12px; }
+.help-answers details p { font-size: 16px; max-width: 68ch; margin-bottom: 14px; }
+.help-answers details:target summary { color: var(--orbit-accent); }
+@media (max-width: 780px) {
+  .help-question { padding-bottom: 22px; gap: 20px; }
+  .help-grid { display: flex; flex-direction: column; gap: 40px; align-items: stretch; }
+  .help-grid aside { display: contents; }
+  .help-grid nav { display: flex; flex-wrap: wrap; }
+  .help-grid nav a { font-size: 13px; padding: 8px 11px; gap: 6px; border-radius: 24px; background: var(--orbit-soft); }
+  .help-grid nav a svg { width: 15px; }
+  .help-contact { order: 3; margin: 0; }
+}

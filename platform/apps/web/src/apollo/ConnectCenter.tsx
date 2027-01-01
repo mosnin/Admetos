@@ -182,10 +182,15 @@ export function ConnectCenter({ workspace, client, entry, app, task, tool, provi
   const selection = new URLSearchParams({ client: host.id, view: tab, profile });
   if (slug) selection.set("workspace", slug);
   for (const id of product) selection.append("guide", id);
-  const next = "/mcp?" + selection;
-  const signin = appOrigin + (slug
-    ? "/auth/login?" + new URLSearchParams({ org: slug, return_to: next })
-    : next);
+  function inWorkspace(fields: Record<string, string> = {}) {
+    const choice = new URLSearchParams(selection);
+    for (const [key, value] of Object.entries(fields)) choice.set(key, value);
+    const next = "/mcp?" + choice;
+    return appOrigin + (slug
+      ? "/auth/login?" + new URLSearchParams({ org: slug, return_to: next })
+      : next);
+  }
+  const signin = inWorkspace();
   return <div className="connect-center">
     <header className="connect-heading">
       <div>
@@ -275,12 +280,15 @@ export function ConnectCenter({ workspace, client, entry, app, task, tool, provi
     {planned && <div hidden={tab !== "tasks"}>
       <Suspense fallback={<p role="status">Opening tasks…</p>}>
         <TaskGuide issuer={target.issuer} slug={slug} role={workspace?.role} initial={task} installed={installed}
-          ticketed={profile === "ticketed"} configure={configure}/>
+          ticketed={profile === "ticketed"} configure={configure}
+          {...(!workspace && { workspaceUrl: (id: string) => inWorkspace({ view: "tasks", task: id }) })}/>
       </Suspense>
     </div>}
     {browsed && <div hidden={tab !== "tools"}>
       <Suspense fallback={<p role="status">Opening the tool directory…</p>}>
-        <ToolPicker provider={provider} initialTool={tool} installed={installed} issuer={target.issuer} slug={slug} role={workspace?.role} initialApp={app}/>
+        <ToolPicker key={slug} provider={provider} ticketed={profile === "ticketed"}
+          {...(!workspace && { workspaceUrl: (app: string, tool: string) => inWorkspace({ view: "tools", app, tool }) })}
+          initialTool={tool} installed={installed} issuer={target.issuer} slug={slug} role={workspace?.role} initialApp={app}/>
       </Suspense>
     </div>}
     <div hidden={tab !== "access"} className="connect-columns">
@@ -298,5 +306,9 @@ export function ConnectCenter({ workspace, client, entry, app, task, tool, provi
         {!workspace && <a href={signin} referrerPolicy="no-referrer" className="orbit-link">Open your workspace<ArrowUpRight size={14}/></a>}
       </aside>
     </div>
+    {!offline && <p className="connect-help">
+      <a href={(workspace ? "https://admetos.org" : "") + "/docs/#" + (profile === "ticketed" ? "tickets" : tab === "install" ? "setup" : "access")}
+        rel="noopener noreferrer" referrerPolicy="no-referrer" target="_blank">Setup and permission help<ArrowUpRight size={15}/></a>
+    </p>}
   </div>;
 }

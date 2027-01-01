@@ -84,3 +84,37 @@ if (setup) {
 }
 if (document.getElementById("feature-control")) void import("./site/spotlight");
 if (document.getElementById("developer-cube")) void import("./site/cube");
+// Help filtering stays entirely inside the page. No account identifiers, search
+// terms or selected permissions go into telemetry or the public URL.
+const help = document.querySelector<HTMLInputElement>(".help-question input");
+if (help) {
+  const topics = Array.from(document.querySelectorAll<HTMLElement>(".help-answers section"));
+  const answers = Array.from(document.querySelectorAll<HTMLDetailsElement>(".help-answers details"));
+  const status = document.querySelector<HTMLElement>(".help-status")!;
+  const applyHelp = () => {
+    const query = help.value.trim().toLowerCase();
+    const parts = query.split(/\s+/);
+    for (const answer of answers) {
+      const content = [answer.parentElement?.querySelector("h2")?.textContent, answer.textContent].join(" ").toLowerCase();
+      answer.hidden = !parts.every(part => content.includes(part));
+    }
+    for (const topic of topics) topic.hidden = !topic.querySelector("details:not([hidden])");
+    const count = answers.filter(a => !a.hidden).length;
+    status.hidden = !query;
+    status.textContent = count ? count + (count === 1 ? " answer" : " answers") : "No match. Try a shorter search or choose a topic.";
+  };
+  function revealHelp() {
+    const focus = [...topics, ...answers].find(item => "#" + item.id === location.hash);
+    if (!focus) return;
+    help!.value = ""; applyHelp();
+    if (focus instanceof HTMLDetailsElement) focus.open = true;
+    focus.scrollIntoView({ block: "start" });
+  }
+  help.addEventListener("input", applyHelp);
+  window.addEventListener("hashchange", revealHelp);
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(".help-grid nav a")) {
+    link.addEventListener("click", () => { help.value = ""; applyHelp(); });
+  }
+  applyHelp();
+  revealHelp();
+}

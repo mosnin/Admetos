@@ -59,7 +59,7 @@ const header = page => `
       </div>
     </div>
     <nav id="menu" class="site-menu" aria-label="Mobile" hidden>
-      ${navLinks([...links, ["Assistant setup", "/connect/"], ["Contact", "/contact/"], ["Sign in", web + "/"]], page)}
+      ${navLinks([...links, ["Assistant setup", "/connect/"], ["Help", "/docs/"], ["Contact", "/contact/"], ["Sign in", web + "/"]], page)}
     </nav>
   </header>`;
 const foot = `
@@ -74,7 +74,7 @@ const foot = `
         ["About", "/company/"], ["News", "/news/"], ["Careers", "/careers/"], ["Investors", "/investors/"], ["Contact", "/contact/"],
       ], "")}</nav>
       <nav aria-label="Resources"><strong>Resources</strong>${navLinks([
-        ["For developers", "/developers/"], ["Tool directory", "/connect/?view=tools"], ["Research", "/research/"],
+        ["Help", "/docs/"], ["For developers", "/developers/"], ["Tool directory", "/connect/?view=tools"], ["Research", "/research/"],
         ["Security", "/legal/security/"], ["GitHub", project],
       ], "")}</nav>
     </div>
@@ -312,6 +312,92 @@ write("/connect/", "Connect your assistant", "Install a client, browse Admetos t
       </noscript>
     </div>
   </div>`);
+
+const guides = [
+  {
+    id: "setup", title: "Connect an assistant", symbol: Link2,
+    items: [
+      ["workspace", "Where do I find my workspace address?",
+        "Open AI connections in Accounts and choose a workspace. Check its name and slug, then copy the full MCP server address. A company display name can differ from its slug. If the wrong workspace opens, switch accounts before continuing.",
+        "Find my workspace", accounts + "/connect"],
+      ["install", "Should I install a plugin or enter a URL?",
+        "Choose one installation method. A plugin includes skills and settings. For a direct connection, choose Streamable HTTP and OAuth. In Connect, select a client and open View files and skills → Direct setup for settings you can merge. Keep other servers intact. If your administrator requires proof of possession (DPoP), confirm the host supports it first.",
+        "Select a client", "/connect/"],
+      ["first", "How can I check my first connection?",
+        "Confirm the issuer, callback and workspace in Accounts before approving. For a standard connection, ask the assistant to run admetos_search without filters and list only visible apps. It should leave records unopened. Compare the reply with Current access. If a client claims it needs your password or an access key in chat, stop.",
+        "Check authorizations", accounts + "/connect"],
+      ["offline", "Can I prepare a package offline?",
+        "Save Connect to a trusted device, open the HTML file in a browser and enter the workspace slug. Check the setup files and skill text, then download the ZIP. Installation and authorization still require the live services. Keep packages containing workspace details private.",
+        "Save offline Connect", "/connect/admetos-connect.html"],
+    ],
+  },
+  {
+    id: "access", title: "Control access", symbol: ShieldCheck,
+    items: [
+      ["reads", "Give a client access to one task",
+        "Choose a task and check the caller and required apps. For an eligible read list, choose the specific client, key or agent in Accounts. Preview the task or paste the copied list. Saving replaces that selection across all pages and turns graph access off. Recheck limits before saving.",
+        "Plan a task", "/connect/?view=tasks"],
+      ["missing", "Why is an app or tool missing?",
+        "The public catalog describes supported tools. In Apps, check the installation. In Integrations, check the provider account and its grants. In Accounts, review current access for the exact client. Refresh the client’s tool list after a change. An administrator can review additional workspace restrictions.",
+        "Review installed apps", web + "/apps"],
+      ["tickets", "Use one-time reads safely",
+        "Start with a separate client and confirm your workspace uses guarded mode. In Package options select One-time reads. Expect only admetos_search, admetos_describe, admetos_read and admetos_read_group. Approve the exact inputs. A lost result can still spend a ticket. Check the remaining allowance before doing anything else.",
+        "Prepare a ticketed client", "/connect/?profile=ticketed"],
+      ["stop", "Stop access or remove a client",
+        "Choose the right workspace in Accounts. Open the OAuth authorization and review disconnection. Revoke separate personal keys individually. A request already sent may still finish. If a write is uncertain, check the receiving application before attempting another action.",
+        "Review connections", accounts + "/connect"],
+      ["rules", "Manage who can connect across a workspace",
+        "An owner or admin can open Client rules in Accounts. Compare the callback, registration fingerprint and sender-proof requirement with trusted records. Review a registration before requiring the reviewed-only list. Preview the impact on existing access and confirm the proposed settings.",
+        "Review workspace rules", accounts + "/connect"],
+    ],
+  },
+  {
+    id: "work", title: "Work in Admetos", symbol: Folder,
+    items: [
+      ["files", "Share a file or collect an upload",
+        "Open Drive and review the file, workspace and recipient. Prefer named recipients and view-only access. For a file request, choose a folder and share the private upload link only with the sender. Remove a link from the sharing panel when finished. Never paste a private link into an assistant prompt.",
+        "Open Drive", web + "/drive"],
+      ["agents", "Send messages to the right agent",
+        "Verify a channel, then choose the agent for each workspace. Select Nobody to stop routing. For approval requests, enable them for both the primary channel and the workspace. Set quiet hours in your own time zone.",
+        "Manage messaging", accounts + "/messaging"],
+      ["held", "Review a held action",
+        "Open Approvals & access and check the requested change, agent, destination, time limit and expected cost. Use the registered review link. If the destination is unavailable, stop and contact the workspace administrator. An approval follow-up can execute the action.",
+        "Check approvals", web + "/governance"],
+      ["payments", "Check a payment without repeating it",
+        "Owners and admins can compare a payment’s status with wallet and budget information. Check the payment ID and currency. A balance or a hold alone cannot prove settlement. Never resubmit an uncertain payment just to check its status.",
+        "Plan a payment review", "/connect/?view=tasks&task=payment-review"],
+      ["evidence", "Review security evidence in Candor",
+        "Open Candor from Apps. Review access requests and evidence tiers before sharing. Check the source and any displayed charge before importing a questionnaire. Share only the approved reviewer destination with the intended recipient.",
+        "Find Candor", web + "/apps?app=candor"],
+    ],
+  },
+];
+write("/docs/", "Help", "Find your workspace, install a client, manage access or recover from a missing tool.", `
+  <div class="site-measure help-center">
+    <header class="help-question">
+      <h1>How can we help?</h1>
+      <label>${icon(Search, 20)}<input class="orbit-field" type="search" placeholder="Search help" aria-label="Search help" maxlength="100" autocomplete="off"></label>
+      <p class="help-status" role="status" hidden></p>
+    </header>
+    <div class="help-grid">
+      <aside>
+        <nav aria-label="Help topics">${guides.map(g => `<a href="#${g.id}">${icon(g.symbol)}${e(g.title)}</a>`).join("")}</nav>
+        <div class="help-contact"><h3>Still stuck?</h3><p>Include the app, client and time of the issue. Leave out keys, codes and private records.</p>
+          ${textLink("Contact Admetos", "/contact/")}</div>
+      </aside>
+      <div class="help-answers">
+        ${guides.map(g => `<section id="${g.id}">
+          <h2>${e(g.title)}</h2>
+          ${g.items.map(([id, q, answer, label, href]) => `<details id="${id}"${id === "workspace" ? " open" : ""}>
+            <summary>${e(q)}${icon(ChevronRight,17)}</summary>
+            <p>${e(answer)}</p>
+            ${textLink(label,href,href.startsWith("https:") ? ArrowUpRight : ArrowRight)}
+          </details>`).join("")}
+        </section>`).join("")}
+      </div>
+    </div>
+  </div>`);
+
 const devLinks = [
   ["Prepare a client", "Get a plugin, a Gemini extension or a portable Streamable HTTP connection.", "/connect/", Box],
   ["Browse tools", "Review required scopes and build a read list for one role.", "/connect/?view=tools", Search],
@@ -320,7 +406,7 @@ const devLinks = [
 write("/developers/", "Developers", "Connect a compatible MCP client to your Admetos workspace.", `<div class="site-measure">
   <section class="developer-top">
     ${intro("Developers", "One address for your apps.", "Connect an MCP client over Streamable HTTP. Admetos checks your workspace, client and permissions before each call.",
-      `<div class="button-row">${action("Connect a client", "/connect/")}${textLink("View source", project, ArrowUpRight)}</div>`)}
+      `<div class="button-row">${action("Connect a client", "/connect/")}${textLink("Setup help", "/docs/") + textLink("View source", project, ArrowUpRight)}</div>`)}
     <div id="developer-cube" aria-hidden="true"></div>
   </section>
   <nav class="developer-nav" aria-label="Setup resources">
@@ -461,7 +547,7 @@ for (const [slug, label, description, sections] of legal) {
 }
 for (const [path, destination] of [
   ["/projects/","/products/"], ["/portfolio/","/products/"], ["/systems/","/research/"],
-  ["/lab/","/research/"], ["/mission/","/company/"], ["/mcp/","/connect/"], ["/docs/","/developers/"],
+  ["/lab/","/research/"], ["/mission/","/company/"], ["/mcp/","/connect/"],
 ]) alias(path, destination);
 file("content/routes.json", JSON.stringify(routes, null, 2));
 file("public/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>

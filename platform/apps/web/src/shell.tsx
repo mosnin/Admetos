@@ -2,7 +2,7 @@ import { lazy, Suspense, type ReactNode, useEffect, useRef, useState } from "rea
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import {
   Activity, ArrowLeftRight, ArrowUpRight, Blocks, Bot, Command, Folder,
-  House, LayoutGrid, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plug, Search,
+  CircleHelp, House, LayoutGrid, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plug, Search,
   ShieldCheck, Sun, UsersRound, Wallet, X, type LucideIcon,
 } from "lucide-react";
 import { Avatar } from "./apollo/components/Avatar";
@@ -126,6 +126,9 @@ export function Shell({ viewer, setup, children }: { viewer: Viewer; setup: Setu
         </NavLink>}
       </nav>
       <div className="workspace-account">
+        <a href="https://admetos.org/docs/" target="_blank" rel="noopener noreferrer" title="Help" aria-label="Help">
+          <CircleHelp size={17}/><span>Help</span><ArrowUpRight size={14}/>
+        </a>
         <a href={(setup.issuer || ISSUER) + "/connect"} title="Switch workspace" aria-label="Switch workspace">
           <ArrowLeftRight size={17}/><span>Switch workspace</span><ArrowUpRight size={14}/>
         </a>

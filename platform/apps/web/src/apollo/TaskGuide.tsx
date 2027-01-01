@@ -51,9 +51,10 @@ type Props = {
   installed?: string[];
   ticketed: boolean;
   configure: (ids: string[]) => void;
+  workspaceUrl?: (id: string) => string;
 };
 
-export default function TaskGuide({ initial, issuer, slug, role, installed, ticketed, configure }: Props) {
+export default function TaskGuide({ initial, issuer, slug, role, installed, ticketed, configure, workspaceUrl }: Props) {
   const [task, choose] = useState(() => workflows.find(w => w.id === initial) ?? workflows[0]!);
   const [caller, change] = useState<Source>(role ?? "member");
   const applicable = task.audiences.includes(caller);
@@ -96,6 +97,9 @@ export default function TaskGuide({ initial, issuer, slug, role, installed, tick
               .map(id => <option value={id} key={id}>{id === "agent" ? "Agent" : role ? "Me · " + id : "Person · " + id}</option>)}
           </select>
         </div>
+        {workspaceUrl && <a className="orbit-link task-open" href={workspaceUrl(task.id)} referrerPolicy="no-referrer">
+          Check this task in my workspace<ArrowUpRight size={15}/>
+        </a>}
         <ol>{task.steps.map(step => {
           const app = tools.get(step.name)?.id;
           const present = !!app && installed?.includes(app);

@@ -188,7 +188,9 @@
 .tool-row > div:last-child { align-items: baseline; }
 .tool-row details { min-width: 0; }
 .tool-row details p { font-size: 13px; margin: 0 0 10px 21px; }
-.tool-row details .orbit-button { margin: 0 0 8px 21px; }
+.tool-options { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px 21px; }
+.tool-options .orbit-link { padding-block: 7px; font-size: 13px; }
+.task-steps .task-open { margin-top: 16px; font-size: 14px; }
 .tool-row summary .lucide-chevron-down { margin: 0; }
 .tool-row code { font-size: 13px; }
 .tool-row small { background: var(--orbit-soft); border-radius: 6px; padding: 1px 6px; font-weight: 520; }
@@ -421,3 +423,6 @@ html:has(.package-dialog[open]) { overflow: hidden; }
   .chk-rule { display: none; }
   .chk-row[aria-checked="true"] .chk-say { text-decoration: line-through; }
 }
+.connect-center .connect-help { margin-top: 36px; display: flex; justify-content: center; }
+.connect-center .connect-help a { display: inline-flex; gap: 5px; align-items: center; text-decoration: none; color: var(--orbit-secondary); }
+.connect-center .connect-help a:hover { color: var(--orbit-accent); }
