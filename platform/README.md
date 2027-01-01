@@ -2,7 +2,9 @@
 
 [Global MCP](docs/mcp.md) · [User permissions](docs/specs/mcp-permissions.md) · [Client packages and skills](integrations/mcp/README.md) · [Add a product](docs/specs/mcp-product-guide.md) · [Release procedure](docs/runbooks/mcp.md)
 
-The shared layer under independent products: one account, one event backbone, one realtime port, one manifest, one conformance suite. The marketing site lives at the repository root; this directory is its own pnpm workspace.
+Start with the [implementation and launch status](../IMPLEMENTATION.md). Build the public site from the repository root. The signed-in product and application Workers use this pnpm workspace. The [Apollo surface map](docs/design/MAPPING.md) lists the component sources and each product destination.
+
+The shared layer under independent products includes one account, one event backbone, one realtime port, one manifest, one conformance suite. The marketing site lives at the repository root; this directory is its own pnpm workspace.
 
 | path | what |
 |---|---|
@@ -11,6 +13,11 @@ The shared layer under independent products: one account, one event backbone, on
 | `packages/conformance` | Mock issuer and the offline suite an app passes before listing |
 | `packages/mcp-check` | The MCP server check every product runs, on MCPJam (`docs/testing/mcp.md`) |
 | `packages/residents` | The runtime for always-on agents (residents, ADR 0054): lifecycle, wakes, budgets, the effect ledger and the floor behind ports, with memory and Durable Object adapters; an optional cheap triage route beside the work route, and skills a resident proposes after finished work and a person accepts (ADR 0077) |
+| `apps/web` | Signed-in workspace, session vault and client setup at `/mcp`. Run `pnpm --filter @admetos/web build` before packaging its Worker. |
+| `apps/mcp` | Workspace MCP gateway and embedded results view. See [operating requirements](docs/runbooks/mcp.md). |
+| `apps/drive` and `apps/collab` | Files, requests, sharing, conversations, reactions and inbox activity. |
+| `apps/candor` | Security evidence, access review, trust publishing, questionnaire review and the external reviewer experience. |
+| `packages/site-kit` | [Shared Apollo roles, app names, domains, marks, tool labels and discovery](packages/site-kit/README.md). |
 | `apps/accounts` | Admetos Accounts: OAuth 2.1 / OIDC provider on Cloudflare Workers + D1 |
 | `apps/events` | Event bus on Workers + D1 + Queues: append-only log, signed webhooks, realtime notify, hop limits and cycle refusal, idempotency keys, per-subject order, pull consumers, backpressure (ADR 0024) |
 | `apps/billing` | One wallet per workspace on Workers + D1: append-only ledger, holds, budgets, metering API, x402 and card top-ups, reconciliation, operator resolutions and reversals, rate limits (ADR 0017, 0022, 0023, `docs/specs/billing.md`) |

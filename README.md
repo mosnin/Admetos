@@ -1,18 +1,39 @@
 # Admetos
 
-The backend lives in [platform/](platform/README.md). Start with the [global MCP engineering guide](platform/docs/mcp.md) for workspace access, product coverage, client packages, decision records and release checks.
+[Implementation and launch status](IMPLEMENTATION.md) · [Workspace and services](platform/README.md) · [Global MCP](platform/docs/mcp.md) · [Apollo Design](platform/docs/design/STANDARD.md)
 
-Admetos content using the original P Wilms layouts and motion system.
+Admetos connects people and agents to the apps their workspace uses. The public site helps people choose a client. The signed-in workspace shows available apps, files, integrations, activity and spending. Accounts is where people approve or revoke access. Govern and the product that owns a record can refuse a call.
 
-Run `npm ci`, `npm run build`, then `npm run preview`.
+## Try Connect
 
-`scripts/build-pages.py` generates all 27 routes from the source shell and Admetos content. Product and system data live in `content/`. The exact source stylesheet is `src/styles/site.css`; brand/content integration is isolated in `src/styles/admetos.css`. Do not append redesign overrides to the source stylesheet.
+Use Node.js 24 from this directory.
 
-See `references/source-restoration.md` for source commit, page mapping and verification boundaries.
+```sh
+npm ci
+npm run build
+npm run preview
+```
 
-Repository: mosnin/Admetos. Branch: codex/admetos-pwilms.
-Vercel project: admetos (prj_ItZbkeJvDilLZYjLU3TPMqiHRkZr).
-Published site: https://admetos.vercel.app.
-Custom-domain DNS must be verified independently.
+Open the local preview at `/connect/` or open `dist/connect/admetos-connect.html` in a browser. Use the slug shown in your account. Choose a client, open **View files and skills**, and check the destination before installing. **Direct setup** offers HTTP settings for clients without a plugin loader. Check the host supports the chosen format and your workspace's authentication requirements.
 
-Icons are Jiggicons (`platform/docs/design/icons.md`). Pages carry `<jigg-icon name>` only; `scripts/sync-jiggicons.mjs` builds the drawings into the gitignored `src/jiggicons/` from `jiggicons.icons.json` before `dev` and `build`. With `JIGGICONS_LICENSE_KEY` in the build environment the paid icons are fetched; without it they render as neutral placeholders and the site still builds.
+| Destination | What you can do |
+| --- | --- |
+| `/products/` | Explore the eight built-in services and follow the separate product links. Check actual installations in the workspace. |
+| `/connect/?view=tasks` | Choose a cross-app task. Review the steps, required apps and any cost, then add its guides to a client. |
+| `/connect/?view=tools` | Filter 125 catalog entries by app, service and effect. Prepare a restricted read list for review in Accounts. |
+| `dist/connect/admetos-connect.html` | Build a client ZIP or the complete kit, inspect its files and use the installation checklist offline. |
+| `dist/connect/admetos-toolkit.html` | Operator tools for local package comparison, receipt review and the searchable decision map. Keep verification material private. |
+| `app.admetos.org/mcp` | Use the workspace from the authenticated session and review the installed apps. |
+| `accounts.admetos.org/connect` | Choose a workspace, see current authorizations and remove a client. |
+
+The last two destinations require deployed services. A package contains configuration and instructions. It cannot sign you in, register a provider or approve a tool. A client upload is separate from publishing to a vendor marketplace.
+
+## Ship the product
+
+- **Public site** – [render-site.mjs](scripts/render-site.mjs) generates the checked-in routes. Vite bundles [the public entry](src/site.ts), the shared [Connect UI](platform/apps/web/src/apollo/ConnectCenter.tsx) and lazy client assets. The build emits both single-file downloads. Ship `dist/` with the headers in [vercel.json](vercel.json) or [public/_headers](public/_headers).
+- **Workspace** – [web](platform/apps/web) includes the React application and its session Worker. Build the app before packaging the Worker. The development scenarios do not run in a production build.
+- **Identity and apps** – [Accounts](platform/apps/accounts) owns sign-in, installations, consent, limits and revocation. [Candor](platform/apps/candor) owns its evidence and reviewer pages. [MCP](platform/apps/mcp) exposes approved capabilities for each workspace.
+- **Launch** – follow the [product handoff](IMPLEMENTATION.md) and [release runbook](platform/docs/runbooks/mcp.md). The repository contains intentionally unfilled deployment identifiers. Supply them in the release environment. Keep credentials out of Git and client configuration.
+- **Add an application** – use the [product guide](platform/docs/specs/mcp-product-guide.md), [manifest](platform/docs/specs/app-manifest.md) and [surface mapping](platform/docs/design/MAPPING.md). A catalog entry alone cannot authorize an application.
+
+The public build uses the repository's `admetos.org` site origin. The company metadata also lists `admetos.si`. Verify ownership, canonical routing, redirects and the live issuer before launch. No DNS operation is part of the build.

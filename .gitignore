@@ -53,5 +53,5 @@ next-env.d.ts
 
 references/rejected-images/
 
-# Jiggicons drawings are licensed to the key holder: rebuilt by scripts/sync-jiggicons.mjs, never committed.
+# Do not publish previously generated proprietary icon files.
 /src/jiggicons/

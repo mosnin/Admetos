@@ -4,6 +4,14 @@ One workspace address connects an AI host to the products installed there. Accou
 
 **Release status, 31 December 2026.** This is an implementation and local verification package. It requires databases, production service identities, reviewed installations, policy configuration and a controlled rollout. The domains in this guide describe the intended deployment. The [operator runbook](runbooks/mcp.md) lists the work that establishes readiness.
 
+## Start in the product
+
+Use **AI connections** in the signed-in workspace. **Set up** prepares a package for the current workspace. **Tasks** shows the reviewed sequence and required installations. **Tools** describes effects and builds eligible read lists. **Access** opens the permission editor, authorizations and key controls in Accounts. Administrators can compare current and proposed client rules before saving.
+
+For offline setup, run the [public build](../../README.md#try-connect) and open `dist/connect/admetos-connect.html`. **View files and skills** shows the exact plugin setup files and guide text. The separate `admetos-toolkit.html` includes the decision map, package comparison and receipt verification. Neither file needs a credential to prepare a package.
+
+See the [launch status](../../IMPLEMENTATION.md) for product coverage, release dependencies and which steps still need a live tenant.
+
 | I need to… | Start here |
 | --- | --- |
 | Try discovery without a tenant or credentials | [Offline practice server](../integrations/mcp/practice/README.md) and [its dedicated agent skill](../integrations/mcp/practice/SKILL.md) |
