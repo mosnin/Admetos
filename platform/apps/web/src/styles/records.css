@@ -165,3 +165,26 @@
   .disc-input, .dt input { font-size: 16px; }
   .tbar-r .record-find { width: 100%; }
 }
+.upload-open { display: flex; align-items: center; gap: 5px; max-width: 100%; font-size: 13px; font-weight: 535; color: var(--orbit-accent); }
+.upload-open span { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.upload-open svg { flex: none; }
+.upload-open:hover { text-decoration: underline; }
+.drive-grant, .drive-link, .file-assistant {
+  min-width: 0; border: 1px solid var(--orbit-line); padding: 16px;
+  border-radius: 18px; background: var(--orbit-canvas); overflow-wrap: anywhere;
+}
+.drive-grant, .drive-link { display: grid; gap: 10px; grid-template-columns: minmax(0,1fr); justify-items: start; }
+.drive-grant span, .file-assistant summary { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 550; }
+.drive-grant span svg, .file-assistant summary svg { color: var(--orbit-accent); flex: none; }
+.drive-grant strong { line-height: 1.27; font-size: 18px; font-weight: 575; }
+.drive-grant p + p, .file-assistant p { font-size: 13px; color: var(--orbit-secondary); }
+.drive-grant code { font: 12px/1.5 var(--orbit-mono); }
+.drive-grant[role=status] span { color: var(--orbit-success); }
+.drive-link label { font-size: 14px; font-weight: 520; }
+.file-assistant summary { list-style: none; cursor: pointer; }
+.file-assistant summary::-webkit-details-marker { display: none; }
+.file-assistant summary svg:last-child { margin-left: auto; }
+.file-assistant[open] summary svg:last-child { transform: rotate(180deg); }
+.file-assistant :is(p,pre,a) { margin-top: 12px; line-height: 1.5; }
+.file-assistant pre { padding: 12px; margin-bottom: 14px; background: var(--orbit-card); white-space: pre-wrap; border-radius: 12px; font: 12px/1.65 var(--orbit-mono); }
+.file-assistant a { display: flex; width: fit-content; font-size: 13px; }
