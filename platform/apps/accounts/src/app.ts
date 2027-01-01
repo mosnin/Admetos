@@ -3353,7 +3353,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (user instanceof Response) return user;
     const found = await usableInvitation(id, user);
     if (found instanceof Response) return found;
-    return invitePage({ id: found.inv.id, orgName: found.org.name });
+    return invitePage({
+      id: found.inv.id, orgName: found.org.name, slug: found.org.slug, email: user.email,
+      role: found.inv.role, expiresAt: found.inv.expiresAt,
+    });
   });
 
   app.post("/invite/:id", async (c) => {

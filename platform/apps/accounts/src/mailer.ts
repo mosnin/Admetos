@@ -163,10 +163,23 @@ export function codeMail(to: string, code: string, purpose: CodePurpose): Mail {
 export const INVITATION_TTL_SECONDS = 48 * 3600;
 
 export function invitationMail(to: string, orgName: string, inviterName: string, url: string): Mail {
+  const workspace = escapeHtml(orgName);
+  const sender = escapeHtml(inviterName);
+  const address = escapeHtml(url);
+  const hours = INVITATION_TTL_SECONDS / 3600;
   return {
     to,
     subject: `Join ${orgName} on Admetos`,
     tag: "invitation",
-    text: `${inviterName} invited you to ${orgName} on Admetos:\n\n${url}\n\nThe link expires in 48 hours. If you were not expecting this, ignore this email.\n`,
+    text: `${inviterName} invited you to ${orgName} on Admetos.\n\nReview your role and the workspace before joining. Open this invitation with the email address it was sent to.\n\n${url}\n\nThe link expires in ${hours} hours. If you were not expecting this, ignore this email.\n`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Join ${workspace} on Admetos</title></head>
+<body style="margin:0;background-color:#f9fafb;padding:40px 16px;color:#000;font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif">
+<div style="max-width:440px;box-sizing:border-box;margin:0 auto;padding:32px 26px;border-radius:24px;border:1px solid #e5e7eb;background-color:#fff;overflow-wrap:anywhere">
+<p style="margin:0 0 28px;font-size:19px;font-weight:650;letter-spacing:-.75px">Admetos <span style="color:#52525b;font-weight:450">Accounts</span></p>
+<h1 style="margin:0 0 14px;font-size:26px;line-height:1.18;font-weight:600;letter-spacing:-1px"><bdi>${sender}</bdi> invited you to <bdi>${workspace}</bdi></h1>
+<p style="font-size:15px;line-height:1.5;margin:0">Use the email address this was sent to. You can check the workspace and your role before you join.</p>
+<p style="margin:24px 0"><a href="${address}" rel="noreferrer" style="display:inline-block;border-radius:24px;padding:13px 21px;font-size:15px;font-weight:550;text-decoration:none;background-color:#000;color:#fff">Review invitation</a></p>
+<p style="margin:0;font-size:14px;line-height:1.5;color:#52525b">This link expires in ${hours} hours. If you weren’t expecting this invitation, ignore this email.</p>
+</div></body></html>`,
   };
 }

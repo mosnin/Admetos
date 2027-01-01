@@ -742,3 +742,15 @@ h1.cred .brand-logo { width: 38px; height: 38px; }
   .channel-layout .channel-route { grid-template-columns: 1fr; }
   .channel-layout .channel-row .ui-form-row { gap: 10px; }
 }
+.invitation-facts { border: 1px solid var(--orbit-line); border-radius: 20px; overflow: hidden; }
+.invitation-facts .ui-consent { align-items: center; padding: 14px 18px; border: 0; border-radius: 0; }
+.invitation-facts .ui-consent + .ui-consent { border-top: 1px solid var(--orbit-line); }
+.invitation-facts .ui-row-title { font-size: 15px; }
+#slug-rules { display: block; margin-top: 7px; line-height: 1.45; font-size: 13px; color: var(--orbit-secondary); }
+.identity-content form button.workspace-choice { text-align: start; justify-content: space-between; flex-wrap: wrap; }
+.workspace-choice :is(small,span) { white-space: normal; overflow-wrap: anywhere; }
+.workspace-choice > small { font-family: var(--orbit-mono); font-size: 13px; color: var(--orbit-secondary); }
+.device-match { padding: 12px; text-align: center; border-radius: 16px; background: var(--orbit-soft); }
+.device-match code { letter-spacing: .15em; font-size: 22px; font-weight: 540; color: var(--orbit-ink); }
+.identity-content .device-spaces { display: grid; gap: 8px; margin-bottom: 18px; }
+.device-spaces legend { margin-bottom: 10px; }

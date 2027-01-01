@@ -132,8 +132,9 @@ export function notice(message: string | undefined): string {
 
 /** Name and handle of an org being created; the handle travels in every token's org claim. */
 function newOrgFields(): string {
-  return `<p><label for="org-name">Name</label><br><input id="org-name" name="name" autocomplete="organization" required></p>
-<p><label for="org-slug">Handle</label><br><input id="org-slug" name="slug" pattern="[a-z][a-z0-9-]*[a-z0-9]" minlength="2" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" required></p>`;
+  return `<p><label for="org-name">Workspace name</label><br><input id="org-name" name="name" autocomplete="organization" required></p>
+<p><label for="org-slug">Workspace slug</label><br><input id="org-slug" name="slug" pattern="[a-z][a-z0-9\\-]*[a-z0-9]" minlength="2" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="northwind" aria-describedby="slug-rules" required>
+<small id="slug-rules">This appears in your MCP address. Use 2–40 lowercase letters, numbers or hyphens. Start with a letter and end with a letter or number.</small></p>`;
 }
 
 /** A workspace's name, marked when it is the person's own. */
@@ -320,12 +321,12 @@ ${scopeList(opts.scope)}
 }
 
 /** Only reached with more than one org (or none): personal space first. */
-export function selectOrgPage(opts: { oauthQuery: string; orgs: { id: string; name: string; personal?: boolean }[]; error?: string }, status = 200): Response {
+export function selectOrgPage(opts: { oauthQuery: string; orgs: { id: string; name: string; personal?: boolean; slug?: string }[]; error?: string }, status = 200): Response {
   const q = hidden("oauth_query", opts.oauthQuery);
   const choices = opts.orgs
     .map(
       (o) =>
-        `<li><form method="post" action="/select-org">${q}<input type="hidden" name="organizationId" value="${esc(o.id)}"><button type="submit">${workspaceName(o)}</button></form></li>`,
+        `<li><form method="post" action="/select-org">${q}<input type="hidden" name="organizationId" value="${esc(o.id)}"><button type="submit" class="workspace-choice"><span>${workspaceName(o)}</span>${o.slug ? `<small>${esc(o.slug)}</small>` : ""}</button></form></li>`,
     )
     .join("");
   const create = `<form method="post" action="/select-org">${q}
@@ -335,6 +336,7 @@ ${newOrgFields()}
   return page(
     "Choose a workspace",
     `<h1>Choose a workspace</h1>
+<p>${opts.orgs.length ? "Check the workspace slug before you continue." : "Create a workspace to continue."}</p>
 ${error(opts.error)}
 ${opts.orgs.length ? `<ul>${choices}</ul><details${opts.error ? " open" : ""}><summary>Create a workspace</summary>${create}</details>` : create}`,
     status,
@@ -342,7 +344,9 @@ ${opts.orgs.length ? `<ul>${choices}</ul><details${opts.error ? " open" : ""}><s
 }
 
 export function errorPage(message: string): Response {
-  return page("Sign in with Admetos", `<h1>Sign in with Admetos</h1>${error(message)}`, 400);
+  return page("Couldn’t continue", `<h1>Couldn’t continue</h1>${error(message)}
+<p><a class="orbit-button" href="/connect">Review AI connections</a></p>
+<p><a href="/">Return to your account</a></p>`, 400);
 }
 
 const ROLE_LABEL = { owner: "Owner", admin: "Admin", member: "Member" } as const;
@@ -1035,17 +1039,39 @@ ${disconnect}`,
 }
 
 /** An invitation, opened by the signed-in, verified recipient. */
-export function invitePage(opts: { id: string; orgName: string }): Response {
+export function invitePage(opts: {
+  id: string; orgName: string; slug: string; email: string; role: string | null; expiresAt: Date;
+}): Response {
+  const role = opts.role ?? "member";
+  const name = role === "admin" || role === "owner" || role === "member" ? ROLE_LABEL[role] : role;
+  const expires = new Intl.DateTimeFormat("en", {
+    timeZone: "UTC", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+  }).format(new Date(opts.expiresAt));
+  const details = rows(
+    consentRow({ title: opts.email, detail: "Verified account" }) +
+    consentRow({ title: name, detail: role === "owner" || role === "admin"
+      ? "Manage workspace members and apps" : "Use the apps and files shared with you" }) +
+    consentRow({ title: expires, detail: "Invitation expires" }),
+    "Invitation details",
+  );
   return page(
     `Join ${opts.orgName}`,
-    `<h1>Join ${esc(opts.orgName)}</h1>
-<form method="post" action="/invite/${esc(opts.id)}"><button type="submit">Join</button></form>`,
+    `<h1>Join <bdi>${esc(opts.orgName)}</bdi></h1>
+<p>Check the workspace and your role before joining <strong><bdi>${esc(opts.slug)}</bdi></strong>.</p>
+<div class="invitation-facts">${details}</div>
+<form method="post" action="/invite/${encodeURIComponent(opts.id)}"><button type="submit">Join workspace</button></form>
+<p>If you don’t recognize this invitation, <a href="/">return to your account</a>.</p>`,
   );
 }
 
-/** An invitation that cannot be used by this account, with a way to switch accounts. */
+/** Never reveal the invited address or organization to a different person. */
 export function inviteRefusedPage(message: string, status: number): Response {
-  return page("Admetos", `<h1>Admetos</h1>${error(message)}${signOut()}`, status);
+  const mismatch = status === 403;
+  const title = mismatch ? "Use your invited account" : "Invitation unavailable";
+  return page(title, `<h1>${title}</h1>${error(message)}
+<p>${mismatch ? "Sign out, then reopen the invitation using the email address it was sent to."
+    : "Ask a workspace administrator for a new invitation."}</p>
+${mismatch ? signOut() : ""}<p><a href="/">Return to your account</a></p>`, status);
 }
 
 /** Signed in, address not yet confirmed: the emailed code confirms it, then carries on to `next`. */
@@ -1119,31 +1145,28 @@ ${error(opts.error)}<p><button type="submit">Continue</button></p>
 }
 
 export function deviceConfirmPage(
-  opts: { userCode: string; appName: string; scope: string | null | undefined; orgs: { id: string; name: string; personal?: boolean }[]; error?: string },
+  opts: { userCode: string; appName: string; scope: string | null | undefined; orgs: { id: string; name: string; personal?: boolean; slug?: string }[]; error?: string },
   status = 200,
 ): Response {
   const code = hidden("user_code", opts.userCode);
-  const orgChoice = opts.orgs.length
-    ? `<fieldset><legend>Workspace</legend>${opts.orgs
-        .map(
-          (o, i) =>
-            `<p><label><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}> ${workspaceName(o)}</label></p>`,
-        )
-        .join("")}</fieldset>`
-    : `<fieldset><legend>Create a workspace</legend>
-${newOrgFields()}
-</fieldset>`;
+  const orgChoice = opts.orgs.map(o =>
+    `<label class="ui-choice"><input type="radio" name="organizationId" value="${esc(o.id)}" required${opts.orgs.length === 1 ? " checked" : ""}>
+      <span class="ui-row-main"><span class="ui-row-title">${workspaceName(o)}</span>${o.slug ? `<span class="ui-row-meta">${esc(o.slug)}</span>` : ""}</span></label>`,
+  ).join("");
+  const approve = orgChoice
+    ? `<form method="post" action="/device">${code}
+      <fieldset class="device-spaces"><legend>Choose a workspace</legend>${orgChoice}</fieldset>
+      <button type="submit" name="accept" value="true">Allow</button></form>`
+    : `<p><a href="/#workspaces">Create a workspace in your account</a>, then request a new code from your device.</p>`;
   return page(
     "Connect a device",
     `<h1>Connect a device</h1>
 <h2><bdi>${esc(opts.appName)}</bdi></h2>
-<p><code>${esc(opts.userCode)}</code></p>
+<p>Only approve if you started this sign-in and this code matches the one on your device. If someone sent you a code, deny the request.</p>
+<p class="device-match"><code>${esc(opts.userCode)}</code></p>
 ${error(opts.error)}
 ${scopeList(opts.scope)}
-<form method="post" action="/device">${code}
-${orgChoice}
-<button type="submit" name="accept" value="true">Allow</button>
-</form>
+${approve}
 <form method="post" action="/device">${code}<button type="submit" name="accept" value="false">Deny</button></form>`,
     status,
     { app: opts.appName },
