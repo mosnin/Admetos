@@ -1,3 +1,4 @@
+import { useDeadline } from "./expiry-field";
 import { RowAction, InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { FileOperation, RecoveryPreview, RecoveryIssue, RecoveryProgress } from "@admetos/contracts";
@@ -43,10 +44,11 @@ export function RestoreHistory({ files, close, refresh }: Props) {
   const [when, setWhen] = useState(() => earlier(24));
   const alternatives = possibleInstants(when.input);
   const selected = alternatives.length === 1 ? alternatives[0] : alternatives.includes(when.choice) ? when.choice : undefined;
+  const now = useDeadline(selected ? Date.parse(selected) : undefined);
   const timeError =
     when.invalid || (when.input && !alternatives.length)
       ? "Choose a valid local time. The clock may have skipped this time."
-      : selected && Date.parse(selected) > Date.now()
+      : selected && Date.parse(selected) > now
         ? "Choose a time in the past."
         : "";
   const [space, chooseSpace] = useState("workspace");

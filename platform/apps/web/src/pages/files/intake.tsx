@@ -46,7 +46,6 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
     set((q) => q.map((entry) => (entry === request ? { ...entry, target, sources, reviewedTree: true } : entry)));
   };
   const [choices, setChoices] = useState<Record<string, Choice>>({});
-  const seq = useRef(0);
   const finish = (request: Intent, groups: Group[], error?: Error) => {
     if (!error && groups.length === 1 && groups[0]?.target.recoverRoot && !groups[0].target.drop?.tree) {
       saving(groups[0]);
@@ -62,14 +61,14 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
   };
   useEffect(() => {
     if (!head) return;
-    const n = ++seq.current;
+    let active = true;
     if (head.reviewDestination && !head.target.drop) {
       const { folder, space = "workspace" } = head.target;
       // Ask about the destination first. No local name, path or content
       // travels in this request, even for the collision check.
       void client.files({ op: "reviewDrop", folder, space }).then(
         (result) => {
-          if (seq.current !== n) return;
+          if (!active) return;
           // A picker opened from an explicitly labelled location can proceed
           // unless there are additional grants or an inherited audience.
           const labelled = head.reviewDestination === "picker" && result.audience !== "shared" && !result.access.length;
@@ -82,19 +81,19 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
           } else setArea(result);
         },
         () => {
-          if (seq.current !== n) return;
+          if (!active) return;
           if (!folder && (space === "private" || viewer?.workspace.personal)) {
             finish(head, [], new Error("Couldn’t check the private destination. Try again."));
           } else setArea(null);
         },
       );
       return () => {
-        seq.current++;
+        active = false;
       };
     }
     void inspect(client, head).then(
       (result) => {
-        if (seq.current !== n) return;
+        if (!active) return;
         const projected = estimate(result.usage, bytes(head.sources));
         const budget = result.allowance;
         const warn = budget && (budget.ceiling - budget.available + bytes(head.sources)) * 100 >= budget.ceiling * budget.warning;
@@ -103,7 +102,7 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
         else finish(head, [head]);
       },
       (e) => {
-        if (seq.current === n)
+        if (active)
           finish(
             head,
             [],
@@ -114,9 +113,9 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
       },
     );
     return () => {
-      seq.current++;
+      active = false;
     };
-  }, [head, client]);
+  }, [head, client, viewer?.workspace.personal]);
   const enqueue = (group: Omit<Intent, "resolve" | "reject">) =>
     new Promise<Group[]>((resolve, reject) => set((q) => [...q, { ...group, resolve, reject }]));
   const add = (

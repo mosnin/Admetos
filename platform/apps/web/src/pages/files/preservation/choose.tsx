@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useEffectEvent } from "react";
 import type { HoldCase, HoldItem, HoldPreview, HoldTerm } from "@admetos/contracts";
 import { Button, CheckField, Input } from "../../../components/ui";
 import { useClient } from "../../../lib/data";
@@ -26,8 +26,9 @@ export function Choose({ base }: { base: HoldCase | undefined }) {
       appliedTo(q);
     });
   }
+  const loadInitial = useEffectEvent(load);
   useEffect(() => {
-    load(0, "");
+    loadInitial(0, "");
   }, []);
   const proposal = {
     actor,

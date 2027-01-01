@@ -1,4 +1,4 @@
-import { lazy, Component, type ReactNode, useState, useEffect, Suspense } from "react";
+import { lazy, Component, type ReactNode, useState, useEffect, Suspense, useEffectEvent } from "react";
 import type { DriveItem } from "../../client/types";
 import { useSearchParams } from "react-router";
 import { sourcePosition } from "./citation";
@@ -90,11 +90,15 @@ function Picture({
   const [rotation, setRotation] = useState(0);
   const review = useFileReview();
   const [marking, mark] = useState(false);
-  useEffect(() => {
+  const goToRegion = useEffectEvent(() => {
     if (review?.target?.region) {
       showText(false);
       setRotation(review.target.region.rotation);
     }
+  });
+  useEffect(() => {
+    const frame = requestAnimationFrame(goToRegion);
+    return () => cancelAnimationFrame(frame);
   }, [review?.target]);
   const [natural, setNatural] = useState({ w: 0, h: 0, converted: false });
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
@@ -312,13 +316,14 @@ function PreviewBody(props: Props) {
       (opened?.kind === "error" && opened.message === unable),
   );
   const guide = personal ? <FormatsButton focus={family(item)} /> : null;
+  const localData = local?.data, localManager = local?.manager;
   useEffect(() => {
     if (!max || paged || size > max) return;
     let archive: Archive | undefined;
     const controller = new AbortController();
     const { signal } = controller;
     async function read(): Promise<Opened> {
-      if (reader === "iwork" && !local && item.versionId && size > 8 * MiB) {
+      if (reader === "iwork" && !localData && item.versionId && size > 8 * MiB) {
         const version = item.versionId;
         const { readIwork } = await import("./iwork");
         const preview = await readIwork(
@@ -342,7 +347,7 @@ function PreviewBody(props: Props) {
         const version = item.versionId;
         signal.throwIfAborted();
         try {
-          if (!archiveCap && !local && version && size > 8 * MiB) {
+          if (!archiveCap && !localData && version && size > 8 * MiB) {
             archive = await zip.openRangedArchive(
               {
                 size,
@@ -360,10 +365,10 @@ function PreviewBody(props: Props) {
             );
           } else {
             const data =
-              local?.data ??
+              localData ??
               (await client.driveRead(item.id, { folderToken, version, limit: archiveCap ?? (version ? 8 * MiB : 64 * MiB), signal }));
             signal.throwIfAborted();
-            archive = await (await import("./browse-archive")).browseArchive(item.name, data, signal, 0, local?.manager);
+            archive = await (await import("./browse-archive")).browseArchive(item.name, data, signal, 0, localManager);
           }
         } catch (error) {
           return { kind: "error", message: accessLost(error) ? lost : (zip.archiveNotice(error) ?? unable) };
@@ -372,10 +377,10 @@ function PreviewBody(props: Props) {
         return { kind: "zip", archive };
       }
       const limit = reader === "iwork" && item.versionId ? 8 * MiB : max!;
-      const bytes = local?.data ?? (await client.driveRead(item.id, { folderToken, version: item.versionId, limit, signal }));
+      const bytes = localData ?? (await client.driveRead(item.id, { folderToken, version: item.versionId, limit, signal }));
       signal.throwIfAborted();
       if (reader === "office" && personal && !folderToken && protectedOffice(item.name, bytes)) return { kind: "protected", bytes };
-      return decodeDocument(bytes, reader, ext, signal, item.mediaType, local?.manager);
+      return decodeDocument(bytes, reader, ext, signal, item.mediaType, localManager);
     }
     void read().then(
       (data) => {
@@ -395,7 +400,11 @@ function PreviewBody(props: Props) {
     };
   }, [
     client,
-    local?.data,
+    localData,
+    localManager,
+    destination?.member?.actor,
+    archiveCap,
+    lost,
     folderToken,
     item.id,
     item.versionId,
@@ -597,12 +606,16 @@ function OfficePreview(props: Props) {
   const review = useFileReview();
   const [pages, select] = useState((kind !== "sheet" && item.textLocation?.kind !== "paragraph") || format(item).reader === "download");
   const { state, source, retry } = useRendition(item, "paper", pages);
-  useEffect(() => {
+  const followComment = useEffectEvent(() => {
     // Only following an existing thread can switch readers. Rechecking an
     // unavailable renderer while composing would reset the slide and notes.
     if (!review?.active || state === "disabled") return;
     if (review.target?.page) select(review.target.surface !== "slide");
     else if (review?.target?.paragraph || review?.target?.cell) select(false);
+  });
+  useEffect(() => {
+    const frame = requestAnimationFrame(followComment);
+    return () => cancelAnimationFrame(frame);
   }, [review?.target]);
   if (state === "disabled") return <PreviewBody {...props} />;
   // The layout controls are meaningful only after the renderer has said
@@ -685,6 +698,35 @@ export function Preview(props: Props) {
 
 // An entry has no file ID, version, edit session or comment audience of
 // its own. Never use the enclosing ZIP's identity for these operations.
+const media: Record<string, string> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+  bmp: "image/bmp",
+  ico: "image/x-icon",
+  heic: "image/heic",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+  opus: "audio/ogg",
+  ogg: "audio/ogg",
+  flac: "audio/flac",
+  weba: "audio/webm",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  avi: "video/x-msvideo",
+  m4v: "video/mp4",
+  mkv: "video/x-matroska",
+  ogv: "video/ogg",
+};
+
 function ArchiveContent({
   name,
   bytes,
@@ -699,47 +741,19 @@ function ArchiveContent({
   const item = { kind: "other" as const, name };
   const { reader } = format(item);
   const ext = extension(name);
+  const supported = reader === "image" || reader === "audio" || reader === "video"
+    ? Object.hasOwn(media, ext)
+    : reader !== "zip" && bytes.byteLength <= (limits[reader] ?? -1);
   const [opened, show] = useState<Opened | { kind: "media"; url: string }>();
   const [zoom, scale] = useState(1);
   const fail = () => show({ kind: "error", message: "This entry can’t be previewed here. Download it to open on your device." });
   useEffect(() => {
+    if (!supported) return;
     const controller = new AbortController();
     const { signal } = controller;
     if (reader === "image" || reader === "audio" || reader === "video") {
       // Only raster image and media MIME types are suitable for a blob URL.
       // SVG, HTML and scripts use the inert text readers.
-      const media: Record<string, string> = {
-        png: "image/png",
-        jpeg: "image/jpeg",
-        jpg: "image/jpeg",
-        webp: "image/webp",
-        gif: "image/gif",
-        avif: "image/avif",
-        bmp: "image/bmp",
-        ico: "image/x-icon",
-        heic: "image/heic",
-        tif: "image/tiff",
-        tiff: "image/tiff",
-        mp3: "audio/mpeg",
-        wav: "audio/wav",
-        m4a: "audio/mp4",
-        aac: "audio/aac",
-        opus: "audio/ogg",
-        ogg: "audio/ogg",
-        flac: "audio/flac",
-        weba: "audio/webm",
-        mp4: "video/mp4",
-        webm: "video/webm",
-        mov: "video/quicktime",
-        avi: "video/x-msvideo",
-        m4v: "video/mp4",
-        mkv: "video/x-matroska",
-        ogv: "video/ogg",
-      };
-      if (!Object.hasOwn(media, ext)) {
-        fail();
-        return;
-      }
       let url: string | undefined;
       void needsInlineMedia(!!offline)
         .then((inline) => {
@@ -755,11 +769,6 @@ function ArchiveContent({
         releaseLocal(url);
       };
     }
-    const max = limits[reader];
-    if (!max || bytes.byteLength > max || reader === "zip") {
-      fail();
-      return;
-    }
     void decodeDocument(bytes, reader, ext, signal, undefined, offline).then(
       (value) => {
         if (!signal.aborted) show(value);
@@ -769,7 +778,8 @@ function ArchiveContent({
       },
     );
     return () => controller.abort();
-  }, [reader, ext, bytes, offline]);
+  }, [reader, ext, bytes, offline, supported]);
+  if (!supported) return <p role="status">This entry can’t be previewed here. Download it to open on your device.</p>;
   if (!opened) return loading;
   if (opened.kind === "media") {
     const attrs = { src: opened.url, onError: fail, "aria-label": name };
@@ -780,7 +790,7 @@ function ArchiveContent({
             <Zoom value={zoom} onChange={scale} />
           </div>
           <div className="files-zip-image files-reader-body">
-            <img {...attrs} alt={name} style={{ width: zoom * 100 + "%" }} draggable={false} />
+            <picture className="contents"><img decoding="async" {...attrs} alt={name} style={{ width: zoom * 100 + "%" }} draggable={false} /></picture>
           </div>
         </div>
       );

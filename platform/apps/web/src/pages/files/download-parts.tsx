@@ -22,13 +22,17 @@ export function ArchiveDownload({ request, close }: { request: DownloadRequest; 
   const [expired, setExpired] = useState(false);
   const [started, mark] = useState<Set<number>>(new Set());
   const single = plan?.entries.filter((e) => e.individual) ?? [];
+  const [options, track] = useState({size, retry, request});
+  if (size !== options.size || retry !== options.retry || request !== options.request) {
+    track({size, retry, request});
+    setExpired(false);
+    report("");
+    show(size === 2048 && !retry ? request.plan : undefined);
+    mark(new Set());
+  }
   useEffect(() => {
     if (size === 2048 && !retry && request.plan) return;
     let live = true;
-    setExpired(false);
-    report("");
-    show(undefined);
-    mark(new Set());
     client.files({ op: "archivePlan", ids: request.ids, mib: size }).then(
       (next) => {
         if (live) show(next);

@@ -20,10 +20,14 @@ export function CollectionCheck({
   const [removing, wait] = useState(false);
   const [revision, bump] = useState(0);
   const key = JSON.stringify([collection, tick, revision]);
+  const [checkKey, setCheckKey] = useState(key);
+  if (checkKey !== key) {
+    setCheckKey(key);
+    fail(false);
+  }
   useEffect(() => {
     if (!collection) return;
     let active = true;
-    fail(false);
     async function verify(id: string) {
       let offset: number | undefined,
         hidden: string[] = [];
@@ -39,7 +43,7 @@ export function CollectionCheck({
     return () => {
       active = false;
     };
-  }, [client, key]);
+  }, [client, key, collection]);
   const list = state?.key === key ? state.hidden : [];
   const remove = async () => {
     wait(true);

@@ -14,7 +14,7 @@ function Output({ result }: { result: Result }) {
   const [failed, fail] = useState(false);
   if (result.kind === "omitted" || failed) return <p className="files-cell-omitted">This saved output is unavailable here.</p>;
   if (result.kind === "image")
-    return <img src={result.src} alt={result.label} loading="lazy" draggable={false} onError={() => fail(true)} />;
+    return <picture className="contents"><img decoding="async" src={result.src} alt={result.label} loading="lazy" draggable={false} onError={() => fail(true)} /></picture>;
   return <pre data-error={result.kind === "error"}>{result.text}</pre>;
 }
 function Cell({ cell, prose, allowCopy }: { cell: NotebookCell; prose: Prose; allowCopy: boolean }) {

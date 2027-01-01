@@ -41,11 +41,15 @@ export function useDesktopCheckout({ id, name, enabled, version, token, busy, re
   const pending = useRef<AbortController | null>(null);
   // Keep the handle only in this viewer, including while Details is hidden.
   // Changing account, file, lock or delivery permission drops it immediately.
-  useEffect(() => {
+  const [openSession, setOpenSession] = useState(session);
+  if (openSession !== session) {
+    setOpenSession(session);
     setSaved(undefined);
     setStep(undefined);
     tell("");
     report("");
+  }
+  useEffect(() => {
     return () => {
       pending.current?.abort();
       pending.current = null;

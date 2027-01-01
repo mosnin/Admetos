@@ -83,23 +83,25 @@ function position(view: EditorView) {
 export default function SourceEditor({ name, rename, text, change, busy, focus, layout }: Props) {
   const parent = useRef<HTMLDivElement>(null);
   const current = useRef<EditorView | null>(null);
-  const initial = useRef({ focus, text, busy });
   const onEdit = useRef(change);
   useLayoutEffect(() => { onEdit.current = change; });
   const [wrap, setWrap] = useState(false);
   const [spacing, setSpacing] = useState(() => (/^\t/m.test(text) ? "tabs" : /^\s{4}\S/m.test(text) && !/^ {2}\S/m.test(text) ? "4" : "2"));
   const [info, report] = useState<ReturnType<typeof position>>();
-  const [panel, show] = useState<"find" | "line">();
-  const [broken, failed] = useState(false);
+  const [tool, show] = useState<{panel:"find" | "line"; view: EditorView}>();
+  const panel = tool?.panel;
+  const [problem, failed] = useState<typeof language>();
   const [escape, explain] = useState(false);
   const language = languageFor(rename ? codeName(name) : name);
   const allowed = useMemo(() => canHighlight(text), [text]);
   const enabled = allowed ? language : undefined;
+  const broken = !!enabled && enabled === problem;
   const close = () => {
     show(undefined);
     current.current?.focus();
   };
 
+  const initial = useRef({ focus, text, busy, wrap, spacing });
   useLayoutEffect(() => {
     // The editing session owns a single history. Updating the filename,
     // changing language and autosaving a draft must not rebuild this view.
@@ -119,7 +121,7 @@ export default function SourceEditor({ name, rename, text, change, busy, focus, 
         syntaxHighlighting(classHighlighter),
         markers,
         syntax.of([]),
-        preference.of(preferences(wrap, spacing)),
+        preference.of(preferences(initial.current.wrap, initial.current.spacing)),
         editing.of(editable(!initial.current.busy)),
         EditorView.contentAttributes.of({
           "aria-label": "Code snippet content",
@@ -189,16 +191,15 @@ export default function SourceEditor({ name, rename, text, change, busy, focus, 
   useEffect(() => {
     let active = true;
     const view = current.current!;
-    failed(false);
     view.dispatch({ effects: syntax.reconfigure([]) });
     if (enabled)
       void enabled
         .load()
         .then((extension) => {
-          if (active) view.dispatch({ effects: syntax.reconfigure(extension) });
+          if (active) { failed(undefined); view.dispatch({ effects: syntax.reconfigure(extension) }); }
         })
         .catch(() => {
-          if (active) failed(true);
+          if (active) failed(enabled);
         });
     return () => {
       active = false;
@@ -218,7 +219,7 @@ export default function SourceEditor({ name, rename, text, change, busy, focus, 
       const input = tools.current?.querySelector<HTMLInputElement>(".files-code-search input");
       input?.focus();
       input?.select();
-    } else show(target);
+    } else if (current.current) show({panel:target, view:current.current});
   }
   return (
     <div
@@ -278,12 +279,12 @@ export default function SourceEditor({ name, rename, text, change, busy, focus, 
           Wrap
         </RowAction>
       </div>
-      {current.current &&
+      {tool &&
         info &&
         (panel === "find" ? (
-          <CodeFind text={text} view={current.current} serialize={layout.serialize} selection={info} busy={busy} close={close} />
+          <CodeFind text={text} view={tool.view} serialize={layout.serialize} selection={info} busy={busy} close={close} />
         ) : panel === "line" ? (
-          <CodeLine view={current.current} close={close} />
+          <CodeLine view={tool.view} close={close} />
         ) : null)}
       {(!allowed || broken) && (
         <p className="files-code-note" role="status">

@@ -25,14 +25,14 @@ export function Shortcuts({
   const [name, set] = useState("");
   const [busy, work] = useState(false);
   const [error, fail] = useState("");
+  const reload = resource.reload;
   useEffect(() => {
-    if (tick) resource.reload();
-  }, [tick]);
+    if (tick) reload();
+  }, [tick, reload]);
   useEffect(() => {
-    const reload = () => resource.reload();
     window.addEventListener("focus", reload);
     return () => window.removeEventListener("focus", reload);
-  }, [resource.reload]);
+  }, [reload]);
   const change = async ({ row, change }: Change) => {
     work(true);
     fail("");

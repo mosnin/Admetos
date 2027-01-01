@@ -1,6 +1,7 @@
 import { SkipBack, SkipForward } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { movePlayback } from "./stream";
 import { sourcePosition } from "./citation";
 import { SourceFrame } from "./source-region";
 import { useSearchParams } from "react-router";
@@ -130,9 +131,10 @@ function Scenes({ src, total, seek }: { src: string; total: number; seek: (ms: n
 
 function useCaptions(media: HTMLMediaElement | null, track: CaptionTrack | undefined) {
   const tracks = useRef(new Map<string, TextTrack>());
-  const [fallback, show] = useState(false);
+  const [unsupported, show] = useState<CaptionTrack>();
   useEffect(() => {
     if (!media || !track) return;
+    let active = true;
     const id = track.language;
     const native = tracks.current.get(id) ?? media.addTextTrack("captions", track.label, id);
     tracks.current.set(id, native);
@@ -145,14 +147,13 @@ function useCaptions(media: HTMLMediaElement | null, track: CaptionTrack | undef
       native.mode = "hidden";
       for (const c of track.cues) native.addCue(new VTTCue(c.start / 1000, c.end / 1000, cueText(c.text)));
       native.mode = "showing";
-      show(false);
     } catch {
       remove();
-      show(true);
+      queueMicrotask(() => { if (active) show(track); });
     }
-    return remove;
+    return () => { active = false; remove(); };
   }, [media, track]);
-  return fallback;
+  return !!track && unsupported === track;
 }
 
 export default function Player({
@@ -224,10 +225,9 @@ export default function Player({
   useEffect(() => {
     if (!personal || !version) return;
     let alive = true;
-    problem(false);
     void client.files({ op: "captions", id, version }).then(
       (t) => {
-        if (alive) set(t);
+        if (alive) { problem(false); set(t); }
       },
       () => {
         if (alive) problem(true);
@@ -255,26 +255,34 @@ export default function Player({
   const seek = (value: number) => {
     if (!el || !stream.ready || !Number.isFinite(value)) return;
     moved.current = true;
-    el.currentTime = Math.max(0, Math.min(value / 1000, Number.isFinite(el.duration) ? el.duration : Infinity));
+    movePlayback(el, value / 1000);
     clock(Math.round(el.currentTime * 1000));
     if (el.paused) position(el, true);
   };
+  const restorePosition = useEffectEvent(seek);
   useEffect(() => {
-    if (!el || !total || review?.target?.timeMs === undefined) return;
+    if (!el || !stream.ready || !total || review?.target?.timeMs === undefined) return;
+    const target = review.target.timeMs;
     el.pause();
-    seek(review.target.timeMs);
-  }, [el, review?.target, total]);
+    const frame = requestAnimationFrame(() => restorePosition(target));
+    return () => cancelAnimationFrame(frame);
+  }, [el, review?.target, total, stream.ready]);
   useEffect(() => {
     if (!el || !stream.ready || !total || requested.current || moved.current) return;
     const t = fromSearch ?? saved;
     if (t === undefined || !Number.isFinite(t) || t < 0 || t >= total * 1000) return;
-    requested.current = true;
-    seek(t);
+    const frame = requestAnimationFrame(() => {
+      if (moved.current || requested.current) return;
+      requested.current = true;
+      restorePosition(t);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [el, total, fromSearch, saved, stream.ready]);
+  const savePosition = useEffectEvent(position);
   useEffect(() => {
     if (!el) return;
     const persist = () => {
-      if (moved.current) position(el, true);
+      if (moved.current) savePosition(el, true);
     };
     document.addEventListener("visibilitychange", persist);
     return () => {
@@ -410,7 +418,7 @@ export default function Player({
           </Select>
         )}
         {personal && trackError && (
-          <Button size="sm" onClick={() => retry(attempt + 1)}>
+          <Button size="sm" onClick={() => { problem(false); retry(attempt + 1); }}>
             Retry captions
           </Button>
         )}

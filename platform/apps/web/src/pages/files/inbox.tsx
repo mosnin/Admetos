@@ -230,8 +230,12 @@ export function Inbox({ open, shared = false, storage }: { open: Reader; shared?
     inbox.reload();
     commands.refresh();
   }
-  useEffect(() => {
+  const [activePage, setActivePage] = useState({ page, shared });
+  if (activePage.page !== page || activePage.shared !== shared) {
+    setActivePage({ page, shared });
     setResult(undefined);
+  }
+  useEffect(() => {
     if (shared) return;
     const strip = tabs.current;
     const selected = strip?.querySelector<HTMLElement>("button[aria-pressed=true]");

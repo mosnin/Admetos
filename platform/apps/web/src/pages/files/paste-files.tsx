@@ -82,7 +82,7 @@ function PastedImage({ file }: { file: File }) {
     };
   }, [file]);
   if (image?.file !== file) return null;
-  return <img alt="Pasted image" draggable={false} src={image.url} onError={() => set(undefined)} />;
+  return <picture className="contents"><img decoding="async" alt="Pasted image" draggable={false} src={image.url} onError={() => set(undefined)} /></picture>;
 }
 
 export function usePastedSelection(entries: SourceEntry[], pasted: boolean) {

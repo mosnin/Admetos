@@ -87,7 +87,7 @@ export default function LocalView({ bytes }: { bytes: ArrayBuffer }) {
           ) : text !== undefined ? (
             <pre dir="auto">{text || "Empty file"}</pre>
           ) : mime.startsWith("image/") ? (
-            <img alt="Decrypted file" src={url} />
+            <picture className="contents"><img decoding="async" alt="Decrypted file" src={url} /></picture>
           ) : mime.startsWith("video/") ? (
             <video src={url} controls playsInline />
           ) : (

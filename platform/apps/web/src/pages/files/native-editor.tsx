@@ -365,7 +365,7 @@ function OnlineFrame({
         </div>
       </div>
       {shared.strip}
-      {shared.dialogs((n) => void save(n), saveCopy, canSave)}
+      <SharedDialogs render={shared.dialogs} save={save} copy={saveCopy} canSave={canSave} />
       {!valid && <p className="files-warning">Choose a valid name for this {extension} file.</p>}
       {error && (
         <p className="files-warning" role="alert">
@@ -457,4 +457,13 @@ export function InvalidSource({ close }: { close: () => void }) {
       This document exceeds the editor’s limits or has incompatible content. The original is unchanged.
     </Modal>
   );
+}
+
+function SharedDialogs({render, save, copy, canSave}: {
+  render: ReturnType<typeof useTogether>["dialogs"];
+  save: (revision: number) => void;
+  copy: () => void;
+  canSave: boolean;
+}) {
+  return render(save, copy, canSave);
 }

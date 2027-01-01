@@ -1,5 +1,5 @@
 import { RowAction } from "../../components/actions";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useEffectEvent } from "react";
 import { Button, CheckField, ERROR_COPY, Input, InputField, Modal, Select, TextControl } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
@@ -82,6 +82,8 @@ export default function StructuredEditor({ item, personal, review, close, saved,
   const [prompt, confirm] = useState(false);
   const life = useRef<AbortController | undefined>(undefined);
   const groups = useMemo(() => [...new Set(model?.fields.map((f) => f.group) ?? [])], [model]);
+  const resumeNative = useEffectEvent(resume);
+  const manager = offline?.manager;
   useEffect(() => {
     const controller = new AbortController();
     life.current = controller;
@@ -89,19 +91,19 @@ export default function StructuredEditor({ item, personal, review, close, saved,
     let active: FieldModel | undefined;
     let local: ArrayBuffer | undefined;
     async function initialize() {
-      const bytes = offline
-        ? await offline.manager.open(item.id)
+      const bytes = manager
+        ? await manager.open(item.id)
         : await client.driveRead(item.id, { version: item.versionId, limit: (pdf ? 48 : 24) * MiB, signal });
-      if (offline) {
+      if (manager) {
         if (signal.aborted) new Uint8Array(bytes).fill(0);
         else local = bytes;
       }
       signal.throwIfAborted();
       const editor = pdf
-        ? await (await import("./pdf-fields")).pdfFields(bytes, signal, offline?.manager)
+        ? await (await import("./pdf-fields")).pdfFields(bytes, signal, manager)
         : await (await import("./office-edit")).officeFields(bytes, ext, signal);
       if ("native" in editor) {
-        if (!signal.aborted) resume({ ...editor.native, item, text: "", name: item.name });
+        if (!signal.aborted) resumeNative({ ...editor.native, item, text: "", name: item.name });
         return;
       }
       if (signal.aborted) {
@@ -124,7 +126,7 @@ export default function StructuredEditor({ item, personal, review, close, saved,
       active?.close();
       if (local) new Uint8Array(local).fill(0);
     };
-  }, [client, item.id, item.versionId, ext, pdf, offline?.manager, offline?.revision]);
+  }, [client, item, ext, pdf, manager, offline?.revision]);
   const term = query.trim().toLocaleLowerCase();
   const filtered = useMemo(
     () =>

@@ -169,6 +169,12 @@ export function useFilesClipboard(context: string | undefined, client: AdmetosCl
   const board = useRef<TabClipboard | null>(null);
   const current = useRef(refresh);
   useLayoutEffect(() => { current.current = refresh; });
+  const [activeBoard, setActiveBoard] = useState({ context, client });
+  if (activeBoard.context !== context || activeBoard.client !== client) {
+    setActiveBoard({ context, client });
+    change(undefined);
+    advertise(undefined);
+  }
   useLayoutEffect(() => {
     let channel: BroadcastChannel | undefined;
     try {
@@ -176,8 +182,6 @@ export function useFilesClipboard(context: string | undefined, client: AdmetosCl
     } catch {
       // Browser policies may disallow communication between tabs.
     }
-    change(undefined);
-    advertise(undefined);
     const active = new TabClipboard(channel, client, change, () => current.current(), advertise);
     board.current = active;
     return () => {

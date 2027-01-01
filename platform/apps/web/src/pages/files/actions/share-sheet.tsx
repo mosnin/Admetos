@@ -1,5 +1,5 @@
 import { InlineAction } from "../../../components/actions";
-import { lazy, useState, useRef, useEffect, Suspense } from "react";
+import { lazy, useState, useRef, Suspense } from "react";
 import { useClient, useResource } from "../../../lib/data";
 import { failed } from "./feedback";
 import { Button, CheckField, InputField, Modal, Select, TextControl, cx, inputCls } from "../../../components/ui";
@@ -172,7 +172,11 @@ export function ShareSheet({
   };
   // Set at once when an owner or admin allows edit links here, before the usage reload lands.
   const [allow, setAllow] = useState(editLinks);
-  useEffect(() => setAllow(editLinks), [editLinks]);
+  const [permission, trackPermission] = useState(editLinks);
+  if (permission !== editLinks) {
+    trackPermission(editLinks);
+    setAllow(editLinks);
+  }
   const [added, setAdded] = useState<DriveShareView[]>([]);
   // An invited person has no account yet, so nothing can be shared with them until they join.
   const people =

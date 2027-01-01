@@ -35,7 +35,7 @@ export function SideReader({ d, onOpen, title }: { d: DriveItem; onOpen: (file: 
     if (sidePreview !== "previous" && sidePreview !== "next") return;
     const target = (sidePreview === "previous" && back) || !forward ? prev : next;
     target.current?.focus({ preventScroll: true });
-  }, []);
+  }, [sidePreview, back, forward]);
   const found = resource.data;
   const file = found?.item;
   const unavailable = resource.error || !file?.versionId || file.trashedAt || file.id !== d.id || found?.external;

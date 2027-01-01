@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState, useEffectEvent } from "react";
 import { Button, Select, TextControl } from "../../components/ui";
 import type { MatchLink } from "./section-toolbar";
 import { PositionLink } from "./position-link";
@@ -108,7 +108,7 @@ export function SheetGrid({
     find(true);
     area.current?.parentElement?.querySelector<HTMLInputElement>(".files-sheet-find input")?.select();
   };
-  useEffect(() => {
+  const revealSelection = useEffectEvent(() => {
     const sheet = !review?.target && match?.kind === "worksheet" ? match : undefined;
     if (sheet) {
       if (!sheets[sheet.number - 1]) {
@@ -129,7 +129,11 @@ export function SheetGrid({
       return;
     }
     reveal(cell);
-  }, [review?.target, reveal, match]);
+  });
+  useEffect(() => {
+    const frame = requestAnimationFrame(revealSelection);
+    return () => cancelAnimationFrame(frame);
+  }, [review?.target, match]);
   useEffect(() => {
     const dialog = area.current?.closest("dialog");
     const shortcut = (e: KeyboardEvent) => {

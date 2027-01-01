@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button, Modal, ERROR_COPY } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
@@ -37,13 +37,13 @@ export default function LiveEditor({
 }) {
   const client = useClient();
   const members = useResource("members", (c) => c.members());
-  const names = useRef(new Map<string, string>());
-  for (const member of members.data?.members ?? []) names.current.set(member.id, member.name);
+  const names = new Map(members.data?.members.map(member => [member.id, member.name]));
   const parent = useRef<HTMLDivElement>(null);
   const buffer = useRef<LiveBuffer | undefined>(undefined);
   const [status, show] = useState<SessionStatus>();
   const [error, fail] = useState("");
   const [preview, toggle] = useState(false);
+  const [previewText, renderPreview] = useState("");
   const [confirm, ask] = useState<"leave" | "publish" | "copy">();
   const [waiting, setWait] = useState(false);
   const [reviewed, mark] = useState<number>();
@@ -53,7 +53,14 @@ export default function LiveEditor({
   };
   const modified = confirm === "publish" && status?.revision !== reviewed;
   const { id, versionId } = item;
-  const author = (id: string) => names.current.get(id) ?? "Editor";
+  const author = (id: string) => names.get(id) ?? "Editor";
+  const lookup = useEffectEvent(author);
+  const requestReview = useEffectEvent(review);
+  const receive = useEffectEvent((next: SessionStatus) => {
+    show(next);
+    if (next.phase === "denied") { ask(undefined); renderPreview(""); }
+    else if (preview) renderPreview(buffer.current?.text ?? "");
+  });
   const phase = status?.phase;
   const ended = phase === "changed" || phase === "closed" || phase === "invalid" || phase === "denied";
   const discussion = useLiveDiscussion(item, buffer, phase === "online", () => toggle(false));
@@ -68,7 +75,6 @@ export default function LiveEditor({
   };
   useEffect(() => {
     if (phase === "denied") {
-      ask(undefined);
       buffer.current?.destroy();
       buffer.current = undefined;
     }
@@ -83,7 +89,7 @@ export default function LiveEditor({
           void client.files({ op: "liveLeave", ...ref, ticket: session.ticket }).catch(() => {});
           return;
         }
-        buffer.current = new LiveBuffer(client, ref, session, parent.current, markdown, show, author, review);
+        buffer.current = new LiveBuffer(client, ref, session, parent.current, markdown, receive, lookup, requestReview);
       })
       .catch((e) => {
         if (!gone)
@@ -156,6 +162,7 @@ export default function LiveEditor({
             <Button
               size="sm"
               onClick={() => {
+                renderPreview(preview ? "" : buffer.current?.text ?? "");
                 toggle(!preview);
                 if (preview) requestAnimationFrame(() => buffer.current?.focus());
               }}
@@ -232,7 +239,7 @@ export default function LiveEditor({
             <FormatBar apply={(key) => buffer.current?.format(key)} disabled={!canEdit} />
           )}
           <div ref={parent} className="files-live-document" hidden={preview || phase === "denied"} />
-          {preview && phase !== "denied" && buffer.current && <TextView text={buffer.current.text} ext="md" markdown />}
+          {preview && phase !== "denied" && <TextView text={previewText} ext="md" markdown />}
         </div>
         {discussion.panel}
       </div>

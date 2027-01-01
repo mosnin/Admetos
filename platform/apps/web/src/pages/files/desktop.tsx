@@ -1,5 +1,5 @@
 import { Copy as JigCopy, Eye as JigEye } from "@orbit/core/icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import type { DesktopAction, DesktopConnection, DesktopStatus, DesktopSummary } from "@admetos/contracts";
 import { ClientError } from "../../client/port";
 import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
@@ -146,14 +146,22 @@ export default function Desktop({ folder, close }: { folder: Folder | null; clos
       if (serial.current === seq) wait(false);
     }
   };
-  useEffect(() => {
+  const [desktopAccount, setDesktopAccount] = useState({ client, workspace, person });
+  if (desktopAccount.client !== client || desktopAccount.workspace !== workspace || desktopAccount.person !== person) {
+    setDesktopAccount({ client, workspace, person });
     setSetup(undefined);
     show(undefined);
     agree(false);
     check(undefined);
-    void run();
+  }
+  const fetchStatus = useEffectEvent(() => run());
+  useEffect(() => {
+    const invalidate = () => { serial.current++; };
+    let mounted = true;
+    void Promise.resolve().then(() => { if (mounted) void fetchStatus(); });
     return () => {
-      serial.current++;
+      mounted = false;
+      invalidate();
     };
   }, [client, workspace, person]);
   useEffect(() => {

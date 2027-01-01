@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useEffectEvent } from "react";
 import type { DriveItem } from "../../client/types";
 import { ClientError } from "../../client/port";
 import { Button, Input, Modal } from "../../components/ui";
@@ -78,18 +78,20 @@ export default function SaveArchiveMember({ source, target, close, expired }: Pr
     },
     [],
   );
+  const checkCopy = useEffectEvent((signal: AbortSignal) => reviewCopy(client, target, source, name, signal));
+  const onExpired = useEffectEvent(expired);
   useEffect(() => {
     if (!valid || saved || task.current) return;
     const controller = new AbortController();
     const { signal } = controller;
     const timer = setTimeout(() => {
-      reviewCopy(client, target, source, name, signal).then(
+      checkCopy(signal).then(
         (result) => {
           if (!signal.aborted) review(result);
         },
         (error) => {
           if (signal.aborted) return;
-          if (accessLost(error)) expired();
+          if (accessLost(error)) onExpired();
           else warn(error instanceof MemberProblem ? error.message : "Couldn’t check storage. Check your connection and try again.");
         },
       );

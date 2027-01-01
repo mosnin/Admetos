@@ -29,10 +29,7 @@ export function useFileDigest(open: boolean) {
   const [error, report] = useState(false);
   const refresh = useCallback(async () => {
     const token = ++seq.current;
-    if (!online) {
-      show(undefined);
-      return;
-    }
+    if (!online) return;
     try {
       const value = await client.files({ op: "digest", open });
       if (token === seq.current) {
@@ -46,12 +43,16 @@ export function useFileDigest(open: boolean) {
       }
     }
   }, [client, online, open]);
+  if (!online && current) show(undefined);
   const enabled = current?.client === client && !!current.value?.settings;
   useEffect(() => {
-    void refresh();
+    const invalidate = () => { seq.current++; };
+    let active = true;
+    void Promise.resolve().then(() => { if (active) void refresh(); });
     if (open) window.dispatchEvent(new Event("files:refresh-activity"));
     return () => {
-      ++seq.current;
+      active = false;
+      invalidate();
     };
   }, [open, refresh]);
   useEffect(() => {

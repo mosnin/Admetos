@@ -83,10 +83,14 @@ export default function OfflineWindow({ manager, state, row, step, close, refres
   }, [canStep, reader, previous, next, step]);
   const changed = edit !== undefined && edit !== source?.text;
   const input = useRef<HTMLTextAreaElement>(null);
+  const [fileScope, setFileScope] = useState({ manager, id: item.id, reader, mediaType: item.mediaType, revision: row.revision, editing: revision, original, locked: state.locked });
+  if (fileScope.manager !== manager || fileScope.id !== item.id || fileScope.reader !== reader || fileScope.mediaType !== item.mediaType || fileScope.revision !== row.revision || fileScope.editing !== revision || fileScope.original !== original || fileScope.locked !== state.locked) {
+    setFileScope({ manager, id: item.id, reader, mediaType: item.mediaType, revision: row.revision, editing: revision, original, locked: state.locked });
+    ready(undefined);
+  }
   useEffect(() => {
     let live = true,
       stored: Source | undefined;
-    ready(undefined);
     if (state.locked || revision !== undefined) return;
     void Promise.all([manager.open(item.id, original), needsInlineMedia(true)])
       .then(([data, inline]) => {

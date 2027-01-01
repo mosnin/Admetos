@@ -1,3 +1,4 @@
+import { useDeadline } from "./expiry-field";
 import { X as JigX } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
@@ -64,15 +65,10 @@ export default function SharePeople({ item, directory, initial, close, refresh }
   const remaining = roster.filter((m) => !chosen.some((c) => c.member.id === m.id));
   const matches = samePeople(roster, chosen);
   const count = review?.recipients.filter((r) => r.decision === "share").length ?? 0;
-  const [expired, expiredReview] = useState<Result>();
   const validUntil = review?.status === "review" && count > 0 ? review.confirm.expires : undefined;
-  const timedOut = validUntil !== undefined && (review === expired || validUntil <= Date.now());
+  const now = useDeadline(validUntil);
+  const timedOut = validUntil !== undefined && validUntil <= now;
   const complete = !!chosen.length && !expiry.error && matches && !find.trim() && !timedOut;
-  useEffect(() => {
-    if (validUntil === undefined) return;
-    const timer = window.setTimeout(() => expiredReview(review), Math.max(0, validUntil - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [validUntil, review]);
   const done = () => {
     if (!running.current) close(saved);
   };

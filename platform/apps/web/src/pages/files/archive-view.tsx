@@ -54,11 +54,12 @@ export function ArchiveView({
   useEffect(() => {
     const task = new AbortController();
     life.current = task;
+    const openReaders = readers.current;
     return () => {
       task.abort();
       transfer.current?.abort();
-      for (const reader of readers.current) void reader.close().catch(() => undefined);
-      readers.current.clear();
+      for (const reader of openReaders) void reader.close().catch(() => undefined);
+      openReaders.clear();
     };
   }, []);
   const level = stack.at(-1),
@@ -95,7 +96,7 @@ export function ArchiveView({
   const [restore, focus] = useState<string>();
   const list = useRef<HTMLDivElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
-  const directory = useMemo(() => archiveDirectory(archive, place, stack.length), [archive, at, query, sort, stack.length]);
+  const directory = useMemo(() => archiveDirectory(archive, place, stack.length), [archive, place, stack.length]);
   const readable = directory.filter((row) => row.canPreview && !row.nested);
   const within = member ? readable.findIndex((row) => row.path === member.entry.path) : -1;
   const prev = within > 0 ? readable[within - 1] : undefined;
@@ -112,7 +113,7 @@ export function ArchiveView({
     // Next or Previous may become disabled when landing on an end item.
     // Keep focus in the archive so Escape backs out of the member first.
     if (member || (level && !restore && !at)) backButton.current?.focus({ preventScroll: true });
-  }, [member, level]);
+  }, [member, level, restore, at]);
   useEffect(() => {
     if (!restore || !list.current || member) return;
     const opener = Array.from(list.current.querySelectorAll<HTMLButtonElement>("button[data-archive-path]")).find(

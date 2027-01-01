@@ -49,10 +49,12 @@ function Publication({ book, item }: { book: Book; item?: DriveItem }) {
   }, [encoded, find.found]);
   const frame = useRef<HTMLDivElement>(null);
   const mark = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!at) return;
+  if (at && (!touched || at.page !== index)) {
     touch(true);
     set(at.page);
+  }
+  useEffect(() => {
+    if (!at) return;
     mark.current?.scrollIntoView({ block: "center", inline: "nearest" });
   }, [at]);
   const current = at?.page ?? index;

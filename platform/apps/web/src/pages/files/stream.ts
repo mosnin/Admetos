@@ -1,6 +1,14 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useOnline } from "../../lib/data";
 
+// Keep imperative playback changes on the mounted element, outside React state.
+function rateFor(element: HTMLMediaElement, rate: number) {
+  element.playbackRate = rate;
+}
+export function movePlayback(element: HTMLMediaElement, seconds: number) {
+  element.currentTime = Math.max(0, Math.min(seconds, Number.isFinite(element.duration) ? element.duration : Infinity));
+}
+
 /** One mounted media element and one immutable file revision. A stream change
  * is explicit. Never substitute the original for a failed proxy, guess a new
  * version, or use an unprotected URL when a range request is denied. */
@@ -22,7 +30,7 @@ export function useStream(media: HTMLMediaElement | null, src: string) {
   const setRate = (value: number) => {
     if (!media) return;
     checkpoint.current.rate = value;
-    media.playbackRate = value;
+    rateFor(media, value);
     speed(value);
   };
   useLayoutEffect(() => {
@@ -63,8 +71,8 @@ export function useStream(media: HTMLMediaElement | null, src: string) {
       markReady(true);
       if (!loading.current) return;
       loading.current = false;
-      media.playbackRate = place.rate;
-      if (place.time > 0) media.currentTime = Math.min(place.time, Number.isFinite(media.duration) ? media.duration : Infinity);
+      rateFor(media, place.rate);
+      if (place.time > 0) movePlayback(media, place.time);
       if (place.playing && media.paused && !media.ended) {
         void media.play().catch(() => {
           if (!live || !media.paused || media.error || !place.playing) return;
@@ -113,7 +121,7 @@ export function useStream(media: HTMLMediaElement | null, src: string) {
       setProblem(undefined);
       // Install listeners and capture the old state *before* assigning src.
       // An explicit retry reloads the very same checked URL.
-      if (media.getAttribute("src") !== src) media.src = src;
+      if (media.getAttribute("src") !== src) media.setAttribute("src", src);
       else media.load();
     }
     if (loading.current) wait();

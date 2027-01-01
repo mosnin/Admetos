@@ -169,7 +169,7 @@ export function Stage({
             {b.kind === "text" ? (
               <span data-empty={!b.text}>{b.text || (edit || hints ? b.placeholder : "")}</span>
             ) : b.kind === "image" ? (
-              <img src={b.src} alt={b.alt} draggable={false} />
+              <picture className="contents"><img decoding="async" src={b.src} alt={b.alt} draggable={false} /></picture>
             ) : null}
             {selected && <span className="deck-grip" aria-hidden="true" />}
           </div>
@@ -309,14 +309,21 @@ export default function DeckReader({ deck, link }: { deck: Deck; link?: MatchLin
     [show, present] = useState(false),
     [notes, read] = useState(false),
     [marking, mark] = useState(false);
-  useEffect(() => mark(false), [index, show]);
+  const [presented, track] = useState({index,show});
+  if (presented.index !== index || presented.show !== show) {
+    track({index,show});
+    mark(false);
+  }
   const review = useFileReview();
   const match = useFileMatchLocation();
   const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const target = review?.target ?? match;
+  const [previousTarget, remember] = useState<typeof target>();
+  if (previousTarget !== target) {
+    remember(target);
     const page = review?.target?.page ?? (match?.kind === "slide" ? match.number : undefined);
     if (page && page <= deck.slides.length) go(page - 1);
-  }, [deck, review?.target, match]);
+  }
   const slide = deck.slides[index]!;
   const register = useCallback(
     (el: HTMLElement | null) => {

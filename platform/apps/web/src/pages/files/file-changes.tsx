@@ -97,8 +97,12 @@ function DifferenceView({ data, pair }: { data: Difference; pair?: ComparedPair 
   };
   const [all, showAll] = useState(false);
   const [endings, showEndings] = useState(() => data.kind === "lines" && new Set(data.rows.map((row) => row.eol)).size > 1);
-  useEffect(() => go(0), [data]);
+  const [source, track] = useState(data);
   const [page, go] = useState(0);
+  if (source !== data) {
+    track(data);
+    go(0);
+  }
   const lines = useMemo(() => (data.kind === "lines" ? (all ? data.rows : nearby(data.rows)) : []), [data, all]);
   const [query, find] = useState("");
   const cells = useMemo(
@@ -208,16 +212,15 @@ function DifferenceView({ data, pair }: { data: Difference; pair?: ComparedPair 
 
 function Comparison({ file, old, newer }: { file: DriveFileDetail; old: Version; newer: Version }) {
   const client = useClient();
-  const [state, set] = useState<Difference | "loading" | "unavailable" | "large">("loading");
+  const [difference, set] = useState<Difference | "loading" | "unavailable">("loading");
   const item = file.item;
   const { viewer } = useShell();
   const workspace = viewer?.workspace.id;
   const limit = compareLimit(item);
+  const tooLarge = old.bytes > limit || newer.bytes > limit;
+  const state = tooLarge ? "large" : difference;
   useEffect(() => {
-    if (old.bytes > limit || newer.bytes > limit) {
-      set("large");
-      return;
-    }
+    if (tooLarge) return;
     const ac = new AbortController(),
       signal = ac.signal;
     const read = async (v: Version) => surface(await client.driveRead(item.id, { version: v.id, limit, signal }), item, signal);
@@ -239,7 +242,7 @@ function Comparison({ file, old, newer }: { file: DriveFileDetail; old: Version;
       if (!signal.aborted) set("unavailable");
     });
     return () => ac.abort();
-  }, [client, item, limit, old, newer]);
+  }, [client, item, limit, old, newer, tooLarge]);
   if (typeof state === "string")
     return (
       <p role="status" className="files-change-empty">

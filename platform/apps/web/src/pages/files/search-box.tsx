@@ -87,14 +87,16 @@ export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: s
     setText(visibleQuery(q).display);
     onSearch(q);
   }
-  useEffect(() => {
+  const [query, track] = useState(value);
+  if (query !== value) {
+    track(value);
     setText(display);
-  }, [value]);
+  }
   useEffect(() => {
     if (composing || text.trim() === display) return;
     const timer = setTimeout(() => search.current(full), 240);
     return () => clearTimeout(timer);
-  }, [text, value, composing]);
+  }, [text, display, full, composing]);
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if (

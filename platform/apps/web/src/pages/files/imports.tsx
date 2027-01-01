@@ -144,9 +144,10 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
     dialog?.addEventListener("cancel", onEscape);
     return () => dialog?.removeEventListener("cancel", onEscape);
   }, []);
+  const importing = !!busy;
   useEffect(() => {
     content.current?.scrollTo({ top: 0 });
-  }, [!!busy, confirm]);
+  }, [importing, confirm]);
   const control = useRef<AbortController | null>(null),
     source = useRef<InputSet | null>(null),
     active = useRef<ImportRun | null>(null);
@@ -162,14 +163,14 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
     [client],
   );
   useEffect(() => {
-    if (!busy) return;
+    if (!importing) return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = true;
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [busy?.phase !== undefined]);
+  }, [importing]);
   const cancel = () => {
     if (busy) {
       control.current?.abort();

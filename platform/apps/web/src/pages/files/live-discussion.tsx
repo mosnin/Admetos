@@ -36,13 +36,12 @@ export function useLiveDiscussion(item: DriveItem, buffer: RefObject<LiveBuffer 
   const subject: Subject | null =
     enabled && loaded && version ? { kind: "file", id: item.id, title: item.name, anchor: fileAnchor(version) } : null;
   const source = useThreads(subject);
-  useEffect(() => {
-    if (enabled) return;
+  if (!enabled && (selected || warning || open || loaded)) {
     select(undefined);
     report("");
     set(false);
     mount(false);
-  }, [enabled]);
+  }
   function show() {
     mount(true);
     set(true);

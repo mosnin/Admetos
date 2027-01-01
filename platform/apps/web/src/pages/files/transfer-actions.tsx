@@ -4,7 +4,7 @@ import { canUseFileKeys } from "./browser/keyboard";
 import type { DropReplies, MoveReview } from "@admetos/contracts";
 import type { DriveItem, DriveCopyPlan, DrivePlace } from "../../client/types";
 import type { Commands } from "./actions/use-commands";
-import { useState, useRef, useLayoutEffect, useEffect } from "react";
+import { useState, useRef, useLayoutEffect, useEffect, useEffectEvent } from "react";
 import { ClientError } from "../../client/port";
 import { audienceCount, NewFileAudience, Changes } from "./save-audience";
 import { Button, CheckField, Modal, Select } from "../../components/ui";
@@ -48,10 +48,15 @@ export function ClipboardBar({
   const [checking, check] = useState(false);
   const [issue, report] = useState("");
   const attempt = useRef(0);
-  useLayoutEffect(() => {
+  const [pasteContext, setPasteContext] = useState({ clip, space: here.space, folder: here.folder, label, writable, busy: commands.busy });
+  if (pasteContext.clip !== clip || pasteContext.space !== here.space || pasteContext.folder !== here.folder || pasteContext.label !== label || pasteContext.writable !== writable || pasteContext.busy !== commands.busy) {
+    setPasteContext({ clip, space: here.space, folder: here.folder, label, writable, busy: commands.busy });
     check(false);
     report("");
-    return () => { attempt.current++; };
+  }
+  useLayoutEffect(() => {
+    const invalidate = () => { attempt.current++; };
+    return () => { invalidate(); };
   }, [clip, here.space, here.folder, label, writable, commands.busy]);
   const paste = async (shortcut = false) => {
     if (!clip || !writable || commands.busy || checking) return;
@@ -191,12 +196,17 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
       return { item, reason: failed(err, "Review") };
     }
   };
-  useEffect(() => {
+  const [transferContext, setTransferContext] = useState({ member, role, request, folderWide, attempt });
+  if (transferContext.member !== member || transferContext.role !== role || transferContext.request !== request || transferContext.folderWide !== folderWide || transferContext.attempt !== attempt) {
+    setTransferContext({ member, role, request, folderWide, attempt });
     setRows(undefined);
     setDestination(undefined);
     report("");
     exclude(new Set());
     filter(false);
+  }
+  const checkCurrent = useEffectEvent(check);
+  useEffect(() => {
     if (sharing && !member) return;
     let stopped = false;
     void (async () => {
@@ -217,13 +227,13 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
       }
       const checked: Review[] = [];
       for (let i = 0; i < items.length && !stopped; i += 4)
-        checked.push(...(await Promise.all(items.slice(i, i + 4).map((item) => check(item, copy)))));
+        checked.push(...(await Promise.all(items.slice(i, i + 4).map((item) => checkCurrent(item, copy)))));
       if (!stopped) setRows(checked);
     })();
     return () => {
       stopped = true;
     };
-  }, [member, role, request, folderWide, attempt]);
+  }, [member, role, request, folderWide, attempt, items, client, sharing]);
   const selected = rows?.filter((r) => !r.reason && !excluded.has(r.item.id)) ?? [];
   const undo: (() => Promise<unknown>)[] = [];
   const close = () => {

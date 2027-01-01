@@ -75,7 +75,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
     formula = useRef<HTMLInputElement>(null),
     pending = useRef(false);
   const sheet = book.tabs[tab]!,
-    reading = answer?.view[tab] ?? {};
+    reading = useMemo(() => answer?.view[tab] ?? {}, [answer, tab]);
   const { r, c } = pos;
   const key = address(r, c);
   const selected = cell(sheet, r, c);
@@ -90,8 +90,8 @@ function WorkbookView(props: EditorProps & { start: Book }) {
   }, [engine, offline]);
   useEffect(() => {
     let live = true;
-    fail("");
     const timer = setTimeout(async () => {
+      fail("");
       try {
         const { view } = await engine.evaluate(book);
         if (live) show({ book, view });
@@ -123,7 +123,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
     v.amount !== undefined && rowOf(k) >= area.r1 && rowOf(k) <= area.r2 && colOf(k) >= area.c1 && colOf(k) <= area.c2 ? [v.amount] : [],
   );
   const total = numbers.reduce((sum, n) => sum + n, 0);
-  const reset = (to: number) => {
+  const reset = useCallback((to: number) => {
     select(to);
     focus(first);
     extend(first);
@@ -134,16 +134,16 @@ function WorkbookView(props: EditorProps & { start: Book }) {
     panel(undefined);
     warn("");
     locate("");
-  };
-  const change = (value: Book, to?: number, group = "") => {
-    const now = Date.now();
+  }, []);
+  const change = useCallback((value: Book, to?: number, group = "") => {
+    const now = performance.now();
     const combine = !!group && group === last.current.key && now - last.current.time < 1200;
     last.current = { key: group, time: now };
     stack((h) => ({ past: combine ? h.past : [...h.past.slice(-39), book], future: [] }));
     set(value);
     warn("");
     if (to !== undefined) reset(to);
-  };
+  }, [book, reset]);
   const travel = (forward: boolean) => {
     const dest = (forward ? history.future : history.past).at(-1);
     if (!dest) return;
@@ -184,7 +184,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
     const td = table.current?.querySelector<HTMLElement>('[data-key="' + key + '"]');
     td?.focus({ preventScroll: true });
     td?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [pos, top, left, tab, filter]);
+  }, [pos, top, left, tab, filter, key]);
   const patch = (values: Partial<Cell> | null) => {
     if ((area.r2 - area.r1 + 1) * (area.c2 - area.c1 + 1) > MAX_CELLS) {
       warn("Select a smaller range.");
@@ -346,7 +346,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
       paint,
       composing ? "Finish composing this value to sync it." : undefined,
     );
-  });
+  }, [collaboration, book, tab, r, c, sheet.name, end.r, end.c, reset, top, left, paint, composing]);
   const build = async () => output(book, await engine.evaluate(book, true));
   return (
     <NativeFrame

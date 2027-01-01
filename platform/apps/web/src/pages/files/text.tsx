@@ -5,7 +5,7 @@ import StaticFrame from "./static-frame";
 import VectorImage from "./vector-image";
 import { sourcePosition } from "./citation";
 import { useSearchParams } from "react-router";
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, useEffectEvent } from "react";
 import { Button, CheckField } from "../../components/ui";
 import type { Token, Tokens } from "marked";
 import type { Fragment as Piece } from "./text.worker";
@@ -179,7 +179,7 @@ export function TextView({
   const notebook = code && ext === "ipynb" && !!text;
   const bookOpen = notebook && !source && !find.finding;
   const frame = bookOpen || ((html || svg) && previewOpen && !find.finding);
-  useEffect(() => {
+  const revealPassage = useEffectEvent(() => {
     if (target?.source || target?.paragraph) find.dismiss();
     if (target?.source) {
       showFrame(false);
@@ -189,6 +189,10 @@ export function TextView({
       setSource(false);
       show(false);
     }
+  });
+  useEffect(() => {
+    const frame = requestAnimationFrame(revealPassage);
+    return () => cancelAnimationFrame(frame);
   }, [target]);
   const [wrap, setWrap] = useState(!code);
   const [copy, setCopy] = useState("Copy text");
@@ -215,9 +219,13 @@ export function TextView({
   const active = !find.finding && !!cited && !!showCitation && !rendered && !frame && cited <= lines;
   const highlighted = !find.finding && passage && !active && !rendered && !frame && validSource(saved, passage) ? passage : undefined;
   const canSelect = !find.finding && !!(version && saved && allowCopy && review?.canComment && !rendered && !frame);
+  const [selectionContext, setSelectionContext] = useState({ canSelect, saved });
+  if (selectionContext.canSelect !== canSelect || selectionContext.saved !== saved) {
+    setSelectionContext({ canSelect, saved });
+    explain("");
+  }
   useEffect(() => {
     picked.current = undefined;
-    explain("");
     if (!canSelect) return;
     // Remember the previous selection briefly while a toolbar button gains
     // focus. A pointer down in the text or selecting elsewhere clears it.
@@ -254,11 +262,12 @@ export function TextView({
   const bytes = find.finding ? find.found : active ? position?.bytes : undefined;
   const needData = find.finding || !!bytes;
   const encoded = useMemo(() => (needData ? new TextEncoder().encode(text) : undefined), [needData, text]);
-  const located = useMemo(() => (bytes && encoded ? sourceOffsets(encoded, bytes) : undefined), [encoded, bytes?.offset, bytes?.length]);
+  const located = bytes && encoded ? sourceOffsets(encoded, bytes) : undefined;
   const at = located ?? (highlighted ? { start: highlighted.from, end: highlighted.to } : active ? lineOffset(saved, cited) : undefined);
+  const start = at?.start, end = at?.end;
   useEffect(() => {
-    if (at) mark.current?.scrollIntoView({ block: "center", inline: "nearest" });
-  }, [at?.start, at?.end, wrap, target, tokens]);
+    if (start !== undefined) mark.current?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [start, end, wrap, target, tokens]);
   return (
     <div className="files-reader" ref={find.root}>
       {find.finding && encoded ? (

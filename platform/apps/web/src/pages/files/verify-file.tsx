@@ -1,5 +1,5 @@
 import { InlineAction } from "../../components/actions";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, useEffectEvent } from "react";
 import { createPortal } from "react-dom";
 import type { FilesReplies } from "@admetos/contracts";
 import type { FilesActor } from "../../client/port";
@@ -87,6 +87,7 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
     notify("");
     fail("");
   }
+  const checkCurrent = useEffectEvent(check);
   useEffect(() => {
     function reload(event?: Event) {
       if (download.current && event?.type === "visibilitychange") {
@@ -98,7 +99,7 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
       update(undefined);
       if (document.hidden || event?.type === "pagehide") return;
       const request = (active.current = new AbortController());
-      void check(request.signal)
+      void checkCurrent(request.signal)
         .then((meta) => {
           if (request.signal.aborted) return;
           if (meta.version !== target.versionId) throw Error();

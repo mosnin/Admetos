@@ -166,7 +166,7 @@ export function AddToDocument({ kind, state, finish }: Props) {
                 onChange={(e) => void picture(e.target.files?.[0])}
               />
             </label>
-            {src && <img alt="Picture to insert" src={src} />}
+            {src && <picture className="contents"><img decoding="async" alt="Picture to insert" src={src} /></picture>}
             <label>
               Image description
               <Input

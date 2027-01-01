@@ -159,7 +159,7 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
               </p>
               {visitor && (
                 <p>
-                  Email codes work until {formatGrantTime(new Date(Math.min(Date.parse(until.value!), Date.now() + 7 * day)).toISOString())}{" "}
+                  Email codes work until {formatGrantTime(new Date(Math.min(Date.parse(until.value!), Date.parse(initial) + 1000)).toISOString())}{" "}
                   or until they accept in Files. Each visit lasts up to 30 minutes. You’ll need to send the link.
                 </p>
               )}

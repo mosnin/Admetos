@@ -1,5 +1,5 @@
 import { Cloud as JigCloud, Folder as JigFolder, RefreshCw as JigRefreshCw } from "@orbit/core/icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import type { FolderPair, FolderPeers, SyncGuard } from "@admetos/contracts";
 import { useClient } from "../../../lib/data";
 import type { DriveSpaceChoice } from "../../../client/types";
@@ -34,6 +34,7 @@ export default function FolderSync({ root, name, space, close, recover, refresh 
   const [busy, wait] = useState(false),
     [message, tell] = useState(""),
     [error, fail] = useState("");
+  const [pausing, pauseRequested] = useState(false);
   const [suffix, stamp] = useState("");
   const active = useRef<AbortController | null>(null),
     live = useRef(true),
@@ -76,17 +77,22 @@ export default function FolderSync({ root, name, space, close, recover, refresh 
       wait(false);
     }
   }
+  const loadPairs = useEffectEvent(load);
+  const dismiss = useEffectEvent(close);
+  const refreshDisk = useEffectEvent(() => scan(true));
   useEffect(() => {
     live.current = true;
-    void load();
+    let mounted = true;
+    void Promise.resolve().then(() => { if (mounted) void loadPairs(); });
     const release = () => {
+      mounted = false;
       live.current = false;
       active.current?.abort();
       active.current = null;
     };
     const end = () => {
       release();
-      close();
+      dismiss();
     };
     window.addEventListener("pagehide", end);
     window.addEventListener("admetos:signout", end);
@@ -105,12 +111,12 @@ export default function FolderSync({ root, name, space, close, recover, refresh 
     };
   }, []);
   useEffect(() => {
-    if (!isCurrent) close();
+    if (!isCurrent) dismiss();
   }, [isCurrent]);
   useEffect(() => {
     if (!monitor || !disk || stopped || busy || phase !== "done") return;
     const timer = setInterval(() => {
-      if (!document.hidden && navigator.onLine && !active.current) void scan(true);
+      if (!document.hidden && navigator.onLine && !active.current) void refreshDisk();
     }, 60000);
     return () => clearInterval(timer);
   }, [monitor, disk, phase, stopped, busy, pair?.revision]);
@@ -141,6 +147,7 @@ export default function FolderSync({ root, name, space, close, recover, refresh 
     const job = new AbortController();
     active.current = job;
     paused.current = false;
+    pauseRequested(false);
     reset();
     wait(true);
     display("scan");
@@ -178,6 +185,7 @@ export default function FolderSync({ root, name, space, close, recover, refresh 
     if (!pair) return;
     if (action === "pause") {
       paused.current = true;
+      pauseRequested(true);
       active.current?.abort();
       watch(false);
     }
@@ -226,6 +234,7 @@ export default function FolderSync({ root, name, space, close, recover, refresh 
     const job = new AbortController();
     active.current = job;
     paused.current = false;
+    pauseRequested(false);
     wait(true);
     fail("");
     tell("");
@@ -271,7 +280,7 @@ export default function FolderSync({ root, name, space, close, recover, refresh 
       footer={
         <div className="sync-actions sync-footer">
           {running && pair ? (
-            <Button disabled={paused.current} onClick={() => void change("pause")}>
+            <Button disabled={pausing} onClick={() => void change("pause")}>
               Pause sync
             </Button>
           ) : (

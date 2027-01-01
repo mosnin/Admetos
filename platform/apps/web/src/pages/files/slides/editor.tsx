@@ -67,8 +67,8 @@ function Compose(props: EditorProps & { start: Deck }) {
   const dirty = props.start !== deck || !!props.draft.imported;
   const serialize = useCallback(() => JSON.stringify(deck), [deck]);
   const build = async () => (await import("./export")).powerpoint(deck);
-  const change = (next: Snapshot, group = "") => {
-    const now = Date.now(),
+  const change = useCallback((next: Snapshot, group = "") => {
+    const now = performance.now(),
       key = page + "." + layer + "." + group;
     const append = !!group && last.current.key === key && now - last.current.stamp < 1500;
     try {
@@ -81,7 +81,7 @@ function Compose(props: EditorProps & { start: Deck }) {
     last.current = { key, stamp: now };
     set(next);
     warn("");
-  };
+  }, [state, page, layer]);
   const historyMove = (redo: boolean) => {
     const target = (redo ? history.future : history.past).at(-1);
     if (!target) return;
@@ -170,7 +170,7 @@ function Compose(props: EditorProps & { start: Deck }) {
             ? "Finish inserting to sync changes."
             : undefined,
     );
-  });
+  }, [collaboration, deck, page, layer, paint, drag, composing, show, image, adding]);
   const full = slides.length >= slideLimit;
   return (
     <NativeFrame
@@ -540,7 +540,7 @@ function Picture({ end }: { end: (b?: Layer) => void }) {
           <Input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => void image(e.target.files?.[0])} />
         </label>
         {error && <p role="alert">Try a PNG, JPEG or WebP up to 12 MiB.</p>}
-        {src && <img src={src} alt="Preview" />}
+        {src && <picture className="contents"><img decoding="async" src={src} alt="Preview" /></picture>}
         <label>
           Image description
           <Input value={alt} maxLength={300} onChange={(e) => type(e.target.value)} />

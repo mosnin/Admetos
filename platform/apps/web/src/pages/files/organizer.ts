@@ -7,7 +7,7 @@ import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import { spaceOptions } from "./actions/locations";
 import { useViewChoices } from "../../components/file-preferences";
-import { useState, useEffect, useRef, createContext, useContext } from "react";
+import { useState, useEffect, useRef, createContext, useContext, useEffectEvent } from "react";
 import { useRecordsPage } from "./record-queue";
 import { useTaskList } from "./work-items";
 import { failed } from "./actions/feedback";
@@ -79,13 +79,14 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     (inbox.data?.requests.length ?? 0) +
     (inbox.data?.notices.length ?? 0) +
     (inbox.data?.conversations.filter((c) => c.unread > 0).length ?? 0);
+  const reloadInbox = inbox.reload, reloadPolicy = policy.reload, reloadApprovals = approvals.reload, reloadHandoffs = handoffs.reload;
   useEffect(() => {
     const refresh = () => {
       if (!document.hidden) {
-        inbox.reload();
-        approvals.reload();
-        handoffs.reload();
-        policy.reload();
+        reloadInbox();
+        reloadApprovals();
+        reloadHandoffs();
+        reloadPolicy();
       }
     };
     window.addEventListener("focus", refresh);
@@ -96,13 +97,13 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
       window.removeEventListener("files:refresh-activity", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [inbox.reload, policy.reload, approvals.reload, handoffs.reload]);
+  }, [reloadInbox, reloadPolicy, reloadApprovals, reloadHandoffs]);
   useEffect(() => {
     if (tick) {
-      approvals.reload();
-      handoffs.reload();
+      reloadApprovals();
+      reloadHandoffs();
     }
-  }, [tick, approvals.reload, handoffs.reload]);
+  }, [tick, reloadApprovals, reloadHandoffs]);
   const profile = source.data ?? defaultProfile;
   const [panel, show] = useState<Panel>();
   const [copySource, accountCopies] = useState<DriveItem | null>();
@@ -171,8 +172,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     if (details) focusRow(details.id, 2, fromSuggestion.current ? "inspect" : undefined);
     inspect(undefined);
   };
-  useEffect(() => {
-    const shortcut = (e: KeyboardEvent) => {
+  const shortcut = useEffectEvent((e: KeyboardEvent) => {
       if (
         e.defaultPrevented ||
         document.querySelector("dialog[open],[role=menu]") ||
@@ -191,10 +191,11 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
         e.preventDefault();
         document.querySelector<HTMLElement>(".files-name-cell[tabindex='0'],.files-empty h2")?.focus();
       }
-    };
+    });
+  useEffect(() => {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [details?.id]);
+  }, []);
   return {
     records,
     assignments,

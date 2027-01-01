@@ -150,10 +150,14 @@ export default function TeamMove({ item }: { item: DriveItem }) {
     };
   }, []);
   const visible = plan?.id === item.id && plan.team === team && !!chosen ? plan : undefined;
-  useEffect(() => {
+  const [moveContext, setMoveContext] = useState({ again, team, client, id: item.id });
+  if (moveContext.again !== again || moveContext.team !== team || moveContext.client !== client || moveContext.id !== item.id) {
+    setMoveContext({ again, team, client, id: item.id });
     agree(false);
     show("");
     review(undefined);
+  }
+  useEffect(() => {
     if (!team) return;
     let live = true;
     void client

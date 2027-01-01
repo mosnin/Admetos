@@ -1,6 +1,6 @@
 import { FileText as JigFileText } from "@orbit/core/icons";
 import { RowAction, InlineAction } from "../../components/actions";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useEffectEvent } from "react";
 import type { AssistReplies } from "@admetos/contracts";
 import { Button, Modal, Select } from "../../components/ui";
 import { useClient, useOnline } from "../../lib/data";
@@ -42,29 +42,28 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
     fail("");
     reload((t) => t + 1);
   };
+  if (!watch && labels.length && !labels.some((l) => l.id === label)) {
+    select(labels[0]!.id);
+    choose("");
+  }
+  const watchId = watch?.id;
+  const reloadProfile = useEffectEvent(() => org.reload());
   useEffect(() => {
-    if (!watch && labels.length && !labels.some((l) => l.id === label)) {
-      select(labels[0]!.id);
-      choose("");
-    }
-  }, [watch, labels, label]);
-  useEffect(() => {
-    if (!watch) return;
+    if (!watchId) return;
     const resume = () => {
       if (document.visibilityState === "visible") refresh();
     };
     document.addEventListener("visibilitychange", resume);
     return () => document.removeEventListener("visibilitychange", resume);
-  }, [watch?.id]);
+  }, [watchId]);
   useEffect(() => {
-    if (!watch || !online || busy || off) return;
+    if (!watchId || !online || busy || off) return;
     let live = true,
       timer: ReturnType<typeof setTimeout> | undefined;
     const abort = new AbortController();
-    set(undefined);
     const scan = async (remaining: number) => {
       try {
-        const result = await client.files({ op: "checkLabels", watch: watch.id, process: true, quiet: !open }, abort.signal);
+        const result = await client.files({ op: "checkLabels", watch: watchId, process: true, quiet: !open }, abort.signal);
         if (!live) return;
         notify(!!result.items.length || result.more);
         if (open) set(result);
@@ -74,17 +73,17 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
       } catch (e) {
         if (!live) return;
         notify(false);
-        if (e instanceof ClientError && e.code === "conflict") org.reload();
+        if (e instanceof ClientError && e.code === "conflict") reloadProfile();
         fail(failed(e, "Checking recent uploads"));
       }
     };
-    timer = setTimeout(() => void scan(4), open ? 0 : 650);
+    timer = setTimeout(() => { set(undefined); void scan(4); }, open ? 0 : 650);
     return () => {
       live = false;
       clearTimeout(timer);
       abort.abort();
     };
-  }, [watch?.id, org.tick, online, open, client, busy, retry, off]);
+  }, [watchId, org.tick, online, open, client, busy, retry, off]);
   const run = async (work: () => Promise<void>) => {
     if (busy || !online) return;
     lock(true);

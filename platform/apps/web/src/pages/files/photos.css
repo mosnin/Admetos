@@ -53,7 +53,7 @@
   touch-action: none;
   user-select: none;
 }
-.files-photo-stage > img {
+.files-photo-stage > picture > img {
   position: absolute;
   left: 50%;
   top: 50%;

@@ -18,14 +18,14 @@ export function useRendition(item: DriveItem | undefined, format: Rendition, req
   const [state, set] = useState<State>("checking");
   const [failure, explain] = useState<"access" | "capacity">();
   const [source, ready] = useState<{ bytes?: ArrayBuffer; url: string; size: number }>();
-  useEffect(() => {
+  if (loaded !== request) {
     identify(request);
     explain(undefined);
     ready(undefined);
-    if (!id || !version) {
-      set("disabled");
-      return;
-    }
+    set(id && version ? "checking" : "disabled");
+  }
+  useEffect(() => {
+    if (!id || !version) return;
     const controller = new AbortController();
     const signal = controller.signal;
     let timer: number;
@@ -67,7 +67,6 @@ export function useRendition(item: DriveItem | undefined, format: Rendition, req
         set(requested ? "failed" : "disabled");
       }
     };
-    set("checking");
     void check(true);
     return () => {
       controller.abort();

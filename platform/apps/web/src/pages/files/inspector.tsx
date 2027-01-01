@@ -38,7 +38,7 @@ export function Inspector({ d, onOpen }: { d: DriveItem; onOpen: (item: DriveIte
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (sidePreview !== "previous" && sidePreview !== "next") close.current?.focus({ preventScroll: true });
-  }, []);
+  }, [sidePreview]);
   return (
     <aside className="files-inspector" aria-label="Item details" data-preview={tab === "preview"}>
       <header>
@@ -103,9 +103,10 @@ function Information({
     "fresh",
   );
   const [error, report] = useState("");
+  const reloadDetails = resource.reload;
   useEffect(() => {
-    if (tick) resource.reload();
-  }, [tick]);
+    if (tick) reloadDetails();
+  }, [tick, reloadDetails]);
   const data = resource.data;
   const manager = data?.meta.privateManager;
   const managedBy = manager

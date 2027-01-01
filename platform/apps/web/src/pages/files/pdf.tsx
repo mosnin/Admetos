@@ -1,6 +1,6 @@
 import { Pencil as JigPencil, X as JigX } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import { getDocument, GlobalWorkerOptions, PDFWorker, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { Button, Input, InputField } from "../../components/ui";
@@ -72,9 +72,11 @@ function Pages({ doc, page, go }: { doc: Doc; page: number; go: (n: number) => v
   const group = 20;
   const [start, index] = useState(Math.floor((page - 1) / group) * group);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const [lastPage, seen] = useState(page);
+  if (lastPage !== page) {
+    seen(page);
     index(Math.floor((page - 1) / group) * group);
-  }, [page]);
+  }
   useEffect(() => {
     ref.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
   }, [page, start]);
@@ -179,12 +181,16 @@ function FindPages({
     [failed, skip] = useState(0);
   const [selected, pick] = useState(-1);
   const term = query.trim().toLocaleLowerCase();
-  useEffect(() => {
-    let alive = true;
+  const [searchContext, setSearchContext] = useState({ doc, term, scans });
+  if (searchContext.doc !== doc || searchContext.term !== term || searchContext.scans !== scans) {
+    setSearchContext({ doc, term, scans });
     show([]);
     progress(0);
     skip(0);
     pick(-1);
+  }
+  useEffect(() => {
+    let alive = true;
     if (!term) return;
     const timer = setTimeout(async () => {
       for (let n = 1; n <= doc.numPages && alive; n++) {
@@ -315,9 +321,13 @@ export default function Pdf({
   const rotation = turns[page] ?? 0;
   const verified = usePdfAccess(remote, page);
   const editable = !!annotate && !offline && !slides;
+  const [drawContext, setDrawContext] = useState({ doc, editable });
+  if (drawContext.doc !== doc || drawContext.editable !== editable) {
+    setDrawContext({ doc, editable });
+    allowDrawing(false);
+  }
   useEffect(() => {
     let active = true;
-    allowDrawing(false);
     if (doc && editable && !protectedDoc.current) {
       void canAnnotate(doc).then(
         (ok) => {
@@ -350,7 +360,7 @@ export default function Pdf({
   useEffect(() => {
     if (doc && !manual.current && position.saved && position.saved <= doc.numPages) setPage(position.saved);
   }, [doc, position.saved]);
-  useEffect(() => {
+  const goToMark = useEffectEvent(() => {
     const target = review?.target?.page ?? (match?.kind === (slides ? "slide" : "page") ? match.number : undefined);
     if (!doc || !target) return;
     if (target <= doc.numPages) {
@@ -361,7 +371,12 @@ export default function Pdf({
       showText(false);
       panel(undefined);
     }
+  });
+  useEffect(() => {
+    const frame = requestAnimationFrame(goToMark);
+    return () => cancelAnimationFrame(frame);
   }, [review?.target, doc, match, slides]);
+  const canFill = !!fill;
   useEffect(() => {
     let alive = true;
     const input = remote ? pdfTransport(remote) : { data: bytes.slice(0) };
@@ -386,7 +401,7 @@ export default function Pdf({
         if (alive) {
           lock(undefined);
           setDoc(pdf);
-          if (fill && !protectedDoc.current)
+          if (canFill && !protectedDoc.current)
             void readFields(pdf).then(
               (found) => {
                 if (alive) fields(found.length > 0);
@@ -412,7 +427,7 @@ export default function Pdf({
         .catch(() => {})
         .finally(() => reader?.destroy());
     };
-  }, [bytes, offline, remote]);
+  }, [bytes, offline, remote, canFill]);
   useEffect(() => {
     if (!frame.current) return;
     const observer = new ResizeObserver(([entry]) => {
@@ -443,6 +458,8 @@ export default function Pdf({
     document.addEventListener("fullscreenchange", change);
     return () => document.removeEventListener("fullscreenchange", change);
   }, []);
+  const jumpTo = useEffectEvent(go);
+  const toggleFull = useEffectEvent(fullscreen);
   useEffect(() => {
     const dialog = frame.current?.closest("dialog");
     if (!dialog || !doc) return;
@@ -452,7 +469,7 @@ export default function Pdf({
       if (present && e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        fullscreen();
+        toggleFull();
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
@@ -471,21 +488,25 @@ export default function Pdf({
       const n = keys[e.key];
       if (n !== undefined) {
         e.preventDefault();
-        go(n);
+        jumpTo(n);
       }
     };
     dialog.addEventListener("keydown", key);
     return () => dialog.removeEventListener("keydown", key);
   }, [page, doc, present, slides]);
+  const [pageState, setPageState] = useState({ doc, page, width, zoom, plain, slides, present, fit, rotation, verified });
+  if (pageState.doc !== doc || pageState.page !== page || pageState.width !== width || pageState.zoom !== zoom || pageState.plain !== plain || pageState.slides !== slides || pageState.present !== present || pageState.fit !== fit || pageState.rotation !== rotation || pageState.verified !== verified) {
+    setPageState({ doc, page, width, zoom, plain, slides, present, fit, rotation, verified });
+    painted(0);
+    pick(undefined);
+    fail("");
+    write("");
+  }
   useEffect(() => {
     if (!doc || !width || !verified) return;
     let live = true,
       cancel: (() => void) | undefined,
       selectable: TextLayer | undefined;
-    painted(0);
-    pick(undefined);
-    fail("");
-    write("");
     void doc
       .getPage(page)
       .then(async (p) => {
@@ -554,7 +575,7 @@ export default function Pdf({
       selectable?.cancel();
       saved?.replaceChildren();
     };
-  }, [doc, page, width, zoom, plain, slides, present, fit, rotation, verified]);
+  }, [doc, page, width, zoom, plain, slides, present, fit, rotation, verified, review?.target?.region]);
   useEffect(() => {
     if (!layer.current || ready !== -page) return;
     const needle = mode === "find" ? query.trim().toLocaleLowerCase() : "";

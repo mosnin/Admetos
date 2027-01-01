@@ -1,7 +1,7 @@
 import { FileText as JigFileText, Lock as JigLock, X as JigX } from "@orbit/core/icons";
 import { InlineAction, RowAction } from "../../components/actions";
 import { filesRoot } from "../../lib/dashboard";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { useSearchParams } from "react-router";
 import type { FileProductInput, FileProductSource, ProductRecipient, ProductReplies, FileReference } from "@admetos/contracts";
 import { Button, Modal, Select, Input } from "../../components/ui";
@@ -125,10 +125,10 @@ export default function ProductRequest() {
     client = useClient();
   const [source] = useState(() => parseSource(query, { person: viewer?.person.id ?? "", workspace: viewer?.workspace.id ?? "" }));
   const [verified, verify] = useState<{ info: Info; offer: Offer }>();
-  const [error, fail] = useState(""),
+  const [opener] = useState<Window | null>(() => window.opener && !window.opener.closed ? window.opener : null);
+  const [error, fail] = useState(!opener || !source ? invalid : ""),
     [done, finish] = useState("");
-  const [opener] = useState<Window | null>(() => window.opener);
-  const common = source
+  const common = useMemo(() => source
     ? {
         app: source.app,
         request: source.request,
@@ -136,12 +136,9 @@ export default function ProductRequest() {
         product: source.intent.kind,
         ...(source.intent.kind === "create" ? { action: source.intent.action } : {}),
       }
-    : null;
+    : null, [source]);
   useEffect(() => {
-    if (!source || !opener || opener.closed || !common) {
-      fail(invalid);
-      return;
-    }
+    if (!source || !opener || !common) return;
     let active = true,
       ready: Info | undefined;
     function receive(e: MessageEvent) {
@@ -189,7 +186,7 @@ export default function ProductRequest() {
       clearTimeout(timer);
       window.removeEventListener("message", receive);
     };
-  }, [client, source, opener]);
+  }, [client, source, opener, common]);
 
   const complete: WindowTask["complete"] = (status, file) => {
     if (!source || !common || !verified) return;
@@ -293,11 +290,15 @@ function CreateRequest({ source, info, file, complete, initial, material }: Crea
   const [stored, mark] = useState<string>();
   const job = useRef<AbortController | null>(null);
   const creator = info.creator!;
+  const [exportScope, setExportScope] = useState({ input, client, source, file, creator, installation: info.installation, material });
+  if (exportScope.input !== input || exportScope.client !== client || exportScope.source !== source || exportScope.file !== file || exportScope.creator !== creator || exportScope.installation !== info.installation || exportScope.material !== material) {
+    setExportScope({ input, client, source, file, creator, installation: info.installation, material });
+    fail("");
+    show(undefined);
+  }
   useEffect(() => {
     if (!input) return;
     const scan = new AbortController();
-    fail("");
-    show(undefined);
     (async () => {
       const usage = await client.driveUsage();
       if (file.size > (usage.maxFileBytes ?? 5 * 1024 ** 3)) throw new Error("oversize");

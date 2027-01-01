@@ -1,7 +1,7 @@
 import { Avatar } from "../../.apollo/build/controls";
 import { RowAction } from "../components/actions";
 // The workspace is saved once, at the end of setup, through Accounts (ADR 0051).
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { AiClient, SetupLedgerEntry, SetupState } from "../client/types";
 import { Orb, ORB_CHOICES } from "../components/agent";
@@ -89,7 +89,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
   const [busy, setBusy] = useState(false);
   const [ledger, setLedger] = useState<SetupLedgerEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const key = useRef(intentKey());
+  const [key] = useState(intentKey);
 
   const index = order.indexOf(step);
   const back = index > 0 && step !== "done" && !busy ? () => go(order[index - 1]!, -1) : undefined;
@@ -111,7 +111,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
           client: over.client === undefined ? draft.client : over.client,
           invites: over.invites,
         },
-        key.current,
+        key,
       );
       onSaved(out.state);
       setLedger(out.ledger);

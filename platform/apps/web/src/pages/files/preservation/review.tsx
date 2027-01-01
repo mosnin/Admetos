@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useEffectEvent } from "react";
 import type { HoldCase, HoldEvents, HoldExport, HoldResults, HeldVersion } from "@admetos/contracts";
 import { Button, CheckField, Input, Select } from "../../../components/ui";
 import { useClient } from "../../../lib/data";
@@ -37,8 +37,9 @@ export function CasesLog({ hold }: { hold: HoldCase }) {
       set(await client.files({ op: "caseAudit", hold: hold.id, actor, skip: n }));
       page(n);
     });
+  const loadInitial = useEffectEvent(load);
   useEffect(() => {
-    load(0);
+    loadInitial(0);
   }, []);
   return (
     <>
@@ -109,8 +110,9 @@ export function Evidence({ hold }: { hold: HoldCase }) {
       show(result);
       page(n);
     });
+  const loadInitial = useEffectEvent(load);
   useEffect(() => {
-    load(0, all);
+    loadInitial(0, all);
   }, []);
   useEffect(() => {
     if (!plan) return;

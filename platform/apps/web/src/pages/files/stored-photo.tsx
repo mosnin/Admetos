@@ -12,7 +12,7 @@ function Converted({ item, unavailable, ...attrs }: ImageProps & { item: DriveIt
     if (state === "failed" || state === "disabled") onFailure.current();
   }, [state]);
   if (state !== "ready" || !source) return null;
-  return <img {...attrs} data-converted="true" onError={unavailable} src={source.url} />;
+  return <picture className="contents"><img decoding="async" {...attrs} data-converted="true" onError={unavailable} src={source.url} /></picture>;
 }
 
 /** Key this component by revision. Public links and offline items have
@@ -28,5 +28,5 @@ export function StoredPhoto({ source, item, unavailable, ...attrs }: ImageProps 
     }
     prepare(true);
   }
-  return <img {...attrs} src={source} onError={fallback} />;
+  return <picture className="contents"><img decoding="async" {...attrs} src={source} onError={fallback} /></picture>;
 }

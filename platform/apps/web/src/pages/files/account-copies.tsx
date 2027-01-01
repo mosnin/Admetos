@@ -1,6 +1,6 @@
 import { Check as JigCheck, FileText as JigFileText, User as JigUser } from "@orbit/core/icons";
 import { personalReaders, personalRoot, rootName } from "../../lib/files-destination";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import { useNavigate } from "react-router";
 import type { AccountCopyReplies, CopyDestination, CopyReview, CopyStatus } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
@@ -87,10 +87,14 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
   async function load() {
     show(await client.files({ op: "accountCopies", actor }));
   }
+  const initialLoad = useEffectEvent(() => run(load));
   useEffect(() => {
     open.current = true;
-    void run(load);
+    stop.current = false;
+    let mounted = true;
+    void Promise.resolve().then(() => { if (mounted) void initialLoad(); });
     return () => {
+      mounted = false;
       open.current = false;
       stop.current = true;
     };

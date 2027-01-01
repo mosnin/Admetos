@@ -33,14 +33,16 @@ export function Recovery({ tick, available, workspace, review, reload, resume }:
   const [now, refreshTime] = useState(Date.now);
   const [message, setMessage] = useState("");
   const [checking, setChecking] = useState("");
+  const [checkingFile, checkFile] = useState(false);
   const verify = useRef<AbortController | null>(null);
   const initial = useRef(tick);
+  const reloadTransfers = transfers.reload;
   useEffect(() => {
     if (initial.current !== tick) {
       initial.current = tick;
-      transfers.reload();
+      reloadTransfers();
     }
-  }, [tick, transfers.reload]);
+  }, [tick, reloadTransfers]);
   useEffect(() => () => verify.current?.abort(), []);
   const items = transfers.data?.items
     .filter((t) => available || t.inspection)
@@ -49,11 +51,10 @@ export function Recovery({ tick, available, workspace, review, reload, resume }:
     if (review || !transfers.data?.items.some((t) => t.inspection)) return;
     queue?.clearChecks();
     const at = Date.now();
-    refreshTime(at);
     const next = transfers.data.items
       .flatMap((t) => (t.inspection ? [Date.parse(t.inspection.retryAt ?? ""), Date.parse(t.expiresAt)] : []))
       .filter((time) => time > at);
-    const timers = [...new Set(next)].map((time) => setTimeout(() => refreshTime(Date.now()), time - at + 50));
+    const timers = [...new Set([at, ...next])].map((time) => setTimeout(() => refreshTime(Date.now()), time - at + 50));
     return () => timers.forEach((timer) => clearTimeout(timer));
   }, [review, transfers.data, queue]);
   if (checks && !review)
@@ -120,6 +121,7 @@ export function Recovery({ tick, available, workspace, review, reload, resume }:
     }
     const controller = new AbortController();
     verify.current = controller;
+    checkFile(true);
     setChecking("Checking " + file.name + "…");
     setMessage("");
     try {
@@ -142,6 +144,7 @@ export function Recovery({ tick, available, workspace, review, reload, resume }:
       }
     } finally {
       verify.current = null;
+      checkFile(false);
       setChecking("");
     }
   };
@@ -267,7 +270,7 @@ export function Recovery({ tick, available, workspace, review, reload, resume }:
       {checking && (
         <p role="status">
           {checking}{" "}
-          {verify.current && (
+          {checkingFile && (
             <InlineAction className="files-link" onClick={() => verify.current?.abort()}>
               Stop checking
             </InlineAction>

@@ -1,6 +1,6 @@
 import { Check as JigCheck, Lock as JigLock, Upload as JigUpload } from "@orbit/core/icons";
 import { rootName, personalAudience } from "../../lib/files-destination";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, useEffectEvent } from "react";
 import type { DriveItem } from "../../client/types";
 import { type TransferQueue, useTransferQueue } from "../../components/file-transfers";
 import { Button, Modal } from "../../components/ui";
@@ -58,6 +58,7 @@ function PickerSession(props: Session) {
     fail,
     input,
   );
+  const stageDrop = useEffectEvent(stage);
   useEffect(() => {
     // A modal can be a child of a droppable folder. Intercept OS drops
     // before they reach the folder, even over the header or a second modal.
@@ -77,7 +78,7 @@ function PickerSession(props: Session) {
       if (!over) return;
       try {
         const files = readPickerDrop(e.dataTransfer);
-        if (files) return stage(files);
+        if (files) return stageDrop(files);
       } catch {
         /* An unreadable handle must not be treated as a zero-byte file. */
       }
@@ -212,10 +213,11 @@ function ReviewUpload({
   const error = selectionError(files, slots, accept);
   const outcome = result?.files === files && result.tick === tick ? result : undefined;
   const plan = outcome?.plan;
+  const { person, workspace: workspaceId, personal } = actor;
   useEffect(() => {
     if (error) return;
     let current = true;
-    void privatePlan(client, actor, files).then(
+    void privatePlan(client, { person, workspace: workspaceId, personal }, files).then(
       (plan) => {
         if (current) ready({ files, tick, plan });
       },
@@ -226,7 +228,7 @@ function ReviewUpload({
     return () => {
       current = false;
     };
-  }, [files, client, tick, error, actor.person, actor.workspace, actor.personal]);
+  }, [files, client, tick, error, person, workspaceId, personal]);
   const upload = () => {
     if (!plan || error || plan.blocked) return;
     const keys = queue.add(plan.sources, plan.target);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useEffectEvent } from "react";
 import { Button, InputField } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
 import { useClient } from "../../lib/data";
@@ -67,6 +67,8 @@ export default function PagedText({ item, at, data, folderToken, link }: Props) 
     document.addEventListener("visibilitychange", change);
     return () => document.removeEventListener("visibilitychange", change);
   }, [data]);
+  const readPage = useEffectEvent(read);
+  const accessChanged = useEffectEvent(lost);
   useEffect(() => {
     if (denied || (!data && document.hidden)) return;
     const controller = new AbortController(),
@@ -74,7 +76,7 @@ export default function PagedText({ item, at, data, folderToken, link }: Props) 
     set(undefined);
     const load = async () => {
       const range = sectionRange(size, page, mark);
-      const bytes = await read(range, signal);
+      const bytes = await readPage(range, signal);
       if (signal.aborted || (!data && document.hidden)) return;
       try {
         set({ page, read: readSection(bytes, range, page, mark) });
@@ -85,13 +87,13 @@ export default function PagedText({ item, at, data, folderToken, link }: Props) 
     void load().catch((e) => {
       if (signal.aborted || (!data && document.hidden)) return;
       if (accessLost(e)) {
-        lost();
+        accessChanged();
         return;
       }
       set({ page, error: "Couldn’t open this section. Try again." });
     });
     return () => controller.abort();
-  }, [denied, page, size, client, item.id, item.versionId, mark?.offset, mark?.length, data, folderToken, retry]);
+  }, [denied, page, size, client, item.id, item.versionId, mark, data, folderToken, retry]);
   useLayoutEffect(() => {
     if (!text) return;
     if (target.current) target.current.scrollIntoView({ block: "center", inline: "nearest" });

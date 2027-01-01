@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState, useEffectEvent } from "react";
 import { Link } from "react-router";
 import type { DrivePlace } from "../../client/types";
 import { useClient } from "../../lib/data";
@@ -79,6 +79,7 @@ export default function ProtectedOffice({ source, close, saved }: Props) {
   const name = source?.name ?? file?.name ?? "";
   const size = source?.bytes.byteLength ?? file?.size ?? 0;
   const supported = /^(docx|pptx|xlsx)$/.test(extension(name)) && size >= 512 && size <= limits.office!;
+  const dismiss = useEffectEvent(close);
   useEffect(() => {
     const leave = () => {
       active.current?.abort();
@@ -88,7 +89,7 @@ export default function ProtectedOffice({ source, close, saved }: Props) {
     };
     const hide = () => {
       leave();
-      close();
+      dismiss();
     };
     window.addEventListener("pagehide", hide);
     return () => {
@@ -97,7 +98,7 @@ export default function ProtectedOffice({ source, close, saved }: Props) {
     };
   }, []);
   useEffect(() => {
-    if (!samePerson) close();
+    if (!samePerson) dismiss();
   }, [samePerson]);
   if (!samePerson) return null;
   async function open() {

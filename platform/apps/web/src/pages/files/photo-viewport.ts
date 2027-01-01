@@ -85,7 +85,10 @@ export function usePhotoViewport(image: Box, pause: () => void, step: (delta: 1 
         const at = local(e);
         const dx = at.x - start.at.x,
           dy = at.y - start.at.y;
-        if (Math.abs(dx) > Math.min(82, Math.max(42, box.width * 0.12)) && Math.abs(dx) > 1.5 * Math.abs(dy)) step(dx > 0 ? -1 : 1);
+        if (Math.abs(dx) > Math.min(82, Math.max(42, box.width * 0.12)) && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+          reset();
+          step(dx > 0 ? -1 : 1);
+        }
       }
     },
     onLostPointerCapture(e: PointerEvent<HTMLDivElement>) {

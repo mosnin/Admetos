@@ -43,7 +43,7 @@ export function Tile({ d, large = false, iconsOnly = false }: { d: DriveItem; la
       (kind === "image" && d.sizeBytes != null && d.sizeBytes <= 3 * MiB && large && !!d.versionId));
   if (image) {
     const picture = (
-      <img
+      <picture className="contents"><img
         className="files-thumb"
         data-type={kind}
         alt=""
@@ -60,7 +60,7 @@ export function Tile({ d, large = false, iconsOnly = false }: { d: DriveItem; la
             ? "/api/drive/files/" + encodeURIComponent(d.id) + "/thumbnail" + (d.versionId ? "?v=" + encodeURIComponent(d.versionId) : "")
             : client.driveContentUrl(d.id, { version: d.versionId })
         }
-      />
+      /></picture>
     );
     if (large && kind === "video")
       return (

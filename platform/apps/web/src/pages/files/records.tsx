@@ -61,15 +61,20 @@ export function DocumentRecords({ file, active, refresh, canDownload }: Props) {
     window.addEventListener("focus", reload);
     return () => window.removeEventListener("focus", reload);
   }, [reload]);
+  const focused = data?.items.some((t) => t.id === focus) ? focus : undefined;
+  const [shown, remember] = useState<string>();
+  if (focused && shown !== focused) {
+    remember(focused);
+    toggle(true);
+  }
   useEffect(() => {
-    if (!data || !focus || last.current === focus) return;
-    if (data.items.some((t) => t.id === focus)) {
-      toggle(true);
-      last.current = focus;
-      const job = requestAnimationFrame(() => target.current?.scrollIntoView({ block: "nearest" }));
-      return () => cancelAnimationFrame(job);
-    }
-  }, [focus, data]);
+    if (!focused || last.current === focused) return;
+    const job = requestAnimationFrame(() => {
+      last.current = focused;
+      target.current?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(job);
+  }, [focused]);
   if (!viewer || !current) return null;
   if (res.error)
     return (

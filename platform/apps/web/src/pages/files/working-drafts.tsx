@@ -26,13 +26,13 @@ export function useWorkingDraft(draft: Draft, target: UploadTarget, name: string
   const serial = useRef(Promise.resolve(true));
   const stopped = useRef(false),
     generation = useRef(0);
-  const actor = viewer ? { workspace: viewer.workspace.id, person: viewer.person.id } : null;
+  const person = viewer?.person.id, workspace = viewer?.workspace.id;
   const write = useCallback(
     (explicit = false) => {
       const n = ++generation.current;
       async function next() {
         if (stopped.current || (!explicit && n !== generation.current)) return false;
-        if (!actor || !online) {
+        if (!person || !workspace || !online) {
           show("offline");
           return false;
         }
@@ -55,7 +55,7 @@ export function useWorkingDraft(draft: Draft, target: UploadTarget, name: string
             source,
             imported: draft.imported,
           };
-          const saved = await client.files({ op: "saveDraft", actor, draft: metadata, text: serialize() });
+          const saved = await client.files({ op: "saveDraft", actor: {person,workspace}, draft: metadata, text: serialize() });
           revision.current = saved.revision;
           savedValue.current = { name, serialize };
           if (n === generation.current) show("ready");
@@ -68,24 +68,23 @@ export function useWorkingDraft(draft: Draft, target: UploadTarget, name: string
       serial.current = serial.current.then(next, next);
       return serial.current;
     },
-    [actor?.workspace, actor?.person, online, client, name, draft, serialize, target.space, target.folder],
+    [workspace, person, online, client, name, draft, serialize, target.space, target.folder],
   );
 
   useEffect(() => {
     if (!dirty || busy || stopped.current) return;
-    if (savedValue.current?.name === name && savedValue.current.serialize === serialize) {
-      show("ready");
-      return;
-    }
-    if (!online) {
-      show("offline");
-      return;
-    }
-    show("waiting");
+    const saved = savedValue.current?.name === name && savedValue.current.serialize === serialize;
+    const transaction = generation.current;
+    // A superseded draft must never announce a stale save status.
+    queueMicrotask(() => {
+      if (generation.current === transaction && !stopped.current) show(saved ? "ready" : online ? "waiting" : "offline");
+    });
+    const invalidate = () => { generation.current++; };
+    if (saved || !online) return invalidate;
     const timer = setTimeout(() => void write(), revision.current ? 2900 : 1600);
     return () => {
       clearTimeout(timer);
-      generation.current++;
+      invalidate();
     };
   }, [dirty, busy, write, online, name, serialize]);
 
@@ -149,6 +148,7 @@ export function useDrafts(resume: (state: Recovered) => void, tick: number, stor
     (c) => c.files({ op: "draftStorage" }),
     "fresh",
   );
+  const reloadDrafts = store.reload;
   const stats = store.error ? undefined : store.data;
   const list = stats?.available ?? [];
   const unseen = stats?.unavailable ?? [];
@@ -156,18 +156,18 @@ export function useDrafts(resume: (state: Recovered) => void, tick: number, stor
   const used = [...list, ...unseen].reduce((n, r) => n + r.bytes, 0);
   useEffect(() => {
     function visible() {
-      if (!document.hidden) store.reload();
+      if (!document.hidden) reloadDrafts();
     }
     document.addEventListener("visibilitychange", visible);
     return () => document.removeEventListener("visibilitychange", visible);
-  }, [store.reload]);
+  }, [reloadDrafts]);
   const last = useRef(tick);
   useEffect(() => {
     if (tick !== last.current) {
       last.current = tick;
-      store.reload();
+      reloadDrafts();
     }
-  }, [tick, store.reload]);
+  }, [tick, reloadDrafts]);
   function show() {
     display(true);
     confirm("");

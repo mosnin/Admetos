@@ -1,7 +1,7 @@
 import { Cloud as JigCloud, ExternalLink as JigExternalLink, Lock as JigLock } from "@orbit/core/icons";
 import { IconAction, RowAction } from "../../components/actions";
 import { OpenWith, OpenedActionNotice, type OpenedAction } from "./open-with";
-import { lazy,Suspense,useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { sourcePosition } from "./citation";
 import { ProtectedPreview, DeliveryNotice, PrintPreview } from "./delivery";
@@ -91,8 +91,12 @@ export function Viewer(props: Props) {
   const [pending, setPending] = useState(false);
   const [version, setVersion] = useState<string | undefined>(props.initialVersion);
   const [appAction, setAppAction] = useState<OpenedAction>();
-  useEffect(() => setAppAction(undefined), [id]);
-  useEffect(() => setVersion(props.initialVersion), [props.initialVersion]);
+  const [target, trackTarget] = useState({id, version:props.initialVersion});
+  if (target.id !== id || target.version !== props.initialVersion) {
+    trackTarget({id, version:props.initialVersion});
+    setAppAction(undefined);
+    setVersion(props.initialVersion);
+  }
   const missing = version && resource.data && !resource.data.versions.some((v) => v.id === version);
   const historical = resource.data?.versions.find((v) => v.id === version && !v.current);
   const denied = resource.data?.delivery?.denied ?? [];

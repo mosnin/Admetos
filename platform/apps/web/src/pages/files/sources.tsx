@@ -37,8 +37,15 @@ function useEvidence() {
     fail("");
     set(undefined);
   }, []);
+  const [account, identify] = useState(actor);
+  if (account !== actor) {
+    identify(actor);
+    wait(false);
+    fail("");
+    set(undefined);
+  }
   useEffect(() => {
-    reset();
+    const invalidate = () => { seq.current++; };
     // A background tab must never reveal a previously authorized answer on return.
     const hide = () => {
       if (document.hidden) reset();
@@ -47,7 +54,7 @@ function useEvidence() {
     window.addEventListener("pagehide", reset);
     window.addEventListener("offline", reset);
     return () => {
-      seq.current++;
+      invalidate();
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", reset);
       window.removeEventListener("offline", reset);
@@ -219,9 +226,7 @@ function Evidence({
   const [compare, compareWith] = useState(false),
     [checking, wait] = useState(false);
   const [saving, save] = useState<{ answer: Answer; input: NonNullable<ReturnType<typeof excerptNote>> }>();
-  useEffect(() => {
-    save(undefined);
-  }, [answer]);
+  if (saving && saving.answer !== answer) save(undefined);
   const [preparing, prepare] = useState(false);
   const startNote = async () => {
     prepare(true);
@@ -505,12 +510,14 @@ export function Inquiry({
       window.removeEventListener("pagehide", clearTrail);
     };
   }, [actor, clearTrail]);
-  useEffect(() => {
+  const [reviewed, trackAnswer] = useState<Answer>();
+  if (answer !== reviewed) {
+    trackAnswer(answer);
     if (answer?.excluded) {
       select(visible);
       clearTrail();
     }
-  }, [answer]);
+  }
   function nextQuestion(text: string, context: string, id?: string) {
     reset();
     consent("");
@@ -558,13 +565,15 @@ export function Inquiry({
   const [checks, refresh] = useState(0);
   const client = useClient();
   const hasMedia = !!media.length;
-  useEffect(() => {
+  const [mediaContext, setMediaContext] = useState({ hasMedia, actor, client });
+  if (mediaContext.hasMedia !== hasMedia || mediaContext.actor !== actor || mediaContext.client !== client) {
+    setMediaContext({ hasMedia, actor, client });
     consent("");
     offer(false);
     enableObjects(false);
     detect(false);
     remaining(undefined);
-  }, [hasMedia, actor, client]);
+  }
   useEffect(() => {
     let mounted = true;
     let reload: number | undefined;

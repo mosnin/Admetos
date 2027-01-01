@@ -64,13 +64,13 @@ export default function VectorImage({ svg, offline }: { svg: string; offline?: O
         <span role="status">{diagram.incomplete ? "Some features were omitted. " : ""}Static drawing · no scripts or linked images</span>
       </div>
       <div className="files-vector-stage" role="region" aria-label="Drawing" tabIndex={0} data-background={paper}>
-        <img
+        <picture className="contents"><img decoding="async"
           alt={diagram.title || "SVG drawing"}
           src={url}
           draggable={false}
           onError={() => set({ source: svg })}
           style={zoom ? { width: (diagram.width * zoom) / 100, height: (diagram.height * zoom) / 100 } : { width: "100%", height: "100%" }}
-        />
+        /></picture>
       </div>
     </section>
   );

@@ -12,8 +12,12 @@ export function useRecognizedPages(item: DriveItem | undefined, show: boolean) {
   const id = item?.id,
     version = item?.versionId;
   const [value, set] = useState<{ id: string; version: string; pages: Pages }>();
-  useEffect(() => {
+  const [recognitionContext, setRecognitionContext] = useState({ client, id, version, show });
+  if (recognitionContext.client !== client || recognitionContext.id !== id || recognitionContext.version !== version || recognitionContext.show !== show) {
+    setRecognitionContext({ client, id, version, show });
     set(undefined);
+  }
+  useEffect(() => {
     if (!id || !version || !show) return;
     let live = true;
     void client.files({ op: "recognizedText", id, version }).then(

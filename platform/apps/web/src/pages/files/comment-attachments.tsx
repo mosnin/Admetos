@@ -1,6 +1,6 @@
 import { FileText as JigFileText } from "@orbit/core/icons";
 import { InlineAction } from "../../components/actions";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import type { Who } from "../../client/collab";
 import { Button, CheckField, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
@@ -78,13 +78,18 @@ function ReviewLinks({ files, onChange, close, plan, post }: Props & { plan: Rev
   }, []);
   // Freeze the chosen IDs and source revisions while reviewing. A switch
   // between latest and exact version only changes how the URL is built.
-  useEffect(() => {
-    if (share) return;
-    let current = true;
+  const inspect = useEffectEvent(read);
+  const [reviewState, setReviewState] = useState({ tick, share, client, plan });
+  if (reviewState.tick !== tick || reviewState.share !== share || reviewState.client !== client || reviewState.plan !== plan) {
+    setReviewState({ tick, share, client, plan });
     report(undefined);
     fail("");
     explain("");
-    void read().then(
+  }
+  useEffect(() => {
+    if (share) return;
+    let current = true;
+    void inspect().then(
       (result) => {
         if (current) report(result);
       },

@@ -1,5 +1,5 @@
 import { Lock as JigLock } from "@orbit/core/icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import { Link } from "react-router";
 import { Button, CheckField, Input, Modal } from "../../../components/ui";
 import { useClient } from "../../../lib/data";
@@ -65,9 +65,11 @@ export default function Encryption({ cloud, close, saved }: Props) {
       if (!signal.aborted) tell(text);
     },
   });
+  const checkAccess = useEffectEvent((signal: AbortSignal) => check(context(signal)));
+  const dismiss = useEffectEvent(close);
   useEffect(() => {
     const ac = new AbortController();
-    void check(context(ac.signal))
+    void checkAccess(ac.signal)
       .then((v) => {
         if (!ac.signal.aborted) enable(v.enabled);
       })
@@ -76,7 +78,7 @@ export default function Encryption({ cloud, close, saved }: Props) {
       });
     const leave = () => {
       clearData();
-      close();
+      dismiss();
     };
     window.addEventListener("pagehide", leave);
     return () => {
@@ -86,7 +88,7 @@ export default function Encryption({ cloud, close, saved }: Props) {
     };
   }, []);
   useEffect(() => {
-    if (!same) close();
+    if (!same) dismiss();
   }, [same]);
   useEffect(() => {
     if (busy || done) return;
@@ -96,7 +98,7 @@ export default function Encryption({ cloud, close, saved }: Props) {
       timer = window.setTimeout(
         () => {
           clearData();
-          close();
+          dismiss();
         },
         5 * 60 * 1000,
       );
@@ -114,10 +116,10 @@ export default function Encryption({ cloud, close, saved }: Props) {
     if (!cloud || !opened) return;
     const ac = new AbortController();
     const verify = () => {
-      void check(context(ac.signal)).catch(() => {
+      void checkAccess(ac.signal).catch(() => {
         if (ac.signal.aborted) return;
         clearData();
-        close();
+        dismiss();
       });
     };
     const timer = setInterval(verify, 45000);

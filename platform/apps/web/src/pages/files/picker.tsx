@@ -1,7 +1,7 @@
 import { Grid2x2 as JigGrid2x2 } from "@orbit/core/icons";
 import { IconAction, InlineAction } from "../../components/actions";
 import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import {matchesPicker,validatePickerRules} from "@admetos/sdk/files";
 import type {PickConstraints, FileRecipient, FilesPickerAnswer, PickedFile, FileReference} from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
@@ -105,7 +105,7 @@ export function planSelection(
 
 export function useFilePicker(query: URLSearchParams, workspace: string) {
   const client = useClient(),
-    intent = pickerIntent(query, workspace);
+    intent = useMemo(() => pickerIntent(query, workspace), [query, workspace]);
   const [verified, setVerified] = useState<{ key: string; answer: FilesPickerAnswer | null }>();
   const [choices, select] = useState<Choice[]>([]);
   const [show, review] = useState(false);
@@ -114,16 +114,19 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
   const [done, finish] = useState<"sent" | "canceled">();
   const [result, delivered] = useState<FilesPickerAnswer>();
   const key = JSON.stringify(intent);
-  useEffect(() => {
+  const [scopeKey, setScopeKey] = useState(key);
+  if (scopeKey !== key) {
+    setScopeKey(key);
     select([]);
     review(false);
     finish(undefined);
     report("");
     delivered(undefined);
-    if (!intent || (!intent.handoff&&(!window.opener || window.opener.closed))) {
-      setVerified({ key, answer: null });
-      return;
-    }
+  }
+  const [opener] = useState(() => window.opener && !window.opener.closed);
+  const detached = !intent || (!intent.handoff && !opener);
+  useEffect(() => {
+    if (!intent || detached) return;
     let live = true;
     void client.drivePicker(intent.target).then(
       (answer) => {
@@ -136,8 +139,8 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
     return () => {
       live = false;
     };
-  }, [key, client]);
-  const target = verified?.key === key ? verified.answer : null;
+  }, [key, client, intent, detached]);
+  const target = !detached && verified?.key === key ? verified.answer : null;
   const rules = intent?.rules ?? {},
     multi = !!intent?.multiple,
     folder = target?.mode === "folder",
@@ -314,7 +317,7 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
               Cancel
             </Button>
           </>
-        ) : verified?.key === key ? (
+        ) : detached || verified?.key === key ? (
           "This app couldn’t be verified in the current workspace. Open the picker again from a connected app."
         ) : (
           "Checking the connected app…"

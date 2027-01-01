@@ -1,5 +1,5 @@
 import { RowAction } from "../../components/actions";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useEffectEvent } from "react";
 import { useSearchParams } from "react-router";
 import { fileAnchor, parseFileAnchor, type FilePosition, type FileRegion, type ParsedFileAnchor } from "@admetos/collab/files";
 import type { DriveFileDetail } from "../../client/types";
@@ -68,12 +68,16 @@ export function useReview(
     select({ anchor, point: { versionId: version, ...p } });
     if (!details) toggle();
   };
-  useEffect(() => {
+  const openThread = useEffectEvent(() => {
     if (!threadId || !source.threads || focused.current === threadId) return;
     focused.current = threadId;
     const thread = source.threads.find((t) => t.id === threadId);
     if (thread) jump(thread);
     else report("This comment is unavailable.");
+  });
+  useEffect(() => {
+    const frame = requestAnimationFrame(openThread);
+    return () => cancelAnimationFrame(frame);
   }, [threadId, source.threads]);
   useEffect(() => {
     if (!selected || !details || selected.thread) return;

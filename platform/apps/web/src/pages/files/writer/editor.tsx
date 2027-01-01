@@ -49,9 +49,9 @@ const marks = [
 const colors = ["Charcoal", "Gray", "Blue", "Teal", "Rust", "Plum", "Violet", "Red"];
 function Compose(props: EditorProps & { start: Doc }) {
   const root = useRef<HTMLDivElement>(null);
-  const editor = useRef<EditorView | null>(null);
   const [state, update] = useState<EditorState>();
-  const [collaboration] = useState(() => new DocumentEditor(() => editor.current, update));
+  const editor = useRef<EditorView | null>(null);
+  const [collaboration] = useState(() => new DocumentEditor(update));
   const [warning, warn] = useState("");
   const [adding, add] = useState<Adding>();
   const [side, setSide] = useState<"find" | "outline">();
@@ -74,12 +74,14 @@ function Compose(props: EditorProps & { start: Doc }) {
       find: () => setSide("find"),
     });
     editor.current = view;
+    collaboration.mount(view);
     update(view.state);
     return () => {
       editor.current = null;
+      collaboration.mount(null);
       view.destroy();
     };
-  }, [props.start]);
+  }, [props.start, collaboration]);
   const run = (command?: Command, focus = true) => {
     const view = editor.current;
     if (!view) return;

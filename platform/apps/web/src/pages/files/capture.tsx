@@ -45,7 +45,7 @@ function CropView({ page, onChange, disabled }: { page: ScanPage; onChange: (fie
     return () => {
       live = false;
     };
-  }, [page.id, page.turns, page.ink]);
+  }, [page]);
   const point = (e: PointerEvent) => {
     const bounds = frame.current!.getBoundingClientRect();
     return {

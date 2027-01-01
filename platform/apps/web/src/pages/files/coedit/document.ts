@@ -146,14 +146,15 @@ export class DocumentEditor implements SharedEditor {
   private painted = "";
   private readonly cursors = cursors();
   private get view() {
-    const v = this.locate();
+    const v = this.mounted;
     if (!v || v.isDestroyed) throw Error();
     return v;
   }
-  constructor(
-    private locate: () => EditorView | null,
-    private set: (state: EditorState) => void,
-  ) {}
+  private mounted: EditorView | null = null;
+  constructor(private set: (state: EditorState) => void) {}
+  mount(view: EditorView | null) {
+    this.mounted = view;
+  }
   connect(tab: string, change: () => void, names: (id: string) => string) {
     this.tab = tab;
     this.name = names;
@@ -174,7 +175,7 @@ export class DocumentEditor implements SharedEditor {
     this.set(next);
   }
   disconnect() {
-    const v = this.locate();
+    const v = this.mounted;
     if (!v || v.isDestroyed || !this.plugins.length) return;
     const next = v.state.reconfigure({ plugins: v.state.plugins.filter((p) => !this.plugins.includes(p)) });
     this.plugins = [];

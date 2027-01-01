@@ -1,5 +1,5 @@
 import { InlineAction } from "../../components/actions";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import type { FilesSelection } from "@admetos/contracts";
 import { ClientError, type DriveAt } from "../../client/port";
 import type { DriveItem } from "../../client/types";
@@ -47,12 +47,13 @@ export function SelectionReview({ at, loaded, total, label, narrowOnly, close, p
     if (plan.current) discard(plan.current);
     plan.current = undefined;
   };
+  const releaseOnClose = useEffectEvent(release);
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
       stop.current = true;
-      release();
+      releaseOnClose();
     };
   }, []);
   useEffect(() => {

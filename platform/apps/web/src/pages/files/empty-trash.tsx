@@ -129,6 +129,7 @@ export function TrashProgressPanel({ space, label, tick, refresh }: { space: str
   const client = useClient();
   const resource = useResource("files:empty-trash:" + space + ":" + tick, (c) => c.files({ op: "trashProgress", space }), "fresh");
   const [paused, pause] = useState(false);
+  const reloadProgress = resource.reload;
   const job = resource.data?.find((row) => row.remaining);
   const refreshRef = useRef(refresh);
   useLayoutEffect(() => { refreshRef.current = refresh; });
@@ -145,7 +146,7 @@ export function TrashProgressPanel({ space, label, tick, refresh }: { space: str
         const result = await client.files({ op: "trashContinue", space, id: job.id });
         if (ended) return;
         if (!result.remaining) refreshRef.current();
-        else resource.reload();
+        else reloadProgress();
       } catch {
         if (!ended) pause(true);
       }
@@ -155,7 +156,7 @@ export function TrashProgressPanel({ space, label, tick, refresh }: { space: str
       ended = true;
       clearTimeout(timer);
     };
-  }, [job, paused, client, space, resource.reload]);
+  }, [job, paused, client, space, reloadProgress]);
   const rows = resource.data;
   if (!rows?.length) return null;
   const render = (r: TrashProgress) => {

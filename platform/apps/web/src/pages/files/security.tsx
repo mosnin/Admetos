@@ -1,5 +1,5 @@
 import { ExternalLink as JigExternalLink } from "@orbit/core/icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import type { AdminReplies, ExposureChannel, ExposureBadge, ExternalRecord, AuditFilter, AuditEvent } from "@admetos/contracts";
 import { Button, Modal, Select, Input } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
@@ -23,10 +23,11 @@ const stamp = (iso: string) => new Date(iso).toLocaleString();
 export function useExposures(items: DriveItem[], tick: number, skip: boolean) {
   const client = useClient();
   const [data, set] = useState<{ key: string; map: AdminReplies["exposure"] }>();
-  const ids = skip ? [] : items.filter((d) => d.app === "drive" && !d.trashedAt && /^(fil|fld)_[0-9A-Za-z]{16,40}$/.test(d.id)).map((d) => d.id);
-  const key = tick + ":" + ids.join(".");
+  const selection = skip ? "" : items.filter((d) => d.app === "drive" && !d.trashedAt && /^(fil|fld)_[0-9A-Za-z]{16,40}$/.test(d.id)).map((d) => d.id).join(".");
+  const key = tick + ":" + selection;
   useEffect(() => {
-    if (!ids.length) return;
+    if (!selection) return;
+    const ids = selection.split(".");
     return visibleRead(async (signal) => {
       const map: AdminReplies["exposure"] = {};
       for (let start = 0; start < ids.length && !signal.aborted; start += 100) {
@@ -34,7 +35,7 @@ export function useExposures(items: DriveItem[], tick: number, skip: boolean) {
         if (!signal.aborted) set({ key, map: { ...map } });
       }
     });
-  }, [client, key]);
+  }, [client, selection, key]);
   return data?.key === key ? data.map : {};
 }
 export function Exposure({ rows, id }: { rows?: ExposureBadge[]; id: string }) {
@@ -74,17 +75,21 @@ function useReview<T extends { id: string }>(key: string, load: (cursor?: string
       if (n === seq.current) wait(false);
     }
   }
+  const readCurrent = useEffectEvent(() => read());
   useEffect(() => {
-    void read();
+    const invalidate = () => { seq.current++; };
+    let live = true;
     const refresh = () => {
       if (document.hidden) {
         seq.current++;
         set({ cursor: null, items: [] });
-      } else void read();
+      } else void readCurrent();
     };
+    void Promise.resolve().then(() => { if (live) refresh(); });
     document.addEventListener("visibilitychange", refresh);
     return () => {
-      seq.current++;
+      live = false;
+      invalidate();
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [key]);

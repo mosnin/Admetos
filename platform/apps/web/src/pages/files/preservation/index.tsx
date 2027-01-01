@@ -1,6 +1,6 @@
 import { ChevronRight as JigChevronRight, Lock as JigLock } from "@orbit/core/icons";
 import { RowAction } from "../../../components/actions";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import type { HoldCase, HoldIndex } from "@admetos/contracts";
 import { ClientError } from "../../../client/port";
 import { Button, Modal } from "../../../components/ui";
@@ -36,7 +36,7 @@ export default function Preservation({ close, refresh }: { close: () => void; re
   const [busy, wait] = useState(false),
     [message, tell] = useState(""),
     [error, fail] = useState("");
-  const [epoch, tick] = useState(0);
+  const [epoch, tick] = useState(Date.now);
   const top = useRef<HTMLDivElement>(null);
   const owner = data?.owner ?? false;
   const view = (next: Screen) => {
@@ -71,9 +71,12 @@ export default function Preservation({ close, refresh }: { close: () => void; re
     view("details");
     tell(note);
   };
+  const loadList = useEffectEvent(() => list());
   useEffect(() => {
-    list();
-  }, []);
+    let mounted = true;
+    void Promise.resolve().then(() => { if (mounted) void loadList(); });
+    return () => { mounted = false; };
+  }, [actor.workspace, actor.person, client]);
   useEffect(() => {
     const dialog = top.current?.closest("dialog");
     if (dialog) dialog.scrollTop = 0;
@@ -86,10 +89,10 @@ export default function Preservation({ close, refresh }: { close: () => void; re
       v && Date.parse(v) > Date.now() ? [Date.parse(v)] : [],
     );
     if (expirations.length === 0) return;
-    const timer = setTimeout(() => tick((n) => n + 1), Math.min(2147483000, Math.min(...expirations) - Date.now() + 50));
+    const timer = setTimeout(() => tick(Date.now()), Math.min(2147483000, Math.min(...expirations) - Date.now() + 50));
     return () => clearTimeout(timer);
   }, [active, grant, epoch]);
-  const current = !!grant && Date.parse(grant.expires) > Date.now() && !past;
+  const current = !!grant && Date.parse(grant.expires) > epoch && !past;
   const back = () => (active && screen !== "details" ? view("details") : list());
   return (
     <Context.Provider value={{ actor, owner, people, busy, name, run, updated }}>

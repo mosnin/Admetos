@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import { Button, Select } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
 import { displayBytes } from "./formats";
@@ -46,12 +46,9 @@ export function useSelectedStream(media: HTMLMediaElement | null, src: string, i
     if (next === "original") setActive(undefined);
     request({ choice: next, target: next === "auto" ? playing : next });
   };
-  useEffect(() => {
-    // Keep keyboard focus on the quality selector when switching back to
-    // Original while useRendition rechecks the renderer.
-    if (state === "available") offer(true);
-    else if (state === "disabled") offer(false);
-  }, [state]);
+  // Keep focus while rechecking the previously offered rendition.
+  if (state === "available" && !offered) offer(true);
+  else if (state === "disabled" && offered) offer(false);
 
   // Only a user can enable automatic changes. Ignore outages, policy
   // denials, decode errors and expired leases. No alternative URL is
@@ -70,14 +67,19 @@ export function useSelectedStream(media: HTMLMediaElement | null, src: string, i
       clearTimeout(timer);
       net?.removeEventListener?.("change", update);
     };
-  }, [choice, playing, plan, waiting, stream.problem, stream.offline, bytes, seconds, !!item]);
+  }, [choice, playing, plan, waiting, stream.problem, stream.offline, bytes, seconds, item]);
 
-  useEffect(() => {
-    if (!waiting || stream.offline || interrupted || larger || !source || state !== "ready") return;
+  const applySource = useEffectEvent(() => {
+    if (!source) return;
     if (renewing && active?.url === source.url) stream.reload();
     if (plan.playOnLoad && !renewing && stream.problem === "format") stream.playOnLoad();
     setActive({ format, url: source.url, size: source.size });
     renew(false);
+  });
+  useEffect(() => {
+    if (!waiting || stream.offline || interrupted || larger || !source || state !== "ready") return;
+    const pending = requestAnimationFrame(applySource);
+    return () => cancelAnimationFrame(pending);
   }, [waiting, stream.offline, interrupted, larger, source, state, renewing, active, format, plan, stream.problem]);
 
   const retry = () => {

@@ -1,7 +1,7 @@
 import { ChevronLeft as JigChevronLeft, ChevronRight as JigChevronRight, FileText as JigFileText, FullscreenEnter as JigFullscreenEnter, FullscreenExit as JigFullscreenExit, Minus as JigMinus, Pause as JigPause, Play as JigPlay, Plus as JigPlus, Repeat as JigRepeat, RotateCw as JigRotateCw, WorkspaceLayout3Column as JigWorkspaceLayout3Column, X as JigX } from "@orbit/core/icons";
 import { IconAction, RowAction } from "../../components/actions";
 import { Select } from "../../components/ui";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, useEffectEvent } from "react";
 import type { DriveItem } from "../../client/types";
 import { useClient, useResource } from "../../lib/data";
 import { designType } from "./formats";
@@ -69,14 +69,14 @@ function Strip({
           >
             <span>{n + 1}</span>
             {thumbnails && photo.thumbnail && (
-              <img
+              <picture className="contents"><img decoding="async"
                 alt=""
                 draggable={false}
                 onError={(e) => {
                   e.currentTarget.hidden = true;
                 }}
                 src={"/api/drive/files/" + encodeURIComponent(photo.id) + "/thumbnail?v=" + encodeURIComponent(photo.version)}
-              />
+              /></picture>
             )}
           </RowAction>
         );
@@ -114,16 +114,20 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
   const last = images.length - 1;
   const multiple = last > 0;
   const pause = () => play(false);
-  const go = (to: number, automatic = false) => {
+  const changeImage = (to: number, automatic = false) => {
     if (!automatic) pause();
     announce("");
     if (to === index) return;
-    viewport.reset();
     mark(undefined);
     setIndex(to);
   };
-  const move = (delta: 1 | -1) => go(loop ? (index + delta + images.length) % images.length : clamp(index + delta, 0, last));
-  const viewport = usePhotoViewport(ready ? loaded! : empty, pause, move);
+  const destination = (delta: 1 | -1) => loop ? (index + delta + images.length) % images.length : clamp(index + delta, 0, last);
+  const viewport = usePhotoViewport(ready ? loaded! : empty, pause, delta => changeImage(destination(delta)));
+  const go = (to:number, automatic = false) => {
+    if (to !== index) viewport.reset();
+    changeImage(to, automatic);
+  };
+  const move = (delta: 1 | -1) => go(destination(delta));
   const { view, rect } = viewport;
   const reload = () => {
     viewport.reset();
@@ -179,8 +183,9 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
       window.removeEventListener("focus", focus);
     };
   }, []);
+  const advance = useEffectEvent(go);
+  if (playing && unavailable) pause();
   useEffect(() => {
-    if (unavailable) pause();
     if (!playing || !ready || !visible || !multiple) return;
     // Count only time for which a decoded image is actually on screen.
     const timer = window.setTimeout(() => {
@@ -193,10 +198,10 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
         announce("End of slideshow");
         return;
       }
-      go(index === last ? 0 : index + 1, true);
+      advance(index === last ? 0 : index + 1, true);
     }, interval * 1000);
     return () => clearTimeout(timer);
-  }, [index, playing, interval, last, loop, ready, visible, unavailable, token]);
+  }, [index, playing, interval, last, loop, ready, visible, unavailable, token, multiple]);
   function key(event: KeyboardEvent<HTMLDivElement>) {
     event.stopPropagation();
     if (event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented) return;

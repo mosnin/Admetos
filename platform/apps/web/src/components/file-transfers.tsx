@@ -411,8 +411,10 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
   const person = viewer?.person.id,
     workspace = viewer?.workspace.id;
   const [slot, mount] = useState<HTMLDivElement | null>(null);
-  const viewChoices = useMemo(() => createViewChoices(), [client, person, workspace]);
-  const queue = useMemo(() => (person && workspace ? new TransferQueue(client, { person, workspace }) : null), [client, person, workspace]);
+  const { viewChoices, queue } = useMemo(() => ({
+    viewChoices: createViewChoices(),
+    queue: person && workspace ? new TransferQueue(client, { person, workspace }) : null,
+  }), [client, person, workspace]);
   useEffect(() => {
     if (!queue) return;
     queue.activate();

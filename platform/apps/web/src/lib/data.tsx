@@ -49,7 +49,7 @@ export function useResource<T>(key: string, load: (c: AdmetosClient) => Promise<
   const ctx = useContext(DataContext);
   if (!ctx) throw new Error("useResource outside DataProvider");
   const fresh = mode === "fresh";
-  const token = useMemo(() => ({}), [ctx, key, mode]);
+  const token = useMemo(() => ({ ctx, key, mode }), [ctx, key, mode]);
   const cached = fresh ? undefined : ctx.cache.get(key) as T | undefined;
   const [state, setState] = useState<{ token: object; data: T | undefined; error: ClientError | undefined }>({ token, data: cached, error: undefined });
   if (state.token !== token) setState({token, data: cached, error: undefined});
@@ -74,11 +74,12 @@ export function useResource<T>(key: string, load: (c: AdmetosClient) => Promise<
   }, [ctx, key, fresh, token]);
 
   useEffect(() => {
+    const invalidate = () => { seq.current++; };
     reload();
     const onNudge = () => reload();
     ctx.bus.addEventListener("nudge", onNudge);
     return () => {
-      ++seq.current;
+      invalidate();
       ctx.bus.removeEventListener("nudge", onNudge);
     };
   }, [ctx, key, fresh, token, reload]);

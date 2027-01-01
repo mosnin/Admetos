@@ -60,14 +60,18 @@ export function OfflineBatch({ manager, status, selection, workspace, close, vie
       transfer.current?.abort();
     };
   }, []);
-  useEffect(() => {
-    const check = new AbortController();
+  const [batchScope, setBatchScope] = useState({ client, manager, selection, tick });
+  if (batchScope.client !== client || batchScope.manager !== manager || batchScope.selection !== selection || batchScope.tick !== tick) {
+    setBatchScope({ client, manager, selection, tick });
     show(undefined);
     fail(false);
     setRun(undefined);
     update(undefined);
     type("");
     more(40);
+  }
+  useEffect(() => {
+    const check = new AbortController();
     void reviewOffline(client, manager.actor, selection, check.signal, update).then(
       (result) => {
         if (check.signal.aborted) return;

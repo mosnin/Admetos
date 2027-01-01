@@ -136,12 +136,13 @@ export function LinkedItems({ location, tick, changed }: { location?: string; ti
   const [choice, review] = useState<Entry>(),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
+  const reloadLinks = list.reload;
   useEffect(() => {
-    const update = () => list.reload();
+    const update = () => reloadLinks();
     window.addEventListener("focus", update);
-    if (tick) list.reload();
+    if (tick) reloadLinks();
     return () => window.removeEventListener("focus", update);
-  }, [tick, list.reload]);
+  }, [tick, reloadLinks]);
   const entries = list.error ? [] : (list.data?.items ?? []);
   const current = entries.find((v) => v.id === choice?.id);
   const trusted = current?.target && choice?.target?.proof === current.target.proof ? current.target : undefined;

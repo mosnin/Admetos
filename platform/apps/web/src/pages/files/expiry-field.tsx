@@ -1,8 +1,24 @@
 import { InlineAction } from "../../components/actions";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { InputField, Select, inputCls } from "../../components/ui";
 import { occurrence } from "./local-time";
 import { localMinute, possibleTimes } from "./access-time";
+
+// Recheck open permission forms when the deadline passes or the tab regains focus.
+export function useDeadline(deadline?: number) {
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const update = () => tick(Date.now());
+    const remaining = deadline !== undefined && deadline > now ? deadline - Date.now() : undefined;
+    const timer = remaining !== undefined ? window.setTimeout(update, Math.min(2147483000, Math.max(0, remaining) + 10)) : undefined;
+    window.addEventListener("focus", update);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", update);
+    };
+  }, [deadline, now]);
+  return now;
+}
 
 export function useExpiry(initial: string | null = null) {
   const [date, setDate] = useState(initial ? localMinute(initial) : "");
@@ -10,12 +26,13 @@ export function useExpiry(initial: string | null = null) {
   const [choice, choose] = useState(initial ?? "");
   const values = possibleTimes(date, initial);
   const value = values.length === 1 ? values[0]! : values.includes(choice) ? choice : null;
+  const now = useDeadline(value ? Date.parse(value) : undefined);
   const error =
     invalid || (date && !values.length)
       ? "Choose a valid local time. Check the date and clock change."
       : date && !value
         ? "Choose which occurrence of this time to use."
-        : value && Date.parse(value) <= Date.now()
+        : value && Date.parse(value) <= now
           ? "Choose a time in the future."
           : "";
   function reset(iso: string | null = null) {

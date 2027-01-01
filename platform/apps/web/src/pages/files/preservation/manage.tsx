@@ -1,3 +1,4 @@
+import { useDeadline } from "../expiry-field";
 import { useState } from "react";
 import type { HoldCase, HoldRights, HoldTerm } from "@admetos/contracts";
 import { Button, CheckField, Select } from "../../../components/ui";
@@ -120,8 +121,9 @@ export function Decisions({ hold }: { hold: HoldCase }) {
     client = useClient();
   const [days, change] = useState<HoldTerm>(365),
     [approve, confirm] = useState<Choice>();
-  const request = hold.request && Date.parse(hold.request.expires) > Date.now() ? hold.request : undefined;
-  const end = new Date(Date.now() + days * 86400000);
+  const now = useDeadline(hold.request ? Date.parse(hold.request.expires) : undefined);
+  const request = hold.request && Date.parse(hold.request.expires) > now ? hold.request : undefined;
+  const end = new Date(now + days * 86400000);
   const send = (action: Choice) =>
     run(async () => {
       const next = await client.files({

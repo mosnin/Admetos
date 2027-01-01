@@ -44,13 +44,13 @@ function PublicKey({ label, value, disabled, set }: { label: string; value: stri
 export default function Recipients({ run, busy, recipient, set, recovery, backup, recover, second }: Props) {
   const [issued, keep] = useState<Key>(),
     [mode, choose] = useState<"start" | "file" | "public">("start");
-  const [print, mark] = useState("");
+  const [identity, mark] = useState<{recipient:string; value:string}>();
+  const print = identity && mode !== "public" && identity.recipient === recipient ? identity.value : "";
   useEffect(() => {
     let stale = false;
-    mark("");
     if (recipient && mode !== "public")
       void fingerprint(recipient).then((v) => {
-        if (!stale) mark(v);
+        if (!stale) mark({recipient,value:v});
       });
     return () => {
       stale = true;

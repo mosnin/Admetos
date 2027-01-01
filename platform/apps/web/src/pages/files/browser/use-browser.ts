@@ -3,7 +3,7 @@ import type { DriveAt } from "../../../client/port";
 import type { DriveItem } from "../../../client/types";
 import type { View, Action } from "./model";
 import type { DisplaySettings } from "../display";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState, useEffectEvent } from "react";
 import { names, type SortKey } from "../formats";
 import { useClient } from "../../../lib/data";
 import { useOrganizer, forGroups } from "../organizer";
@@ -90,9 +90,11 @@ export function useBrowser(props: BrowserProps) {
   } = props.controls;
   const [over, setOver] = useState<string>();
   const { layout } = display.current;
+  const resetForDraft = useEffectEvent(clearFilters);
+  const draftId = draft?.id;
   useEffect(() => {
-    if (draft) clearFilters();
-  }, [draft?.id]);
+    if (draftId) resetForDraft();
+  }, [draftId]);
   const all = items;
   const inspectHere = (d: DriveItem, preview = false) =>
     org.inspect(

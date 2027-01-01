@@ -143,7 +143,7 @@ export function ProtectedPreview({ id, version, current }: { id: string; version
       ) : (
         <>
           <b>Restricted preview</b>
-          {r.data.thumbnail && <img alt="File thumbnail" src={"/api/drive/files/" + id + "/thumbnail?v=" + version} />}
+          {r.data.thumbnail && <picture className="contents"><img decoding="async" alt="File thumbnail" src={"/api/drive/files/" + id + "/thumbnail?v=" + version} /></picture>}
           {r.data.text ? (
             <pre className="files-text">{r.data.text}</pre>
           ) : !r.data.thumbnail ? (
@@ -159,10 +159,11 @@ export function ProtectedPreview({ id, version, current }: { id: string; version
 export function useRestrictions(items: DriveItem[], tick: number, skip = false) {
   const client = useClient();
   const [data, set] = useState<{ key: string; rows: Record<string, DeliveryFlags> }>();
-  const ids = skip ? [] : items.filter((item) => /^(fil|fld)_[a-zA-Z0-9]{16,40}$/.test(item.id)).map((item) => item.id);
-  const key = tick + ":" + ids.join(".");
+  const selection = skip ? "" : items.filter((item) => /^(fil|fld)_[a-zA-Z0-9]{16,40}$/.test(item.id)).map((item) => item.id).join(".");
+  const key = tick + ":" + selection;
   useEffect(() => {
-    if (!ids.length) return;
+    if (!selection) return;
+    const ids = selection.split(".");
     return visibleRead(async (signal) => {
       const rows: Record<string, DeliveryFlags> = {};
       for (let i = 0; i < ids.length && !signal.aborted; i += 100) {
@@ -170,7 +171,7 @@ export function useRestrictions(items: DriveItem[], tick: number, skip = false) 
         if (!signal.aborted) set({ key, rows: { ...rows } });
       }
     });
-  }, [key, client]);
+  }, [selection, key, client]);
   return data?.key === key ? data.rows : {};
 }
 

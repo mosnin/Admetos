@@ -1,5 +1,5 @@
 import { Lock as JigLock } from "@orbit/core/icons";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useEffectEvent } from "react";
 import type { DeviceCommand, FileDevicePolicy, FileDevices, DeviceScope } from "@admetos/contracts";
 import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
 import { useOfflineFiles } from "../../components/offline-provider";
@@ -62,14 +62,18 @@ export default function Devices({ close, refresh, desktop }: { close: () => void
       wait(false);
     }
   }
+  const checkStatus = useEffectEvent(() => run({ op: "deviceStatus" }));
   useEffect(() => {
-    void run({ op: "deviceStatus" });
-  }, []);
+    let active = true;
+    void Promise.resolve().then(() => { if (active) void checkStatus(); });
+    return () => { active = false; };
+  }, [client, actor.person, actor.workspace]);
+  const expires = info?.current?.expires;
   useEffect(() => {
-    if (!info?.current) return;
-    const timer = window.setTimeout(() => void run({ op: "deviceStatus" }), Math.max(1000, Date.parse(info.current.expires) - Date.now() + 500));
+    if (!expires) return;
+    const timer = window.setTimeout(() => void checkStatus(), Math.max(1000, Date.parse(expires) - Date.now() + 500));
     return () => clearTimeout(timer);
-  }, [info?.current?.expires]);
+  }, [expires]);
   const row = info?.rows.find((item) => item.id === review);
   const policy = info?.policy;
   const need = !info?.current && (policy?.exports === "approved" || (policy?.exports === "all" && policy.offline === "approved"));

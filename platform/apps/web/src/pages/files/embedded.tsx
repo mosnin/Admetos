@@ -1,7 +1,7 @@
 import { Check as JigCheck, ChevronRight as JigChevronRight, Plus as JigPlus, X as JigX } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { personalRoot, personalReaders } from "../../lib/files-destination";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useMemo } from "react";
 import { Link } from "react-router";
 import type { CitationRefs, DropReplies, FileCollision } from "@admetos/contracts";
 import { ExistingAudience, NewFileAudience } from "./save-audience";
@@ -71,18 +71,19 @@ function EmbeddedBrowser(props: Options) {
     [done, saved] = useState<string>();
   const [clash, conflict] = useState<FileCollision | null>(null);
   const [page, show] = useState<{ key: string; list: DriveFolderView } | null>(null);
-  const [failed, missing] = useState(false),
+  const [failure, missing] = useState<string>(),
     [tick, refresh] = useState(0);
   const { space, folder, cursor } = location;
   const view = space === "recent" || space === "starred" || space === "shared" ? space : undefined;
   const key = JSON.stringify([actor.workspace, actor.person, space, folder, cursor, filter, tick, accept]);
   const data = page?.key === key ? page.list : undefined;
+  const failed = failure === key && !data;
   const collection = space.startsWith("col_") ? space : undefined;
+  const saving = !!save;
+  const extension = accept?.extension, maximumBytes = accept?.maximumBytes;
   const physical = !filter && !view && !collection && space !== "matching";
-  const to: DrivePlace | undefined =
-    physical && data?.writable !== false && !!data && (!folder || data.folder?.id === folder)
-      ? { space: space as DriveSpaceChoice, folder: folder ?? null }
-      : undefined;
+  const writable = physical && data?.writable !== false && !!data && (!folder || data.folder?.id === folder);
+  const to = useMemo<DrivePlace | undefined>(() => writable ? { space: space as DriveSpaceChoice, folder: folder ?? null } : undefined, [writable, space, folder]);
   // Product exports have a separate approval screen. Browser-authored
   // notes and attachment copies must carry this exact destination review.
   const internal = !!save && !("choose" in save);
@@ -103,7 +104,7 @@ function EmbeddedBrowser(props: Options) {
     return () => {
       live = false;
     };
-  }, [client, reviewKey]);
+  }, [client, reviewKey, to]);
   const notice = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (error || clash) notice.current?.scrollIntoView({ block: "nearest" });
@@ -130,14 +131,13 @@ function EmbeddedBrowser(props: Options) {
   }, [query, filter]);
   useEffect(() => {
     let live = true;
-    missing(false);
     // Ask the service to filter before paging. Keep folders navigable
     // when browsing a specific location, and check eligibility there too.
     const at: DriveAt =
       filter || space === "matching"
         ? {
             view: "search",
-            query: accept ? searchText(filter, { extension: accept.extension, maximumBytes: accept.maximumBytes }) : filter,
+            query: extension ? searchText(filter, { extension, maximumBytes }) : filter,
           }
         : collection
           ? { view: "collection", collection }
@@ -145,19 +145,19 @@ function EmbeddedBrowser(props: Options) {
             ? { view }
             : { space: space as DriveSpaceChoice, folder };
     at.cursor = cursor;
-    at.browse = { sort: physical ? "name" : "default", ascending: true, ...(save ? { filters: { type: "folder" } } : {}) };
+    at.browse = { sort: physical ? "name" : "default", ascending: true, ...(saving ? { filters: { type: "folder" } } : {}) };
     client.drive(at).then(
       (list) => {
         if (live) show({ key, list });
       },
       () => {
-        if (live) missing(true);
+        if (live) missing(key);
       },
     );
     return () => {
       live = false;
     };
-  }, [client, key]);
+  }, [client, key, cursor, physical, filter, folder, maximumBytes, extension, collection, view, space, saving]);
   const toggle = (item: DriveItem) => {
     if (item.kind === "folder") {
       if (item.space) visit({ space: item.space, folder: item.id });
@@ -660,7 +660,7 @@ export function FileCard({ file }: { file: FileLink }) {
       window.removeEventListener("focus", read);
       document.removeEventListener("visibilitychange", read);
     };
-  }, [key, client, active]);
+  }, [key, client, active, file.id, file.version]);
   const detail = active && state?.key === key ? state.detail : undefined;
   const current = detail?.item.versionId;
   const pinned = detail?.versions.find((v) => v.id === file.version);
@@ -668,11 +668,11 @@ export function FileCard({ file }: { file: FileLink }) {
   return (
     <div className="embed-card">
       {detail?.item.thumbnail && live ? (
-        <img
+        <picture className="contents"><img decoding="async"
           loading="lazy"
           alt=""
           src={"/api/drive/files/" + encodeURIComponent(file.id) + "/thumbnail?v=" + encodeURIComponent(current ?? "")}
-        />
+        /></picture>
       ) : (
         <SymbolIcon name={detail ? "file" : "lock"} size={22} />
       )}

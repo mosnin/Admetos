@@ -1,6 +1,6 @@
 // Collaboration in the dashboard: one optional port in context. Absent (collab not configured, or a test
 // that does not provide it) every hook answers nothing and every collaborative component draws nothing.
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState, useEffectEvent } from "react";
 import type { CollabPort, CollabThread, Notice, Subject, Who } from "../client/collab";
 import type { Approval } from "../client/types";
 import { useResource } from "./data";
@@ -18,19 +18,20 @@ export function CollabProvider({ port, children }: { port: CollabPort | null; ch
 export function CollabRoot({ connect, children }: { connect: (me: { id: string; name: string }) => Promise<CollabPort | null>; children: ReactNode }) {
   const viewer = useResource("viewer", (c) => c.viewer());
   const person = viewer.data?.person;
-  const [port, setPort] = useState<CollabPort | null>(null);
+  const personId = person?.id;
+  const [session, setSession] = useState<{personId: string; port: CollabPort | null}>();
+  const port = session && session.personId === personId ? session.port : null;
+  const openPort = useEffectEvent(() => person && connect({ id: person.id, name: person.name }));
   useEffect(() => {
-    if (!person?.id) return;
+    if (!personId) return;
     let live = true;
-    connect({ id: person.id, name: person.name })
-      .then((p) => live && setPort(p))
-      .catch(() => live && setPort(null));
+    openPort()?.then((p) => live && setSession({ personId, port: p }))
+      .catch(() => live && setSession({ personId, port: null }));
     return () => {
       live = false;
     };
     // One port per person; the connect function is fixed at the composition root.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [person?.id]);
+  }, [personId]);
   return <CollabProvider port={port}>{children}</CollabProvider>;
 }
 
@@ -50,12 +51,17 @@ export function usePeers(subject: Subject | null): Who[] {
   const port = useCollab();
   const [peers, setPeers] = useState<Who[]>([]);
   const key = subject ? `${subject.kind}:${subject.id}` : null;
-  useEffect(() => {
+  const currentRoom = useEffectEvent(() => subject);
+  const [peerScope, setPeerScope] = useState({ port, key });
+  if (peerScope.port !== port || peerScope.key !== key) {
+    setPeerScope({ port, key });
     setPeers([]);
-    if (!port || !subject) return;
-    return port.watch(subject, setPeers);
+  }
+  useEffect(() => {
+    const room = currentRoom();
+    if (!port || !room) return;
+    return port.watch(room, setPeers);
     // The subject is identified by its key; a new title on the same record is not a new room.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [port, key]);
   return peers;
 }
@@ -66,23 +72,24 @@ export function useThreads(subject: Subject | null): { threads: CollabThread[] |
   const [state, setState] = useState<{ key: string | null; threads: CollabThread[] | null; failed: boolean }>({ key: null, threads: null, failed: false });
   const [tick, setTick] = useState(0);
   const key = subject ? `${subject.kind}:${subject.id}` : null;
+  const currentRoom = useEffectEvent(() => subject);
   useEffect(() => {
-    if (!port || !subject) return;
+    const room = currentRoom();
+    if (!port || !room) return;
     let live = true;
-    port.threads(subject).then(
+    port.threads(room).then(
       (threads) => live && setState({ key, threads, failed: false }),
       () => live && setState((s) => ({ key, threads: s.key === key ? s.threads : null, failed: true })),
     );
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [port, key, changes, tick]);
   // Live: anyone's comment, reaction or resolve refetches; so does every reconnect, and a timer while offline.
   useEffect(() => {
-    if (!port || !subject) return;
-    return port.follow(subject, () => setTick((t) => t + 1));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const room = currentRoom();
+    if (!port || !room) return;
+    return port.follow(room, () => setTick((t) => t + 1));
   }, [port, key]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { threads: state.key === key ? state.threads : null, failed: state.key === key && state.failed, reload };
@@ -112,14 +119,13 @@ export function useInbox(open: boolean): { items: Notice[]; count: number; ready
   }, [port, changes, open, tick]);
   // The count moves the moment someone mentions this person, live or by a timer when the feed is down.
   useEffect(() => port?.followInbox(() => setTick((t) => t + 1)), [port]);
-  const asks = waiting.status === "ready" ? waiting.data.filter((a) => a.mayVote && a.status === "pending") : [];
   return useMemo(() => {
+    const asks = waiting.status === "ready" ? waiting.data.filter((a) => a.mayVote && a.status === "pending") : [];
     const listed = new Set((got?.items ?? []).filter((n) => n.kind === "approval" && n.subject).map((n) => n.subject!.id));
     const extra = asks.filter((a) => !listed.has(a.handle)).map(approvalNotice);
     const items = [...(got?.items ?? []), ...extra].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     return { items, count: (got?.unread ?? 0) + extra.length, ready: got !== null };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [got, waiting.data]);
+  }, [got, waiting.data, waiting.status]);
 }
 
 function approvalNotice(a: Approval): Notice {

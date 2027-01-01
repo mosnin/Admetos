@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useEffectEvent } from "react";
 import type { FilesReplies } from "@admetos/contracts";
 import { Button } from "../../components/ui";
 import { useClient } from "../../lib/data";
@@ -36,18 +36,26 @@ export function CatchUp({ tick }: { tick: number }) {
       if (seq.current === n) wait(false);
     }
   }
-  useEffect(() => {
+  const [changesScope, setChangesScope] = useState({ actor, client, tick });
+  if (changesScope.actor !== actor || changesScope.client !== client || changesScope.tick !== tick) {
+    setChangesScope({ actor, client, tick });
     set(undefined);
-    void read();
+  }
+  const reloadPage = useEffectEvent(() => read());
+  useEffect(() => {
+    const invalidate = () => { seq.current++; };
+    let live = true;
+    void Promise.resolve().then(() => { if (live && !document.hidden) void reloadPage(); });
     const focus = () => {
       set(undefined);
-      if (!document.hidden) void read();
+      if (!document.hidden) void reloadPage();
       else seq.current++;
     };
     document.addEventListener("visibilitychange", focus);
     return () => {
+      live = false;
       document.removeEventListener("visibilitychange", focus);
-      seq.current++;
+      invalidate();
     };
   }, [actor, client, tick]);
   if (!page || (!page.items.length && page.next === undefined)) return null;
