@@ -14,9 +14,6 @@ declare global {
 export const example = document.querySelector("script[data-company-preview]")
   ? window.companyExample
   : undefined;
-export const root = document.querySelector<HTMLScriptElement>(
-  'script[src$="company.js"]',
-)!.src;
 const slug = new URLSearchParams(location.search).get("org");
 export let org = encodeURIComponent(slug || "");
 export async function request(path: string, body?: unknown) {

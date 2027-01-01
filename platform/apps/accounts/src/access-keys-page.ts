@@ -128,7 +128,7 @@ ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, options
       bodyHtml: `${opts.error ? callout(esc(opts.error), "bad") : ""}${minted}${picker}${opts.minted ? "" : connection}${list}${opts.workspaces.length ? form : ""}`,
     }),
     status,
-    { layout: "console", current:"key", ...(opts.selected ? {workspace:opts.selected} : {}), head: `<script src="/assets/access-keys.js" defer></script>` },
+    { layout: "console", current:"key", ...(opts.selected ? {workspace:opts.selected} : {}) },
   );
 }
 
@@ -154,46 +154,10 @@ function connectPanel(workspace:KeyWorkspace,origin?:string) {
     ${lines}</div>`});
 }
 
-/** A read-only value with a Copy button; the button appears only once the script can copy. */
+/** The Apollo copy field reads the original form value. */
 function copyField(id: string, label: string, value: string): string {
   const field = id === "minted-key"
     ? input({ id, label, attrs: `value="${esc(value)}" readonly spellcheck="false" autocomplete="off"` })
     : `<span class="ui-field"><label class="ui-label" for="${id}">${esc(label)}</label><textarea readonly id="${id}" rows="${Math.max(2,Math.ceil(value.length/32))}" spellcheck="false" autocomplete="off">${esc(value)}</textarea></span>`;
-  return `<div class="ui-copy">${field}<button type="button" class="ui-btn" data-copy="${id}" aria-label="Copy ${esc(label.toLowerCase())}" hidden>Copy</button><span class="ac-sr" role="status" data-copied="${id}"></span></div>`;
+  return `<div class="ui-copy">${field}</div>`;
 }
-
-/**
- * The page's one script (served at /assets/access-keys.js under
- * `script-src 'self'`): Copy buttons that say "Copied" for two seconds.
- * Without it the fields are still read-only and selectable.
- */
-export const ACCESS_KEYS_SCRIPT = `(() => {
-  for (const b of document.querySelectorAll("button[data-copy]")) {
-    const field = document.getElementById(b.dataset.copy);
-    if (!field) continue;
-    b.hidden = false;
-    let timer;
-    b.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(field.value);
-      } catch {
-        field.select();
-        if (!document.execCommand("copy")) {
-          b.textContent = "Select and copy";
-          return;
-        }
-      }
-      b.textContent = "Copied";
-      b.dataset.copied = "";
-      const status = document.querySelector('[data-copied="' + b.dataset.copy + '"]');
-      if (status) status.textContent = "Copied";
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        b.textContent = "Copy";
-        delete b.dataset.copied;
-        if (status) status.textContent = "";
-      }, 2000);
-    });
-  }
-})();
-`;

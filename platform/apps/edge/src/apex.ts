@@ -41,8 +41,8 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
   }
   if (/^\/(?:sounds\/[a-z0-9-]+\.wav|fonts\/[a-z0-9_-]+\.woff2)$/i.test(p)) {
     if (!read) return closed(405);
-    if ((!env.WEB || (env.FILES_READY !== "true" && env.DASHBOARD_READY !== "true"))) return closed(404);
-    return env.WEB.fetch(new Request(origin + p, { method: request.method }));
+    // Apollo serves the same original fonts and sounds on public and signed-in pages.
+    return env.ASSETS.fetch(new Request(origin + p, { method: request.method }));
   }
   if (p === "/helpcenter" || p === "/helpcenter/") return read ? go("https://help.admetos.si/", 308) : closed(405);
   if (p === "/app") return read ? go("/dashboard") : closed(405);

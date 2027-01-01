@@ -12,7 +12,7 @@ The apex site serves the platform marketing build. The Admetos Labs site stays o
 
 The following settings describe the December pilot. The general portfolio Wrangler configuration is separate. Check the current Cloudflare deployment and its version before any subsequent release. Preserve the existing secrets, including the Accounts signing secret and the web session key.
 
-1. Bundle `apps/accounts/src/index.ts` with the public assets from `apps/accounts/public`, including the font and brand mark. Bind the Accounts D1 database as `DB`. Use `ISSUER=https://admetos.si`, `MAIL_FROM=accounts@notify.admetos.si`, a sender restricted `EMAIL` binding, and the Turnstile keys for the apex. Provision `BETTER_AUTH_SECRET` once. Keep the operator list empty until the verified identity is confirmed. The `GATEWAY_METERS` binding uses `AutonomyReports`.
+1. [Prepare Apollo Design](../apollo/README.md). From `platform`, run `node apps/web/scripts/build-feedback.mjs` and bundle `apps/accounts/src/index.ts` with the full `apps/accounts/public` asset directory. Bind the Accounts D1 database as `DB`. Use `ISSUER=https://admetos.si`, `MAIL_FROM=accounts@notify.admetos.si`, a sender restricted `EMAIL` binding, and the Turnstile keys for the apex. Provision `BETTER_AUTH_SECRET` once. Keep the operator list empty until the verified identity is confirmed. The `GATEWAY_METERS` binding uses `AutonomyReports`.
 2. Events has its own D1 database, webhook key, both queues, the installation and approval bindings to Accounts, and its two SQLite Durable Object classes. The MCP gateway has its own meters database and four SQLite Durable Object classes. Neither service has a public route in this pilot. Do not infer delivery or a working plugin from these bindings. Scheduled maintenance and publication remain separate work.
 3. Point `APOLLO_DESIGN_DIR` at the pinned private clone described in the [repository README](../../README.md). In `apps/web`, run `pnpm build --base=/dashboard/`. Use its dist assets and the web Worker entry in `apps/web/worker/entry.ts` (see [dashboard recovery](dashboard-phase1.md)). Bind `ACCOUNTS`, `EVENTS`, `ASSETS` and the SQLite session vault. Set the issuer and app origin to https://admetos.si and `DASHBOARD_BASE=/dashboard`. Keep the client secret in the Worker secret store after registration.
 4. Use `apps/edge/src/apex.ts` for the two Admetos host routes only. Bind `ACCOUNTS` and `WEB` to their Workers. Build the public site at the repository root with `npm ci --ignore-scripts && npm run build`. Bind `ASSETS` to that `dist/` with the Worker first for all paths. Publish the current web manifest at `/.well-known/admetos-app.json`. Site sign-in links go to `/dashboard`. Check CSS, script hashes and fonts after refreshing the marketing snapshot. Leave `DASHBOARD_READY=false` for signup.
@@ -36,7 +36,8 @@ temp=$(mktemp -d)
 npm install --prefix "$temp" --no-audit --no-fund --ignore-scripts miniflare@4.20260730.0
 export PILOT_MINIFLARE="$temp/node_modules/miniflare"
 export MINIFLARE_WORKERD_PATH=$(realpath node_modules/.pnpm/@cloudflare+workerd-linux-64@*/node_modules/@cloudflare/workerd-linux-64/bin/workerd)
-node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/bin/esbuild apps/accounts/src/index.ts --bundle --platform=node --conditions=workerd,worker,browser --target=es2022 --format=esm --minify --external:cloudflare:* --outfile="$temp/accounts.mjs"
+node apps/web/scripts/build-feedback.mjs
+node apps/web/scripts/build-feedback.mjs --worker "$temp/accounts.mjs" --company
 node apps/accounts/scripts/verify-signup.cjs "$temp/accounts.mjs"
 ```
 

@@ -82,7 +82,6 @@ export type RegistryAgent = {
   }[];
 };
 export type Cloud = {
-  account?: {name: string; email: string};
   files?: {
     usage?: { bytes: number; reservedBytes: number; quota: number; writesHeld: boolean; freeBytes: number; maxFileBytes: number };
     recent?: { name: string; urn: string; bytes: number }[];
@@ -101,6 +100,7 @@ export type Cloud = {
   evaluations?: { days: number; partial: boolean; entries: Assessment[] };
 
   subject: string;
+  viewer?: { name:string; email:string };
   residents: Agent[];
   runs: Run[];
   incomplete?: boolean;

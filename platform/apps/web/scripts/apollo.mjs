@@ -36,7 +36,6 @@ function exportDesign() {
       "packages/orbit/effects/issue.css", "packages/orbit/effects/LICENSE",
       "packages/orbit/bencho", "packages/ui/src", "apps/orbit/src/styles", "apps/orbit/public/fonts", "apps/orbit/public/sounds",
       "packages/oxlint-config", "apps/orbit/.oxlintrc.json", "packages/orbit/.oxlintrc.json",
-      "apps/orbit/src/hooks/useInView.ts", "apps/orbit/src/components/OrbitingSpheres.tsx",
       "apps/orbit/src/components/chart-recipes/workspace.tsx", "apps/orbit/src/components/charts", "apps/orbit/src/components/shimmering-text.tsx"]);
     run("tar", ["-xf", "-", "-C", root], { input: snapshot });
   } finally {
@@ -77,7 +76,6 @@ const rules = [];
 await build({
   alias: {
     "@orbit/core/icons": join(orbit,"src/icons/index.ts"),
-    "@/hooks/useInView": join(root,"apps/orbit/src/hooks/useInView.ts"),
     "@/lib/utils": join(root,"packages/ui/src/lib/utils.ts"),
   },
   entryPoints: [entry], outfile: join(output, "controls.js"),
@@ -107,16 +105,9 @@ await build({
 const css = stylex.processStylexRules(rules, true);
 write(join(output, "controls.css"), css);
 
-// Accounts and the company dashboard use the exact same Orbit styles as Files.
-// Keep the complete font set and let the original globals define the palette.
-run(process.execPath, [
-  join(web,"node_modules/@tailwindcss/cli/dist/index.mjs"),
-  "-i",join(web,"src/styles.css"), "-o",join(output,"theme.css"), "--minify",
-], {cwd: web});
-
 // Type the application against the same component props that ship.
 ts.createProgram([entry, trend], {
-  paths: {"@/hooks/useInView":[join(root,"apps/orbit/src/hooks/useInView.ts")], "@orbit/core/icons":[join(orbit,"src/icons/index.ts")], "@/lib/utils":[join(root,"packages/ui/src/lib/utils.ts")]},
+  paths: {"@orbit/core/icons":[join(orbit,"src/icons/index.ts")], "@/lib/utils":[join(root,"packages/ui/src/lib/utils.ts")]},
   noCheck: true, declaration: true, emitDeclarationOnly: true, rootDir: root, outDir: output,
   jsx: ts.JsxEmit.ReactJSX, moduleResolution: ts.ModuleResolutionKind.Bundler,
   module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, types: ["react"],

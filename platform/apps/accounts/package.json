@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "npm --prefix ../../company ci --ignore-scripts --no-audit --no-fund && bash ../../company/make.sh accounts",
+    "build": "node ../web/scripts/build-feedback.mjs",
     "dev": "wrangler dev",
     "typecheck": "tsc -p .",
     "pretest": "node ../web/scripts/build-feedback.mjs",

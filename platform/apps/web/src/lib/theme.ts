@@ -1,5 +1,6 @@
 // Workspace data never belongs in the browser theme preference.
-const KEY = "admetos.theme";
+// OrbitThemeProvider uses this key across all Admetos surfaces.
+const KEY = "theme";
 
 const read = (k: string): string | null => {
   try {
@@ -18,7 +19,7 @@ const write = (k: string, v: string) => {
 
 export function applyTheme(): void {
   const picked = read(KEY);
-  const dark = picked ? picked === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const dark = picked && picked !== "system" ? picked === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   document.documentElement.classList.toggle("dark", dark);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
 }

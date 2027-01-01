@@ -3,20 +3,12 @@ node_modules/
 .dev.vars
 dist/
 
-# Build outputs, including the pinned private Apollo assets and compiled dashboard.
-apps/accounts/public/assets/skin/
-apps/accounts/public/assets/apollo/
-apps/accounts/public/assets/company/
-apps/accounts/public/assets/navigation.css
-apps/accounts/public/assets/floor.css
-apps/accounts/public/assets/floor.js
-apps/accounts/public/assets/signup-wave.js
-apps/accounts/public/assets/feedback.js
-apps/accounts/public/assets/feedback.css
+# These are private Apollo build outputs.
+/apps/accounts/public/assets/orbit/
+/apps/accounts/public/assets/company/
+/apps/accounts/public/fonts/
+/apps/accounts/public/sounds/
+/apps/accounts/public/assets/apollo/
 
-# Local, environment-specific Wrangler bindings for Admetos Files.
+# Local Wrangler bindings for Admetos Files.
 apps/*/wrangler.files.*.local.toml
-
-# Local Apollo build intermediates
-/apps/web/src/apollo/
-/company/src/apollo/

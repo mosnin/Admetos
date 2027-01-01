@@ -4,7 +4,3 @@
 @source "../index.html";
 @source "../.apollo/build/controls.js";
 @source "../.apollo/build/trend.js";
-@source "../../accounts/src";
-@source "../../../company/src";
-@source "../scripts/account-controls.tsx";
-@source "../../../../src";

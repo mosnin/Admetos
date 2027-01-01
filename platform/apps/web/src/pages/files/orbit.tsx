@@ -9,7 +9,8 @@ import type { DriveItem, DrivePlace, DriveSpaceChoice, DriveUsageView, Viewer } 
 import type { MenuItem } from "../../components/data";
 import { useClient, useResource } from "../../lib/data";
 import { droppedFiles, sourceFiles } from "../../lib/file-drop";
-import { bytes, relative } from "../../lib/format";
+import { relative } from "../../lib/format";
+import { displayBytes } from "../../lib/file-format";
 import { signOut } from "../../shell";
 import { freshFolderName, validName } from "./actions/naming";
 import type { Commands } from "./actions/use-commands";
@@ -194,7 +195,7 @@ export function OrbitFiles({
       {label:"Inbox", icon:Inbox, count:org.pending || undefined}, {label:"App files", icon:Grid2x2}, {label:"Offline", icon:Archive},
       {label:"Trash", icon:Trash}, {label:"File tools", icon:Bookmark},
     ]},
-    {label:usage ? `${bytes(usage.bytes)} of ${bytes(usage.quota)}` : "Account",items:[
+    {label:usage ? `${displayBytes(usage.bytes)} of ${displayBytes(usage.quota)}` : "Account",items:[
       {label:"Storage", icon:Database}, {label:"Connected apps", icon:Cloud},
       {label:"Files settings", icon:Settings}, {label:"Admetos", icon:House},
     ]},

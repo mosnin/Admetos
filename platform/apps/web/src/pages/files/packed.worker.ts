@@ -5,14 +5,14 @@ import { readTarData, type TarRequest } from "./tar-data";
 
 // Vite inlines only the shipped binary in this dedicated worker. Neither
 // the file name nor its bytes can select a URL, module or host capability.
-let module: Promise<WebAssembly.Module> | undefined;
+let archiveModule: Promise<WebAssembly.Module> | undefined;
 function compiled() {
-  if (module) return module;
+  if (archiveModule) return archiveModule;
   const prefix = "data:application/wasm;base64,";
   if (!encoded.startsWith(prefix)) throw new Error("Missing archive reader");
   const bytes = Uint8Array.from(atob(encoded.slice(prefix.length)), (c) => c.charCodeAt(0));
-  module = WebAssembly.compile(bytes);
-  return module;
+  archiveModule = WebAssembly.compile(bytes);
+  return archiveModule;
 }
 self.onmessage = async (event: MessageEvent<{ id: number; bytes?: TarRequest }>) => {
   const { id, bytes: request } = event.data;

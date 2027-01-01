@@ -1,5 +1,4 @@
 import { DRIVE_APP_SCOPE, SCOPES } from "@admetos/contracts";
-import { productMark } from "../../../packages/site-kit/src/product-mark.js";
 import { orbit, orbitLinks } from "./orbit.js";
 import registry from "../../../packages/site-kit/ecosystem.json";
 import { shell } from "./dashboard.js";
@@ -50,7 +49,7 @@ export async function chooseProductWorkspace(db:Db, id:string, spaces:WorkspaceV
       valueHtml:connected.has(s.id)?stateWord("Connected","good"):stateWord("Check access")})
   );
   return shell(product.name,view({
-    title:product.name,markHtml:productMark(product.id),answer:"Choose a workspace to open the product or review its permissions.",stack:true,
+    title:product.name,answer:"Choose a workspace to open the product or review its permissions.",stack:true,
     back:{label:"Products",href:"/dashboard/products"},
     bodyHtml:panel({id:"spaces",label:"Your workspaces",bodyHtml:rows(choices.join(""))}),
   }),{owner,current:"products"});
@@ -113,7 +112,7 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
       row({title:"View workspace activity",href:"/dashboard/activity?org="+org}) +
       row({title:"Review approvals",href:"/dashboard/approvals?org="+org});
     return shell(product.name,view({
-      title:product.name, markHtml:productMark(product.id), answer:product.tagline, back:{label:"Products",href:back}, wide:true, stack:true,
+      title:product.name,  answer:product.tagline, back:{label:"Products",href:back}, wide:true, stack:true,
       actionHtml:launch || (registered ? primaryLink("Review installation",review)
         : website ? primaryLink("Visit " + product.name,website)
         : install ? primaryLink(accessLabel,manage) : ""),
@@ -131,8 +130,7 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
   const matches = (p: typeof catalog[number]) => selected === "All" || (selected === "Connected" ? active.has(p.id) : selected === "Available" ? available.has(p.id) : p.category === selected);
   const cards = catalog.filter(matches)
     .sort((a, b) => rank(b.id) - rank(a.id) || a.name.localeCompare(b.name))
-    .map(p => `<a class="product" data-installed="${active.has(p.id)}" data-product="${esc(p.id)}" data-category="${esc(p.category)}" href="${base}/${esc(p.id)}?org=${org}">
-    ${productMark(p.id)}
+    .map(p => `<a class="product" data-installed="${active.has(p.id)}" data-product="${esc(p.id)}" data-category="${esc(p.category)}" data-available="${available.has(p.id)}" href="${base}/${esc(p.id)}?org=${org}">
     <span class="product-info"><strong>${esc(p.name)}</strong><span>${esc(p.tagline)}</span></span>
     <span class="product-meta">${active.has(p.id) ? stateWord("Connected","good") : available.has(p.id) ? stateWord("Ready to connect","accent") : esc(p.category)}</span></a>`).join("");
   const other = installed.filter(i => !catalog.some(b => b.id === i.appId));

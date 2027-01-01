@@ -104,7 +104,7 @@ function WorkspaceHome({ slug, name }: { slug: string; name: string }) {
         } />
         <WorkspaceFiles />
         <Section title={name} actions={
-          <a className={buttonCls("secondary", "sm")} href="/dashboard/overview">Account overview</a>
+          <Link reloadDocument to="/dashboard/overview" className={buttonCls("secondary", "sm")}>Account overview</Link>
         }>
           <ol className="setup grid-cols-1">
             <li className="setup-r min-w-0 rounded-xl max-sm:flex-wrap">

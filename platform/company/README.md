@@ -4,13 +4,12 @@ Agent Cloud is the signed-in workspace for hosted agents, run history, approvals
 
 ## Build for Accounts
 
-Use Node 24 and a read-only clone of `mosnin/apollo-design` at `00bdc7e274839dd0cff95ba7bc5956a25bcf8652`. Set `APOLLO_DESIGN_DIR` to that checkout or place it alongside Admetos. Run from `platform/company` after installing the platform workspace.
+Use Node 24. [Prepare the pinned Apollo build](../apollo/README.md) with its own package manager and export `APOLLO_DESIGN_DIR`. Run from `platform/company` after installing the platform workspace.
 
 ```sh
 npm ci
-bash make.sh accounts
 cd ..
-node apps/web/scripts/build-feedback.mjs --worker /tmp/accounts.mjs --company
+node apps/web/scripts/build-feedback.mjs
 ```
 
 This packages the signed-in application. `bash make.sh preview` builds a separate local example with synthetic data. Keep the example, private checkout and generated bundles out of source control. The launch Worker never uses sample data when an upstream service is missing.

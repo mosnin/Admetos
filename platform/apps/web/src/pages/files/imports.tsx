@@ -170,6 +170,18 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [busy?.phase !== undefined]);
+  const cancel = () => {
+    if (busy) {
+      control.current?.abort();
+      return;
+    }
+    if (run && (!run.finished || run.handles.size) && !confirm) {
+      ask(true);
+      return;
+    }
+    close();
+  };
+  useLayoutEffect(() => { dismiss.current = cancel; });
   if (!viewer) return null;
   const { person, workspace } = viewer;
   const actor = { workspace: workspace.id, person: person.id };
@@ -227,18 +239,6 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
     started(job);
     void begin((signal, feedback) => transferExport(client, plan, job, signal, feedback));
   };
-  const cancel = () => {
-    if (busy) {
-      control.current?.abort();
-      return;
-    }
-    if (run && (!run.finished || run.handles.size) && !confirm) {
-      ask(true);
-      return;
-    }
-    close();
-  };
-  useLayoutEffect(() => { dismiss.current = cancel; });
   const root = run?.folders.get("");
   const info = plan && summary(plan, prefs);
   const selected = info?.selected ?? [];

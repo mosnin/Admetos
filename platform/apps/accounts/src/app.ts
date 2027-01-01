@@ -66,7 +66,7 @@ import { tokenGrant } from "./bus.js";
 import { registerCardRoutes } from "./cards.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
-import { activeInstallation, approveTools, canManageApps, findApp, findInstallation, findOrg, install, InstallationChanged, installationTerms, installedTools, listInstallations, removeInstallation } from "./installations.js";
+import { activeInstallation, approveTools, availableProducts, canManageApps, findApp, findInstallation, findOrg, install, InstallationChanged, installationTerms, installedTools, listInstallations, removeInstallation } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, selfChosenName, verifyGatewayToken } from "./mcp.js";
 import {
@@ -128,7 +128,6 @@ import {
   operatorDonePage,
   operatorReviewPage,
   orgPage,
-  MEMBERS_SCRIPT,
   passwordPage as passwordPageView,
   resetDonePage,
   resetLinkGonePage,
@@ -145,7 +144,7 @@ import { memberRoleCaller, readMemberRole } from "./member-role.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { currentMembershipVersion, guessLimits, type GuessKind } from "./security.js";
 import { AccessKeyRefused, deleteAccessKey, listAccessKeys, mintAccessKey, revokeAccessKey, scopesForPreset } from "./access-keys.js";
-import { ACCESS_KEYS_SCRIPT, accessKeysPage } from "./access-keys-page.js";
+import { accessKeysPage } from "./access-keys-page.js";
 import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam, teamsOfMember } from "./teams.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
@@ -1477,7 +1476,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         gateway:options.autonomy,wallet:options.wallet,activity:options.cloudEvents ?? options.activity,
         token:async()=> (await auth.api.consoleBusToken({body:{org:{id:space.id,slug:space.slug,name:space.name}}})).token,
         connections:!!options.connections,composio:manager&&!!options.composioKey});
-      return c.json({...data,subject:user.id,account:{name:user.name,email:user.email}},200,privateHeaders);
+      return c.json({...data,subject:user.id,viewer:{name:user.name,email:user.email}},200,privateHeaders);
     });
     app.post("/company/:org/:action",async c=>{
       if(!sameOrigin(c)||c.req.header("content-type")?.split(";")[0]!=="application/json")
@@ -2618,18 +2617,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return rows ? activityFragment(rows) : c.text("activity unavailable", 503);
   });
 
-  app.get("/assets/members.js", () =>
-    new Response(MEMBERS_SCRIPT, {
-      headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" },
-    }),
-  );
-
-  app.get("/assets/access-keys.js", () =>
-    new Response(ACCESS_KEYS_SCRIPT, {
-      headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" },
-    }),
-  );
-
   app.get("/assets/activity.js", () =>
     new Response(ACTIVITY_SCRIPT, {
       headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" },
@@ -3236,10 +3223,22 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return c.json({ error: err.code, error_description: err.message }, err.status, headers);
   }
 
+  // The signed-in app shows only destinations that Accounts can open.
+  // This is navigation state. Each operation still checks the live role.
+  const accountServices = {
+    approvals:!!options.autonomy, messaging:!!options.messaging,
+    connections:!!options.connections, cards:!!options.cards, wallet:!!options.wallet,
+  };
   app.get("/v1/orgs/:org/setup", async (c) => {
     try {
       const { db, caller } = await setupAs(c);
-      return c.json(await readSetup({ db, security: auth.security, mcpOrigin }, caller.org), 200, { "cache-control": "no-store" });
+      const [state, available] = await Promise.all([
+        readSetup({db,security:auth.security,mcpOrigin}, caller.org),
+        caller.role==="member" ? new Set<string>() : availableProducts(db,catalog.map(p=>p.id)),
+      ]);
+      const directory = catalog.filter(p=>available.has(p.id) || state.products.includes(p.id))
+        .map(({id,name,tagline})=>({id,name,tagline}));
+      return c.json({...state,directory,services:accountServices}, 200, { "cache-control": "no-store" });
     } catch (err) {
       return setupRefusal(c, err);
     }
@@ -3341,7 +3340,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const body: unknown = await c.req.json().catch(() => undefined);
       const out = await saveSetup({ db, security: auth.security, mailer: options.mailer, issuer, mcpOrigin }, caller, body, key.data);
       publishSoon(c);
-      return c.json(out, 200, { "cache-control": "no-store" });
+      return c.json({...out,state:{...out.state,services:accountServices}}, 200, { "cache-control": "no-store" });
     } catch (err) {
       return setupRefusal(c, err);
     }

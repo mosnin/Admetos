@@ -126,16 +126,9 @@ export function figure(text: string, note?: string): string {
   return `<span class="ui-fig">${esc(text)}${note ? ` <small>${esc(note)}</small>` : ""}</span>`;
 }
 
-/**
- * A ticked fill bar: `value` of `max`, with an optional `target` mark.
- * Purely visual: the numbers it draws are said in `label` for everyone.
- */
+/** Accessible summary of current and allowed usage. */
 export function meter(o: { value: number; max: number; target?: number; label: string; tone?: Tone }): string {
-  const pct = (n: number) => (o.max > 0 ? Math.max(0, Math.min(100, Math.round((n / o.max) * 1000) / 10)) : 0);
-  const tone = o.tone ?? (o.max > 0 && o.value >= o.max ? "bad" : o.max > 0 && o.value / o.max >= 0.8 ? "warn" : "accent");
-  const limit = o.target === undefined ? "" : `<path d="M${pct(o.target)} 0v10" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
-  return `<svg class="ui-meter" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="${esc(o.label)}" data-tone="${tone}">
-    <rect width="${pct(o.value)}" height="10"/>${limit}</svg>`;
+  return `<small>${esc(o.label)}</small>`;
 }
 
 /** The KPI strip: a few figures that answer the page before its rows do. */
@@ -163,23 +156,12 @@ export function timeline(items: readonly { title: string; timeHtml?: string; sta
     .join("")}</ol>`;
 }
 
-/**
- * Shares of one whole as one stacked bar and a legend. Each part names its
- * count, so nothing is read from the colours. Up to six parts get their own
- * shade; more is a sign the parts should be grouped first.
- */
+/** Labelled distribution for the workspace. */
 export function bars(parts: readonly { label: string; value: number; display?: string }[], label: string): string {
   const total = parts.reduce((s, p) => s + Math.max(0, p.value), 0);
   if (total <= 0) return "";
   const pct = (v: number) => Math.round((Math.max(0, v) / total) * 100);
-  let offset = 0;
-  const segments = parts.filter(part => part.value > 0).map((part, index) => {
-    const left = offset;
-    const width = part.value / total * 100;
-    offset += width;
-    return `<rect data-i="${index % 6}" x="${left}" width="${width}" height="10"/>`;
-  }).join("");
-  return `<div class="ui-bars"><svg class="ui-bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">${segments}</svg><ul class="ui-legend" role="list">${parts
+  return `<div><ul aria-label="${esc(label)}" class="ui-list" role="list">${parts
     .filter((p) => p.value > 0)
     .map((p, i) => `<li data-i="${i % 6}"><span class="ui-key" aria-hidden="true"></span><span>${esc(p.label)}</span><span class="ui-fig">${esc(p.display ?? String(p.value))}</span><small>${pct(p.value)}%</small></li>`)
     .join("")}</ul></div>`;

@@ -1,10 +1,8 @@
-import { APOLLO_STYLE_HASHES } from "./apollo-integrity.js";
 import { navigation } from "./navigation.js";
 import { SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
 import { button, consentRow, emptyState, formRow, group, input, panel, primaryLink, row, rows, segmented, select, stateWord, tabs, view } from "./ui.js";
-import { brandLogo } from "./brand-logo.js";
 
 /** Accounts owns the form and the destination. All enhancements are optional. */
 export function esc(value: string): string {
@@ -12,7 +10,7 @@ export function esc(value: string): string {
 }
 
 /** Styles, fonts and images from this origin only; nothing else loads. */
-export const ASSET_SOURCES = `style-src 'self' ${APOLLO_STYLE_HASHES}; font-src 'self'; img-src 'self'; media-src 'self'`;
+export const ASSET_SOURCES = "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; media-src 'self'";
 
 const CSP = `default-src 'none'; ${ASSET_SOURCES}; base-uri 'none'; frame-ancestors 'none'`;
 
@@ -31,14 +29,16 @@ function checkedPage(title: string, body: string, status: number, check: HumanCh
 }
 
 export const CONSOLE_ASSET_SOURCES = ASSET_SOURCES;
-const CONSOLE_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
+const CONSOLE_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
 export type Layout = "auth" | "console";
 export const ACCOUNT_HEAD = `<meta name="color-scheme" content="light dark">
 <link rel="icon" href="/brand-mark-96.png">
-<link rel="stylesheet" href="/assets/apollo/theme.css">
-<script defer src="/assets/apollo/account.js"></script>`;
-const AUTH_ASSET_SOURCES = ASSET_SOURCES;
+<link rel="stylesheet" href="/assets/orbit/accounts/globals.css">
+<link rel="stylesheet" href="/assets/orbit/accounts/app.css">
+<script type="module" src="/assets/orbit/accounts/app.js"></script>`;
+const AUTH_ASSET_SOURCES = ASSET_SOURCES + "; connect-src 'self'";
 const AUTH_CSP = `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
+const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>`;
 
 /** Where a sign-in step sits: its place in the flow, the step before it, and the app being signed in to. */
 export interface AuthFrame {
@@ -50,14 +50,23 @@ export interface AuthFrame {
   app?: string | undefined;
 }
 
-/** App names reserved by Admetos when a client registers. */
-export const ART_APPS = ["Operate", "Podium", "Fabric1", "Stored", "Cadre", "Scalar", "Files", "Admetos Files"] as const;
+/** The apps one Admetos account opens (docs/product-map.md), drawn as letter tiles, never their logos. */
+export const ART_APPS = ["Operate", "Podium", "Fabric1", "Stored", "Cadre", "Scalar"] as const;
+
+function stepBar(step: { at: number; of: number } | undefined): string {
+  if (!step || step.of < 2) return "";
+  const at = Math.min(Math.max(step.at, 0), step.of - 1);
+  return `<div class="ac-steps" role="progressbar" aria-valuemin="1" aria-valuemax="${step.of}" aria-valuenow="${at + 1}" aria-label="Step ${at + 1} of ${step.of}">${Array.from(
+    { length: step.of },
+    (_, i) => `<i${i <= at ? " data-on" : ""}></i>`,
+  ).join("")}</div>`;
+}
 
 export function securityHeaders(csp = CSP, body = "") {
   return {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
-    "content-security-policy": csp.includes("script-src 'self'") && !csp.includes("connect-src") ? csp + "; connect-src 'self'" : csp,
+    "content-security-policy": csp,
     "x-content-type-options": "nosniff",
     // A form navigation with no-referrer sends Origin: null. Send only the origin,
     // never the URL path or query, so the server can verify each same-origin POST.
@@ -69,14 +78,20 @@ export function page(title: string, body: string, status = 200, opts: { csp?: st
   const layout = opts.layout ?? "auth";
   const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>`;
   if (layout === "auth") {
-    const back = opts.back ? `<a data-back href="${esc(opts.back)}">Back</a>` : "";
-    const html = `<!doctype html><html lang="en"><head>${meta}${ACCOUNT_HEAD}${opts.head ?? ""}</head>
-      <body data-layout="auth"><main id="main">${body}${back}</main></body></html>`;
+    const back = opts.back ? `<a class="ac-back" href="${esc(opts.back)}">Back</a>` : "";
+    const html = `<!doctype html><html lang="en" class="antialiased"><head>${meta}${ACCOUNT_HEAD}
+      ${opts.head ?? ""}</head>
+      <body class="ac" data-layout="auth">
+        <header class="ac-top">${BRAND}${back}</header>
+        <div class="ac-shell">
+          <div class="ac-main"><main>${stepBar(opts.step)}${body}</main></div>
+        </div>
+      </body></html>`;
     return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, body) });
   }
   const head = `${ACCOUNT_HEAD}${opts.head ?? ""}`;
-  const html = `<!doctype html><html lang="en"><head>${meta}${head}</head><body data-layout="console">
-    <a class="sr-only focus:not-sr-only" href="#main">Skip to content</a>
+  const html = `<!doctype html><html lang="en" class="antialiased"><head>${meta}${head}</head><body class="ac" data-layout="console">
+    <a class="skip" href="#main">Skip to content</a>
     ${navigation(opts.current ?? (opts.workspace ? "team" : "person"), opts.owner, true, opts.workspace)}
     <main id="main">${body}</main></body></html>`;
   return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, body) });
@@ -157,7 +172,7 @@ function loginHref(r: Resume): string {
 }
 
 function codeInput(id: string, name: string, label: string, err?: string): string {
-  return `<p><label for="${id}">${label}</label><br><input id="${id}" name="${name}" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"${invalid(err)} required></p>`;
+  return `<p class="code-entry"><label for="${id}">${label}</label><br><input id="${id}" name="${name}" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"${invalid(err)} required></p>`;
 }
 
 /** Email first: one field. What happens next is the same whether or not the address has an account. */
@@ -505,14 +520,6 @@ function roleSelect(roles: readonly RoleName[], selected: RoleName, attrs = ` ar
   return select({ attrs: `name="role"${attrs}`, optionsHtml: roleOptions(roles, selected) });
 }
 
-/**
- * Progressive enhancement for the members table: changing a role select
- * submits its row's form, so the Save button can go. Without the script the
- * button stays and the form works the same.
- */
-export const MEMBERS_SCRIPT = `document.documentElement.classList.add("ac-js");
-for (const s of document.querySelectorAll("select[data-autosubmit]")) s.addEventListener("change", () => s.form && s.form.requestSubmit());
-`;
 
 /** "Today", "Yesterday", "4 days ago", "3 weeks ago", "5 months ago", or a date past a year. */
 export function daysAgo(date: Date, now: Date): string {
@@ -556,7 +563,7 @@ function membersTable(o: {
     `<th scope="row"><span class="ac-person"><span class="ac-avatar" aria-hidden="true">${esc(initials(name, email))}</span><span>${esc(name || email)}${sub ? `<small>${sub}</small>` : name ? `<small>${esc(email)}</small>` : ""}</span></span></th>`;
   const rows = o.members.map((m) => {
     const role = m.editable
-      ? `<form method="post" action="${o.base}/members/role">${hidden("member", m.id)}${roleSelect(o.assignable, m.role, ` aria-label="Role of ${esc(m.email)}" data-autosubmit`)}<button type="submit" class="ui-btn ac-nojs" aria-label="Save role of ${esc(m.email)}">Save</button></form>`
+      ? `<form method="post" action="${o.base}/members/role">${hidden("member", m.id)}${roleSelect(o.assignable, m.role, ` aria-label="Role of ${esc(m.email)}"`)}<button type="submit" class="ui-btn" aria-label="Save role of ${esc(m.email)}">Save</button></form>`
       : `<span>${ROLE_LABEL[m.role]}</span>`;
     const teams = o.teamsOf.get(m.userId) ?? [];
     const approves = o.showTeams ? `<td data-label="Approves for">${teams.length ? `<span class="ac-chips">${teams.sort((a, b) => a.localeCompare(b)).map((t) => `<span class="ac-chip" title="${esc(t)}">${esc(t)}</span>`).join("")}</span>` : `<span aria-label="None">-</span>`}</td>` : "";
@@ -739,7 +746,7 @@ export function orgPage(
       actionHtml:manager && !opts.org.personal ? primaryLink("Invite people","#invite-email") : "",
       toolsHtml:nav,bodyHtml:body,stack:true}),
     status,
-    { layout: "console", workspace: opts.org.slug, head: manager ? `<script src="/assets/members.js" defer></script>` : undefined },
+    { layout: "console", workspace: opts.org.slug },
   );
 }
 
@@ -873,7 +880,7 @@ export function connectionsPage(
     .map((c) => {
       const users = c.grants.map((g) => g.label).join(", ");
       return `<tr>
-<th scope="row"><span class="cred">${brandLogo(c.toolkit)}<span><a href="${base}/${esc(c.id)}${esc(backQuery(opts.back))}">${esc(c.name)}</a>${c.account ? `<small>${esc(c.account)}</small>` : ""}</span></span></th>
+<th scope="row"><span class="cred"><span><a href="${base}/${esc(c.id)}${esc(backQuery(opts.back))}">${esc(c.name)}</a>${c.account ? `<small>${esc(c.account)}</small>` : ""}</span></span></th>
 <td data-label="Owner">${esc(c.owner)}</td>
 <td data-label="Used by">${users ? esc(users) : `<small>${c.owner === "Workspace" ? "No one yet" : "Only the owner"}</small>`}</td>
 <td data-label="Token">${c.token === "long_lived" ? `<span class="chip" data-tone="warn">${TOKEN_WORDS[c.token]}</span>` : esc(TOKEN_WORDS[c.token])}</td>
@@ -962,7 +969,7 @@ export function connectionPage(
   return page(
     `${c.name} connection`,
     `<p><a href="${base}${esc(backQuery(opts.back))}">Connections</a>${opts.back ? ` · <a href="${esc(opts.back.url)}">Back to ${esc(opts.back.name)}</a>` : ""}</p>
-<h1 class="cred">${brandLogo(c.toolkit)}<span>${esc(c.name)}</span></h1>
+<h1 class="cred"><span>${esc(c.name)}</span></h1>
 <p>${esc([c.account, connectionLine(c)].filter(Boolean).join(" · "))}</p>
 ${error(opts.error)}
 <dl>
@@ -1229,7 +1236,7 @@ ${opts.unavailable ? `<p role="alert" id="activity-error">Activity is unavailabl
 <p id="activity-empty"${opts.rows.length || opts.unavailable ? " hidden" : ""}>Nothing yet</p>
 <ol id="activity" role="log" aria-label="Activity" data-feed="${base}/activity/feed" data-max="${opts.max}" data-poll="${opts.pollMs}"${live}>${activityRows(opts.rows)}</ol>`,
     200,
-    { csp, head: `<script src="/assets/activity.js" defer></script>`, layout: "console" },
+    { csp, head: `<meta name="account-action" content="activity">`, layout: "console" },
   );
 }
 
