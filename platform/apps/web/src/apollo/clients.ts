@@ -9,12 +9,12 @@ import mcp from "../../../../packages/site-kit/marks/mcp.svg";
 export const hosts = [
   {
     id: "chatgpt", title: "ChatGPT", mark: chatgpt, kind: "Plugin",
-    how: "In a workspace that allows custom plugins, upload the ZIP through your approved plugin workflow. If you use a custom MCP connection, enter the server address and choose OAuth instead.",
+    how: "In Plugins, choose Add custom MCP server if available. Enter the address, select OAuth and choose Create as a plugin. For managed installation with skills, upload the ZIP through your approved workflow.",
     check: "Confirm the callback and requested permissions before approving the registration.",
   },
   {
     id: "claude", title: "Claude Code", mark: claude, kind: "Plugin",
-    how: "Extract the archive. From a trusted location, start Claude Code with the plugin folder. In Claude on the web or desktop, use the server address as a custom connector.",
+    how: "Extract the archive. Run claude plugin validate --strict on the extracted folder, then start Claude Code with that folder. In Claude on the web or desktop, use the server address as a custom connector.",
     command: "claude --plugin-dir /absolute/path/to/plugin",
     check: "Open /mcp in Claude Code, select Admetos and authenticate.",
   },
@@ -36,13 +36,13 @@ export const hosts = [
   },
   {
     id: "grok-cli", title: "Grok Terminal", mark: grok, kind: "CLI plugin",
-    how: "Extract the Claude-compatible plugin into a trusted plugin directory. Load it in the terminal and confirm the included MCP server in your client.",
+    how: "Extract the Claude-compatible plugin into a trusted plugin directory. Check /plugins and /mcps in the terminal, then confirm the included server.",
     check: "Verify the skills and workspace before accepting the OAuth request.",
   },
   {
     id: "portable", title: "Other MCP", mark: mcp, kind: "Portable",
     how: "For Streamable HTTP, add the server address to your MCP client and choose OAuth. Agent Plugins 1.0 hosts can load the extracted plugin and the included skills.",
-    check: "Choose the complete kit for Codex settings, a local stdio bridge or the xAI adapter.",
+    check: "Find Codex settings under View files and skills → Direct setup. Choose the complete kit for the local stdio bridge or xAI adapter.",
   },
   {
     id: "kit", title: "Complete kit", mark: "", kind: "All clients",

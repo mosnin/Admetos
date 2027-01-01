@@ -6,3 +6,4 @@ export function buildPackage(options: {
   client: string;
   product: string[];
 }): Promise<{ blob: Blob; digest: string; filename: string }>;
+export function inspectPackage(options: Omit<Parameters<typeof buildPackage>[0], "client">): Promise<Map<string, string | Uint8Array>>;

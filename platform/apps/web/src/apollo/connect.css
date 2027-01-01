@@ -373,3 +373,51 @@
 .ctx-chips i { width: 8px; flex: none; }
 .ctx-chips b { font-weight: 560; }
 .ctx-chips button[data-hot], .ctx-chips button:focus-visible { box-shadow: inset 0 0 0 1px var(--ctx-dot); }
+.connect-download .inspect-package { display: flex; margin: 9px auto 0; font-size: 13px; }
+html:has(.package-dialog[open]) { overflow: hidden; }
+.connect-center dialog.package-dialog {
+  position: fixed; inset: 0; width: min(680px,100vw - 30px); max-width: none;
+  margin: auto; padding: 0; max-height: calc(100dvh - 40px); overflow: auto; overscroll-behavior: contain;
+  color: var(--orbit-ink); background: var(--orbit-card); border-radius: 26px; border: 0;
+  box-shadow: var(--orbit-elevated); text-align: left;
+}
+.package-dialog::backdrop { background: rgb(0 0 0 / .36); backdrop-filter: blur(6px); }
+.package-dialog > div { padding: clamp(18px,4vw,30px); display: flex; flex-direction: column; gap: 14px; }
+.package-dialog :is(header,footer,.package-filename) { display: flex; gap: 10px; align-items: center; }
+.connect-center .package-dialog header { position: static; justify-content: space-between; padding: 0; margin: 0; border: none; width: auto; }
+.connect-center .package-dialog header h2 { margin-top: 5px; font-size: 22px; }
+.connect-center .package-dialog p { margin: 0; font-size: 14px; }
+.connect-center .package-dialog footer { flex-wrap: wrap; padding: 0; margin: 0; border: 0; width: auto; }
+.package-dialog .orbit-segments { width: 100%; }
+.package-dialog .orbit-field { width: 100%; min-width: 0; }
+.connect-center .package-dialog pre {
+  white-space: pre-wrap; font: 12px/1.6 var(--orbit-mono); text-wrap: wrap; max-height: min(35dvh,360px);
+  padding: 16px; overflow: auto; background: var(--orbit-canvas); border-radius: 14px; border: 1px solid var(--orbit-line); text-align: left;
+}
+.package-dialog pre:focus-visible { outline: 2px solid var(--orbit-accent); }
+.package-dialog .package-filename { color: var(--orbit-secondary); gap: 7px; }
+.package-dialog .package-filename code { display: block; font-size: 12px; margin: 0; text-align: left; }
+.package-dialog .package-filename svg { flex-shrink: 0; }
+.connect-center .package-dialog .package-warning { color: var(--orbit-warning); }
+@media (max-width: 500px) {
+  .connect-center dialog.package-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 18px); border-radius: 20px; }
+  .package-dialog .orbit-segments button { font-size: 12px; min-width: 0; padding-inline: 7px; }
+}
+.connect-checklist { padding: 18px 20px; margin-top: 18px; border: 1px solid var(--orbit-line); border-radius: 18px; }
+.connect-checklist > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
+.connect-checklist .chk-row {
+  display: flex; align-items: center; color: var(--orbit-ink); text-align: left; width: 100%; min-height: 44px;
+  padding: 7px 0; border: 0; gap: 13px; font: 455 14px/1.4 var(--orbit-sans); background: none; cursor: pointer;
+}
+.chk-row .chk-box { position: relative; flex-shrink: 0; width: 21px; height: 21px; border-radius: 32%; box-shadow: inset 0 0 0 1.5px var(--orbit-edge); }
+.chk-row:is(:hover,:focus-visible) .chk-box { box-shadow: inset 0 0 0 1.5px var(--orbit-accent); }
+.chk-fill,.chk-tick { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
+.chk-fill { background: var(--orbit-action); }
+.chk-tick { fill: none; stroke: white; stroke-width: 2.5px; stroke-linecap: round; stroke-linejoin: round; }
+.chk-say { position: relative; }
+.chk-rule { position: absolute; inset: 50% 0 auto; transform-origin: left; height: 1.5px; background: var(--orbit-secondary); }
+.connect-checklist > small { display: block; margin-top: 8px; }
+@container connect (max-width: 520px) {
+  .chk-rule { display: none; }
+  .chk-row[aria-checked="true"] .chk-say { text-decoration: line-through; }
+}

@@ -5,12 +5,14 @@ import {
 } from "lucide-react";
 import mark from "../../../accounts/public/brand-mark-96.png";
 import { Access, permissionsUrl } from "./Access";
+import OrbitChecklist from "./bencho/checklist";
 import LabelInput from "./bencho/label-input";
 import { SegmentedControl } from "./components/SegmentedControl";
 import { Copy } from "./components/Copy";
 import { accountOrigin, appOrigin, gateway, hosts, initialHost, products, slugPattern, type Host, type Profile } from "./clients";
 import "./connect.css";
 
+const PackageContents = lazy(() => import("./PackageContents"));
 const TaskGuide = lazy(() => import("./TaskGuide"));
 const ToolPicker = lazy(() => import("./ToolPicker"));
 type Workspace = { slug: string; name: string; role: "member" | "admin" | "owner" };
@@ -34,6 +36,7 @@ function Step({ number, children }: { number: number; children: React.ReactNode 
 function Download({ host, slug, profile, product, target }: {
   target: Destination; host: Host; slug: string; profile: Profile; product: string[];
 }) {
+  const [inspect, look] = useState(false);
   const [state, setState] = useState<"idle" | "building" | "error">("idle");
   const [result, finish] = useState<{ url: string; digest: string; filename: string }>();
   const attached = useRef(false);
@@ -77,6 +80,12 @@ function Download({ host, slug, profile, product, target }: {
     <p id="package-note">{slug
       ? "Built in this browser. Contains no password or access key."
       : "Enter your workspace to prepare a package."}</p>
+    {slug && <button type="button" className="orbit-link inspect-package" onClick={() => look(true)}>
+      <PackageOpen size={15}/>View files and skills
+    </button>}
+    {inspect && <Suspense fallback={<p role="status">Opening package…</p>}>
+      <PackageContents host={host} slug={slug} profile={profile} target={target} product={product} close={() => look(false)}/>
+    </Suspense>}
     {state === "error" && <p role="alert"><CircleAlert size={15}/> Couldn’t prepare this package. Reload over HTTPS or use the server address directly.</p>}
     {result && <details>
       <summary><Fingerprint size={15}/>Package ready<ChevronDown size={14}/></summary>
@@ -131,6 +140,11 @@ function Verify({ profile, slug, issuer }: { issuer: string; profile: Profile; s
       : "Sign in through Accounts. Check the workspace and callback, then allow the smallest set of tools you need."}</p>
     <blockquote>{text}<Copy text={text} label="Copy first prompt"/></blockquote>
     <p>Check the answer against <a href={permissionsUrl(slug, issuer)} referrerPolicy="no-referrer">your permissions</a>. A download alone gives the assistant no access.</p>
+    {slug && <OrbitChecklist labels={[
+      "I confirmed the server and workspace.",
+      "I checked the callback and permissions.",
+      ticketed ? "I saw only the four guarded tools." : "I compared the tool list with Accounts.",
+    ]}/>}
   </section>;
 }
 
@@ -241,7 +255,7 @@ export function ConnectCenter({ workspace, client, entry, app, task, tool, provi
           {"command" in host && <div className="connect-copy"><code>{host.command}</code><Copy text={host.command} label="Copy command" compact/></div>}
           <p>{host.check}</p>
         </section>
-        <Verify issuer={target.issuer} profile={profile} slug={slug}/>
+        <Verify key={JSON.stringify([host.id, slug, profile, product, target])} issuer={target.issuer} profile={profile} slug={slug}/>
         {!offline && target.issuer === accountOrigin && target.base.replace(/\/$/, "") + "/" === gateway && <details className="connect-settings">
           <summary><PackageOpen size={16}/>Offline setup and verification<ChevronDown size={14}/></summary>
           <p>Save this setup page to build client packages and plan tasks offline. Open the downloaded file in a browser. Sign-in and authorization still require a connection.</p>
