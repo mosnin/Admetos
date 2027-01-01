@@ -35,7 +35,7 @@ export const ACCOUNT_HEAD = `<meta name="color-scheme" content="light dark">
 <link rel="icon" href="/brand-mark-96.png">
 <link rel="stylesheet" href="/assets/orbit/accounts/globals.css">
 <link rel="stylesheet" href="/assets/orbit/accounts/app.css">
-<script type="module" src="/assets/orbit/accounts/app.js"></script>`;
+<script type="module" blocking="render" src="/assets/orbit/accounts/app.js"></script>`;
 const AUTH_ASSET_SOURCES = ASSET_SOURCES + "; connect-src 'self'";
 const AUTH_CSP = `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
 const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>`;
@@ -74,7 +74,7 @@ export function securityHeaders(csp = CSP, body = "") {
   };
 }
 
-export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout; owner?: boolean; workspace?: string; current?: string } & AuthFrame = {}): Response {
+export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout; owner?: boolean; workspace?: string; workspaceName?: string; person?: {name:string; email:string}; current?: string } & AuthFrame = {}): Response {
   const layout = opts.layout ?? "auth";
   const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>`;
   if (layout === "auth") {
@@ -90,11 +90,11 @@ export function page(title: string, body: string, status = 200, opts: { csp?: st
     return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, body) });
   }
   const head = `${ACCOUNT_HEAD}${opts.head ?? ""}`;
-  const html = `<!doctype html><html lang="en" class="antialiased"><head>${meta}${head}</head><body class="ac" data-layout="console">
+  const html = `<!doctype html><html lang="en" class="antialiased"><head>${meta}${head}</head><body class="ac" data-layout="console" data-workspace="${esc(opts.workspaceName ?? 'Admetos')}" data-person="${esc(opts.person?.name ?? '')}" data-email="${esc(opts.person?.email ?? '')}">
     <a class="skip" href="#main">Skip to content</a>
     ${navigation(opts.current ?? (opts.workspace ? "team" : "person"), opts.owner, true, opts.workspace)}
     <main id="main">${body}</main></body></html>`;
-  return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, body) });
+  return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, html) });
 }
 
 export function hidden(name: string, value: string | undefined): string {
@@ -451,7 +451,7 @@ ${opts.hasPassword ? `<p><label for="two-factor-password">Password</label><br><i
     actionHtml:primaryLink("New workspace","/dashboard/new"),
     bodyHtml:error(opts.error)+notice(opts.notice)+
       `<div class="mission"><div class="ui-stack">${workspaces}${access}</div><div class="ui-stack">${signIn}${devices}</div></div>${data}`,
-  }),status,{layout:"console",owner:opts.platformOwner});
+  }),status,{layout:"console",owner:opts.platformOwner,person:{name:opts.name,email:opts.email}});
 }
 
 /** Deleting the account, step two: the code we just emailed. Nothing is deleted until it is entered. */
@@ -746,7 +746,7 @@ export function orgPage(
       actionHtml:manager && !opts.org.personal ? primaryLink("Invite people","#invite-email") : "",
       toolsHtml:nav,bodyHtml:body,stack:true}),
     status,
-    { layout: "console", workspace: opts.org.slug },
+    { layout: "console", workspace: opts.org.slug, workspaceName: opts.org.name },
   );
 }
 
@@ -1227,7 +1227,7 @@ export function activityPage(opts: {
 }): Response {
   const base = `/orgs/${esc(opts.org.slug)}`;
   const live = opts.live ? ` data-live="${esc(opts.live.url)}"` : "";
-  const csp = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; connect-src 'self'${opts.live ? ` ${opts.live.origin}` : ""}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+  const csp = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; connect-src 'self'${opts.live ? ` ${opts.live.origin}` : ""}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
   return page(
     `${opts.org.name} activity`,
     `<p><a href="${base}">${esc(opts.org.name)}</a></p>

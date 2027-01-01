@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { ApprovalCard } from '@orbit/core/screens/approval-card-clean'
 import { InlineLink } from '@orbit/core'
 import { EmptyState } from '@orbit/core/screens/empty-state-clean'
 import { SetupGuide } from '@orbit/core/screens/setup-guide-clean'
@@ -70,10 +71,21 @@ const entries = Array.from(
 }))
 const connected = [
   ...entries.filter((a) => a.connected),
-  ...Array.from(main.querySelectorAll<HTMLAnchorElement>('.launch')).map(
-    (a) => ({ href: a.href, name: label(a) }),
-  ),
+  ...Array.from(
+    main.querySelectorAll<HTMLAnchorElement>('.launch[data-catalog=true]'),
+  ).map((a) => ({ href: a.href, name: label(a) })),
 ]
+// Apollo's directory shows a verified publisher. Keep other installations in
+// the account's management view, including when their application IDs overlap.
+const other = main.querySelector<HTMLAnchorElement>(
+  '.launch[data-catalog=false],#other a.ui-row-link',
+)
+if (other)
+  pages.push({
+    href: other.href,
+    label: 'Other connected apps',
+    icon: icons.WorkspacePlug,
+  })
 const tasks = Array.from(
   main.querySelectorAll<HTMLAnchorElement>('a[data-done]'),
 ).map((a) => ({
@@ -115,14 +127,60 @@ function Overview() {
           />
         ) : (
           <EmptyState
-            title="No connected products"
-            text={label(main.querySelector('.ui-empty'))}
+            title={other ? 'Connected apps' : 'No connected products'}
+            text={other ? workspace : label(main.querySelector('.ui-empty'))}
             action={
-              browse && <Action href={browse.href}>Browse products</Action>
+              other ? (
+                <Action href={other.href}>Manage connected apps</Action>
+              ) : (
+                browse && <Action href={browse.href}>Browse products</Action>
+              )
             }
           />
         ))}
     </Standalone>
+  )
+}
+
+function Consent({ query }: { query: string }) {
+  const form = useRef<HTMLFormElement>(null)
+  const details = [
+    { label: 'Application', value: label(main.querySelector('h2')) },
+    ...Array.from(main.querySelectorAll(':scope > p')).map((p) => ({
+      label: 'Redirect',
+      value: label(p),
+    })),
+    ...Array.from(main.querySelectorAll('.ui-sheet section')).map(
+      (section) => ({
+        label: label(section.querySelector('h3')),
+        value: Array.from(section.querySelectorAll('li')).map((item, index) => (
+          <div key={index}>{label(item)}</div>
+        )),
+      }),
+    ),
+  ]
+  const answer = useRef<HTMLInputElement>(null)
+  const decide = (accepted: boolean) => {
+    if (!form.current || !answer.current) return
+    answer.current.value = String(accepted)
+    form.current.requestSubmit()
+  }
+  return (
+    <>
+      <ApprovalCard
+        title={title}
+        status="pending"
+        allowAlways={false}
+        approveLabel="Allow"
+        onApprove={() => decide(true)}
+        onDeny={() => decide(false)}
+        details={details}
+      />
+      <form hidden ref={form} action="/consent" method="post">
+        <input type="hidden" name="oauth_query" value={query} />
+        <input ref={answer} type="hidden" name="accept" />
+      </form>
+    </>
   )
 }
 
@@ -141,12 +199,18 @@ function Application() {
   }, [])
   if (auth) {
     const back = document.querySelector<HTMLAnchorElement>('.ac-back')
+    const query = main.querySelector<HTMLInputElement>(
+      'form[action="/consent"] input[name="oauth_query"]',
+    )?.value
     return (
       <Screen>
         <Standalone>
           <InlineLink href="/dashboard">Admetos</InlineLink>
-          {parts(main)}
-          {back && <InlineLink href={back.href}>Back</InlineLink>}
+          {query ? <Consent query={query} /> : parts(main)}
+          {back &&
+            !Array.from(main.querySelectorAll('a')).some(
+              (link) => link.href === back.href,
+            ) && <InlineLink href={back.href}>Back</InlineLink>}
         </Standalone>
       </Screen>
     )

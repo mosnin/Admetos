@@ -89,7 +89,7 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
       answer:create ? "Give your team a place to share products and invite people." : "Choose a workspace to see its apps and agents.",
       actionHtml:create ? "" : primaryLink("New workspace", createPath),
       bodyHtml:create ? add : invitations + details,
-    }), { owner, current:"team", status:failed ? 400 : 200 });
+    }), { owner, person:user, current:"team", status:failed ? 400 : 200 });
   }
   const org = encodeURIComponent(current.slug);
   const linkTo = (path: string) => `/dashboard/${path}?org=${org}`;
@@ -105,7 +105,7 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
     const product = catalog.find(item => item.id === appId);
     const href = product ? linkTo("products/" + encodeURIComponent(product.id)) : workspace + "#apps";
     const label = product?.name ?? appId;
-    return `<a class="launch" href="${esc(href)}">
+    return `<a class="launch" data-catalog="${!!product}" href="${esc(href)}">
       <span>${esc(label)}</span><span class="ui-chev" aria-hidden="true"></span></a>`;
   }).join("");
   const manager = current.role === "owner" || current.role === "admin";

@@ -86,6 +86,23 @@ const result=await build({
  bundle:true,minify:true,splitting:true,format:"esm",treeShaking:true,platform:"browser",jsx:"automatic",
  loader:{".css":"css",".woff2":"file",".png":"file",".svg":"file"}, define:{"process.env.NODE_ENV":'"production"', "import.meta.env.DEV":"false", "import.meta.env.PROD":"true",
   "import.meta.env.MODE":'"production"', "import.meta.env.BASE_URL":JSON.stringify("/")},
- plugins:[orbit], target:["safari17.4","chrome123"],legalComments:"linked",metafile:true
+ plugins:[orbit], target:["safari17.4","chrome123"],legalComments:"linked",metafile:true,write:false
 });
-console.log(Object.keys(result.metafile.outputs).length,"outputs",Object.keys(result.metafile.inputs).length,"modules");
+// The showcase barrel also declares lazy demos. Only ship outputs reachable
+// from this application, including its dynamic imports, CSS and legal notices.
+const outputs = result.metafile.outputs
+const used = new Set()
+function include(name) {
+  if(!name || used.has(name) || !outputs[name])return
+  used.add(name)
+  include(name+'.LEGAL.txt')
+  include(outputs[name].cssBundle)
+  for(const dependency of outputs[name].imports)if(!dependency.external)include(dependency.path)
+}
+for(const [name,meta] of Object.entries(outputs)){
+  if(meta.entryPoint && resolve(app,meta.entryPoint)===entry)include(name)
+}
+if (!used.size)throw Error("No Apollo entry point for "+target)
+const emit=new Set([...used].map(name=>resolve(app,name)))
+for (const file of result.outputFiles) if(emit.has(file.path))await writeFile(file.path,file.contents)
+console.log(target,used.size,"outputs")

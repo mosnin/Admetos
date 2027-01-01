@@ -10,6 +10,7 @@ import { dashboardPilot } from "./lib/dashboard";
 import { Empty, ErrorState } from "./components/ui";
 import { chunk } from "./lib/chunk";
 import { useResource } from "./lib/data";
+import { CollabRoot, type ConnectCollab } from "./lib/collab";
 import { destinationFor, safeReturnPath } from "./lib/links";
 import { InteractionSounds } from "../.apollo/build/controls";
 import { Shell } from "./shell";
@@ -101,20 +102,20 @@ function NotFound() {
 }
 
 /** A file request's link (/r/<token>) needs no account: it draws without the shell or sign-in. */
-export function App() {
+export function App({ connect }: { connect?: ConnectCollab }) {
   const location = useLocation();
   if (location.pathname.startsWith("/r/"))
     return (
-      <Suspense fallback={<main className="min-h-svh" />}>
+      <><InteractionSounds /><Suspense fallback={<main className="min-h-svh" />}>
         <Routes>
           <Route path="/r/:token" element={<RequestPage />} />
         </Routes>
-      </Suspense>
+      </Suspense></>
     );
-  return <><InteractionSounds /><SignedIn /></>;
+  return <><InteractionSounds /><SignedIn connect={connect} /></>;
 }
 
-function SignedIn() {
+function SignedIn({ connect }: { connect: ConnectCollab | undefined }) {
   const location = useLocation();
   const viewer = useResource("viewer", (c) => c.viewer());
   const signedOut = viewer.error?.code === "unauthenticated";
@@ -125,7 +126,7 @@ function SignedIn() {
   if (dashboardPilot && viewer.status === "error") return <ErrorState error={viewer.error} onRetry={viewer.reload} />;
   if (viewer.status === "loading")
     return (
-      <main className="apollo-opening">
+      <main>
         <div aria-hidden><BlocksLoader kind="blocks" /></div>
         <span role="status">{/^\/(files|drive)$/.test(location.pathname) ? "Opening Files…" : "Opening Admetos…"}</span>
       </main>
@@ -133,13 +134,12 @@ function SignedIn() {
   if (location.pathname === "/welcome")
     return (
       <>
-        <Suspense fallback={<main className="min-h-dvh bg-canvas" />}>
+        <Suspense fallback={<main className="min-h-dvh" />}>
           <WelcomePage />
         </Suspense>
       </>
     );
-  return (
-    <>
+  const dashboard = (
       <Shell>
         <FileTransferProvider>
           <OfflineProvider>
@@ -165,6 +165,7 @@ function SignedIn() {
           </OfflineProvider>
         </FileTransferProvider>
       </Shell>
-    </>
   );
+  if (!connect || viewer.status !== "ready") return dashboard;
+  return <CollabRoot key={viewer.data.workspace.id} connect={connect} person={viewer.data.person}>{dashboard}</CollabRoot>;
 }

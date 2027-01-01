@@ -1,5 +1,6 @@
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
 import { useTheme } from 'next-themes'
 import { Button, ProgressiveBlur } from '@orbit/core'
 import {
@@ -17,10 +18,18 @@ import {
   WorkspacePlug,
 } from '@orbit/core/icons'
 import AppShellFloating from '@orbit/core/screens/app-shell-floating'
-import { CommandMenu } from '@orbit/core/screens/command-menu-clean'
+import {
+  Command,
+  CommandList,
+  CommandGroup,
+  CommandItem,
+  CommandInput,
+  CommandEmpty,
+} from '@orbit/ui/components/ui/command'
 import { Dialog } from '@orbit/core/screens/dialog-clean'
 import { OrbitThemeProvider } from '@apollo/src/app/providers'
 import css from '@apollo/src/app/screens/[id]/preview.module.css'
+import { usePreviewEdges } from '@apollo/src/app/screens/[id]/usePreviewEdges'
 import '@orbit/core/effects.css'
 
 // The containers used by Apollo's WorkspacePreview. Only page content and callbacks vary.
@@ -43,11 +52,13 @@ export function Standalone({
 }
 
 export function mount(node: Element, content: ReactNode) {
-  createRoot(node).render(
-    <OrbitThemeProvider>
-      {content}
-      <ProgressiveBlur />
-    </OrbitThemeProvider>,
+  flushSync(() =>
+    createRoot(node).render(
+      <OrbitThemeProvider>
+        {content}
+        <ProgressiveBlur />
+      </OrbitThemeProvider>,
+    ),
   )
 }
 
@@ -100,8 +111,34 @@ export function Workspace({
   switcher?: string
   navigate?: (href: string) => void
 }) {
+  usePreviewEdges()
   const [search, showSearch] = useState(false)
   const { setTheme } = useTheme()
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.isComposing ||
+        event.altKey ||
+        event.shiftKey
+      )
+        return
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        if (
+          document.querySelector(
+            'dialog[open],[role="dialog"][aria-modal="true"]',
+          )
+        )
+          return
+        event.preventDefault()
+        event.stopPropagation()
+        showSearch(true)
+      }
+    }
+    document.addEventListener('keydown', shortcut, true)
+    return () => document.removeEventListener('keydown', shortcut, true)
+  }, [])
   const items = pages.map(({ label, icon }) => ({
     label,
     icon: icon ?? Grid2x2,
@@ -153,17 +190,6 @@ export function Workspace({
     <div
       className={css.screen}
       data-workspace-example="app-shell-floating"
-      onKeyDownCapture={(event) => {
-        if (
-          !search &&
-          (event.metaKey || event.ctrlKey) &&
-          event.key.toLowerCase() === 'k'
-        ) {
-          event.preventDefault()
-          event.stopPropagation()
-          showSearch(true)
-        }
-      }}
       onClickCapture={(event) => {
         const target = event.target
         if (!(target instanceof Element)) return
@@ -189,7 +215,11 @@ export function Workspace({
         if (item === 'Documentation') go('https://docs.admetos.si/')
         if (item === 'Help & feedback') go('https://help.admetos.si/')
         if (item === 'Changelog') go('/changelog/')
-        if (item === 'Download apps') go('/dashboard/products')
+        if (item === 'Download apps')
+          go(
+            pages.find((p) => p.label === 'Products')?.href ??
+              '/dashboard/products',
+          )
       }}
     >
       <AppShellFloating
@@ -210,19 +240,32 @@ export function Workspace({
       </AppShellFloating>
       <form hidden method="post" action={logout} id="sign-out-form" />
       <Dialog open={search} onOpenChange={showSearch} title="Workspace">
-        <CommandMenu
-          groups={commands}
-          onClose={() => showSearch(false)}
-          onRun={(href) => {
-            showSearch(false)
-            if (
-              commands.some((group) =>
-                group.commands.some((command) => command.id === href),
-              )
-            )
-              navigate(href)
-          }}
-        />
+        <Command label="Workspace">
+          <CommandInput
+            autoFocus
+            placeholder="Find a page or connected product"
+          />
+          <CommandList>
+            <CommandEmpty>No matching pages or products.</CommandEmpty>
+            {commands.map((group) => (
+              <CommandGroup key={group.id} heading={group.label}>
+                {group.commands.map((command) => (
+                  <CommandItem
+                    key={command.id + ' ' + command.label}
+                    value={group.id + ' ' + command.label}
+                    onSelect={() => {
+                      showSearch(false)
+                      navigate(command.id)
+                    }}
+                  >
+                    {command.icon}
+                    {command.label}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ))}
+          </CommandList>
+        </Command>
       </Dialog>
     </div>
   )

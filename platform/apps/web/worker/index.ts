@@ -148,7 +148,18 @@ async function callback(req: Request, env: Env, url: URL): Promise<Response> {
   const key = await sealKey(env.SESSION_KEY);
   const flow = await open<{ verifier: string; state: string; nonce: string; returnTo: string }>(key, FLOW_COOKIE, readCookie(req, FLOW_COOKIE));
   const code = url.searchParams.get("code");
-  if (!flow || !code || url.searchParams.get("state") !== flow.state) return new Response("This sign-in link expired. Start again from the app.", { status: 400 });
+  if (flow && url.searchParams.get("state") === flow.state && !code && url.searchParams.get("error") === "access_denied") {
+    // A refusal ends just this sign-in attempt. Never start another authorization
+    // automatically or carry OAuth parameters or an untrusted URL to Accounts.
+    const account = env.ISSUER === env.APP_ORIGIN && env.DASHBOARD_BASE === "/dashboard" ? "/account" : env.ISSUER + "/";
+    return new Response(null, { status: 303, headers: {
+      location: account + "?sign_in=cancelled", "cache-control": "no-store",
+      "referrer-policy": "no-referrer", "set-cookie": cookie(FLOW_COOKIE, "", 0),
+    } });
+  }
+  if (!flow || !code || url.searchParams.has("error") || url.searchParams.get("state") !== flow.state) {
+    return new Response("This sign-in link expired. Start again from the app.", { status: 400, headers: { "cache-control": "no-store" } });
+  }
   const c = client(env);
   const tokens = await exchangeCode(c, code, flow.verifier, `${env.APP_ORIGIN}/auth/callback`);
   const claims = await verifyIdToken(c, tokens.idToken, flow.nonce);

@@ -128,7 +128,7 @@ def write(path, title, description, content, *, canonical=None, page="story"):
   <link rel="alternate" type="application/rss+xml" title="Admetos updates" href="/feed.xml">
   <link rel="stylesheet" href="/_astro/orbit/site/globals.css">
   <link rel="stylesheet" href="/_astro/orbit/site/app.css">
-  <script type="module" src="/_astro/orbit/site/app.js"></script>
+  <script type="module" blocking="render" src="/_astro/orbit/site/app.js"></script>
 </head>
 <body data-page="{page}">
 <div id="site"><main id="main">{content}</main>

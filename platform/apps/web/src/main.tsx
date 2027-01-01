@@ -11,7 +11,6 @@ import { collabClient, httpTransport, probeCollab } from "./client/collab";
 import { liveFeed, sseConnector, workerStreamUrl } from "./client/collab-live";
 import { composeClient } from "./client/port";
 import { memoryFeed, streamFeed } from "./client/realtime";
-import { CollabRoot } from "./lib/collab";
 import { DataProvider } from "./lib/data";
 import { pinClock } from "./lib/format";
 import { applyTheme } from "./lib/theme";
@@ -70,9 +69,7 @@ function RouteData() {
   if (pathname.startsWith("/r/")) return <DataProvider key="public" client={client}><App /></DataProvider>;
   return (
     <DataProvider key="account" client={client} feed={feed}>
-      <CollabRoot connect={connectCollab}>
-        <App />
-      </CollabRoot>
+      <App connect={connectCollab} />
     </DataProvider>
   );
 }

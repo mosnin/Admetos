@@ -15,17 +15,16 @@ export function CollabProvider({ port, children }: { port: CollabPort | null; ch
  * Resolves the port once the signed-in person is known: `connect` answers the port, or null when collab is
  * off. Until then, and when it is off, children render with no port.
  */
-export function CollabRoot({ connect, children }: { connect: (me: { id: string; name: string }) => Promise<CollabPort | null>; children: ReactNode }) {
-  const viewer = useResource("viewer", (c) => c.viewer());
-  const person = viewer.data?.person;
-  const personId = person?.id;
+type Participant = { id: string; name: string };
+export type ConnectCollab = (me: Participant) => Promise<CollabPort | null>;
+export function CollabRoot({ connect, person, children }: { connect: ConnectCollab; person: Participant; children: ReactNode }) {
+  const personId = person.id;
   const [session, setSession] = useState<{personId: string; port: CollabPort | null}>();
   const port = session && session.personId === personId ? session.port : null;
-  const openPort = useEffectEvent(() => person && connect({ id: person.id, name: person.name }));
+  const openPort = useEffectEvent(() => connect({ id: person.id, name: person.name }));
   useEffect(() => {
-    if (!personId) return;
     let live = true;
-    openPort()?.then((p) => live && setSession({ personId, port: p }))
+    openPort().then((p) => live && setSession({ personId, port: p }))
       .catch(() => live && setSession({ personId, port: null }));
     return () => {
       live = false;

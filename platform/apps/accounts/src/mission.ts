@@ -26,7 +26,7 @@ function colorPicker(selected:string) {
 
 // A registered identity does not prove that a run or a grant exists.
 export async function missionPage(
-  { db, space, owner, manager, picker }: WorkspaceView,
+  { db, space, owner, person, manager, picker }: WorkspaceView,
   { tab, audit, sql, gateway, activity, filter, agent }: Options,
 ) {
   const slug = encodeURIComponent(space.slug);
@@ -68,7 +68,7 @@ export async function missionPage(
   }
   const page = (title:string, description:string, body:string, actionHtml="", toolsHtml="") =>
     shell(title,view({title,answer:space.name+" · "+description,wide:true,stack:true,actionHtml,toolsHtml,bodyHtml:picker+body}),
-      {current:tab,owner,org:space.slug,orgName:space.name});
+      {current:tab,owner,org:space.slug,orgName:space.name,...(person ? {person} : {})});
   const authority = "/dashboard/products/govern" + query;
   if (tab === "approvals") return gateway
     ? page("Approvals","Check a request before you let an agent act.",inbox(waiting))
