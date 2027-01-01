@@ -36,13 +36,13 @@ export default function TellMe() {
           {at+1 === questions.length ? "Review answers" : "Next question"}<ArrowRight size={15}/>
         </button>
       </div>
-      <small>Your answers stay on this page. Keep private customer details out of the interview.</small>
+      <small>Your answers stay here until you copy or save them. Keep private customer details out of the interview.</small>
     </> : <>
       <ol className="interview-answers">{questions.map(([question],i) => <li key={i}>
         <button type="button" onClick={() => go(i)}><span>{question}</span><PencilLine size={14}/></button>
         <p>{answers[i]}</p>
       </li>)}</ol>
-      <p>Select any question to edit. Copy the result before leaving this page.</p>
+      <p>Select any question to edit. Copy or save the result before leaving this page.</p>
       <LocalActions value={output} name="tellme-interview.txt" copy="Copy answers" reset={() => { type([]); go(0); }}/>
     </>}
   </section>;

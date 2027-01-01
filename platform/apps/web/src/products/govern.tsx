@@ -1,7 +1,8 @@
+import { useDestination } from "./destination";
 import { useState } from "react";
 import { ArrowRight, ArrowUpRight, BookOpen, PencilLine, Send, ShieldAlert } from "lucide-react";
-import inventory from "../../platform/integrations/mcp/inventory.json";
-import labels from "../../platform/packages/site-kit/tool-labels.json";
+import inventory from "../../../../integrations/mcp/inventory.json" with { type: "json" };
+import labels from "../../../../packages/site-kit/tool-labels.json" with { type: "json" };
 
 const effects = [
   { id: "read", title: "Read data", icon: BookOpen, note: "Check the records in scope. Even a read can reveal private data." },
@@ -11,6 +12,7 @@ const effects = [
 ].map(effect => ({ ...effect, tools: inventory.tools.filter(t => t.effect === effect.id) }));
 
 export default function Govern() {
+  const { SetupLink, access } = useDestination();
   const [at, pick] = useState(0);
   const [name, choose] = useState("");
   const selected = effects[at]!;
@@ -31,8 +33,8 @@ export default function Govern() {
       <div><dt>Eligible</dt><dd>{tool.audiences.join(", ")}</dd></div>
     </dl>
     <div className="product-hand">
-      <a className="orbit-button" href={"/connect/?" + new URLSearchParams({view:"tools",app:tool.id,tool:tool.name})}>Inspect tool<ArrowRight size={15}/></a>
-      <a className="site-link" href="https://accounts.admetos.org/connect" referrerPolicy="no-referrer">Manage access<ArrowUpRight size={15}/></a>
+      <SetupLink className="orbit-button" query={"?" + new URLSearchParams({view:"tools",app:tool.id,tool:tool.name})}>Inspect tool<ArrowRight size={15}/></SetupLink>
+      <a className="site-link" href={access} referrerPolicy="no-referrer">Manage access<ArrowUpRight size={15}/></a>
     </div>
     <small>Catalog only. Your installed apps and current permissions determine what you can run.</small>
   </section>;

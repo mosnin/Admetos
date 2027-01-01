@@ -1,9 +1,10 @@
+import { useDestination } from "./destination";
 import { useState } from "react";
 import { ArrowRight, FileText, Search } from "lucide-react";
-import { SegmentedControl } from "../../platform/apps/web/src/apollo/components/SegmentedControl";
-import { Copy } from "../../platform/apps/web/src/apollo/components/Copy";
+import { SegmentedControl } from "../apollo/components/SegmentedControl";
+import { Copy } from "../apollo/components/Copy";
 
-const raw = import.meta.glob<string>("../../platform/integrations/mcp/{skills,products}/*/SKILL.md", {
+const raw = import.meta.glob<string>("../../../../integrations/mcp/{skills,products}/*/SKILL.md", {
   query: "?raw", import: "default", eager: true,
 });
 const guides = Object.entries(raw).map(([path, text]) => {
@@ -16,6 +17,7 @@ const guides = Object.entries(raw).map(([path, text]) => {
 }).sort((a,b) => a.name.localeCompare(b.name));
 
 export default function Clusters() {
+  const { SetupLink } = useDestination();
   const [query, find] = useState("");
   const [group, filter] = useState<"core"|"apps">("core");
   const [name, choose] = useState("admetos-setup");
@@ -44,9 +46,9 @@ export default function Clusters() {
         </details>
       </article>
       <div className="product-hand">
-        <a className="orbit-button" href={"/connect/" + (current.app ? "?guide=" + current.app : "")}>
+        <SetupLink className="orbit-button" query={current.app ? "?guide=" + current.app : ""}>
           {current.app ? "Include in setup" : "Get core skills"}<ArrowRight size={15}/>
-        </a>
+        </SetupLink>
         <small>{current.app ? "Adds a guide to your standard package." : "Seven skills in a standard package."}</small>
       </div>
     </> : <p role="status">No matching guide. Try a shorter search or change the skill type.</p>}

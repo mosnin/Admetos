@@ -1,7 +1,29 @@
-import { CreditCard, FileSearch, Folder, Link2, Mail, MessagesSquare, ShieldCheck, Wallet } from "lucide-react";
+import { AudioLines, CreditCard, FileSearch, Folder, Link2, Mail, Monitor, MessagesSquare, ShieldCheck, Wallet } from "lucide-react";
+
+import companyosMark from "../../../../../public/brand/companyos.png";
+import operateMark from "../../../../../public/brand/operate.svg";
+import symbolicMark from "../../../../../public/brand/symbolic.png";
+import marketerMark from "../../../../../public/brand/marketer.png";
+import cadreMark from "../../../../../public/brand/cadre.png";
+import chippiMark from "../../../../../public/brand/chippi.png";
+import clustersMark from "../../../../../public/brand/clusters.svg";
+import storedMark from "../../../../../public/brand/stored.png";
+import scalarMark from "../../../../../public/brand/scalar.png";
+
+const productMarks = new Map([
+  ["companyos", companyosMark],
+  ["operate", operateMark],
+  ["symbolic", symbolicMark],
+  ["marketer", marketerMark],
+  ["cadre", cadreMark],
+  ["chippi", chippiMark],
+  ["clusters", clustersMark],
+  ["stored", storedMark],
+  ["scalar", scalarMark],
+]);
 
 const workspaceMarks = new Map([
-  ["billing", Wallet], ["candor", ShieldCheck], ["cards", CreditCard], ["collab", MessagesSquare],
+  ["glove", Monitor], ["billing", Wallet], ["candor", ShieldCheck], ["cards", CreditCard], ["collab", MessagesSquare],
   ["connections", Link2], ["drive", Folder], ["messaging", Mail], ["research", FileSearch],
 ]);
 
@@ -16,17 +38,9 @@ const PATHS: Record<string, string> = {
 
 /** Products and vendors drawn as a letter on their identity fill. */
 const MONOGRAM: Record<string, { fill: string; ink: string; glyph: string }> = {
-  scalar: { fill: "#5AB0E8", ink: "#ffffff", glyph: "λ" },
-  operate: { fill: "#C6F432", ink: "#111111", glyph: "O" },
   podium: { fill: "#1A73FF", ink: "#ffffff", glyph: "P" },
-  symbolic: { fill: "#18181B", ink: "#ffffff", glyph: "S" },
   pipes: { fill: "#0F766E", ink: "#ffffff", glyph: "P" },
-  marketer: { fill: "#F76B15", ink: "#ffffff", glyph: "M" },
-  stored: { fill: "#2B59FF", ink: "#ffffff", glyph: "s" },
   everest: { fill: "#7C3AED", ink: "#ffffff", glyph: "E" },
-  govern: { fill: "#27272A", ink: "#ffffff", glyph: "G" },
-  tellme: { fill: "#E93D82", ink: "#ffffff", glyph: "T" },
-  cadre: { fill: "#0A0A0A", ink: "#ffffff", glyph: "C" },
   openai: { fill: "#0D0D0D", ink: "#ffffff", glyph: "O" },
   anthropic: { fill: "#D97757", ink: "#1F1F1E", glyph: "A" },
   gmail: { fill: "#EA4335", ink: "#ffffff", glyph: "M" },
@@ -42,6 +56,13 @@ const PLATFORM = new Set(["accounts", "events", "mcp", "admetos", "cloud"]);
 export function BrandLogo({ brand, size = 20, className = "" }: { brand: string; size?: number; className?: string }) {
   const key = brand.toLowerCase();
   const box = { width: size, height: size };
+  const picture = productMarks.get(key);
+  if (picture || key === "govern" || key === "tellme") {
+    const Fallback = key === "govern" ? ShieldCheck : AudioLines;
+    return <span className={`product-mark mark-${key === "companyos" ? "company-os" : key} ${className}`} style={box} aria-hidden>
+      {picture ? <img src={picture} loading="lazy" alt=""/> : <Fallback size={Math.round(size*.5)}/>}
+    </span>;
+  }
   const Symbol = workspaceMarks.get(key);
   if (Symbol) return <span aria-hidden className={`orbit-service-icon brand-tile ${className}`} data-app={key} style={box}><Symbol size={Math.round(size * 0.53)}/></span>;
   if (PLATFORM.has(key)) return <img src="/brand-mark-96.png" alt="" width={size} height={size} className={`shrink-0 rounded-full ${className}`} data-shape="circle" />;

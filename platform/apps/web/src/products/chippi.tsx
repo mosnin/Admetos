@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CalendarClock, MapPin, Plus, X } from "lucide-react";
-import LabelInput from "../../platform/apps/web/src/apollo/bencho/label-input";
+import LabelInput from "../apollo/bencho/label-input";
 import { LocalActions } from "./actions";
 
 const format = new Intl.DateTimeFormat(undefined, {

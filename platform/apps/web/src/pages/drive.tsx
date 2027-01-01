@@ -965,7 +965,8 @@ function FileDetail({ id, onUpload, onShare, onAct }: { id: string; onUpload: (f
           </div>
           <div>
             <h3 className="t-meta mb-1.5 text-faint">Shared with</h3>
-            {f.shares.length ? <Shares shares={f.shares} onRemove={(s) => after("Removing access", () => client.driveUnshare(s.id))} /> : <p className="text-[0.8125rem] text-muted-foreground">Only people with access to this folder.</p>}
+            {f.shares.length ? <Shares shares={f.shares} onRemove={(s) => after("Removing access", () => client.driveUnshare(s.id))} /> : <p className="text-[0.8125rem] text-muted-foreground">{f.item.space === "private" && !f.item.folder
+              ? "Only me · No direct shares." : "No direct shares. Folder access still applies."}</p>}
           </div>
           <FileAssistant item={f.item}/>
           <History target={f.item.id} />

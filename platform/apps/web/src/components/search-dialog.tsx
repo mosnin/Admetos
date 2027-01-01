@@ -6,11 +6,13 @@ import type { Destination } from "../shell";
 import labels from "../../../../packages/site-kit/tool-labels.json" with { type: "json" };
 import tasks from "../../../../integrations/mcp/workflows.lock.json" with { type: "json" };
 import ecosystem from "../../../../packages/site-kit/ecosystem.json" with { type: "json" };
+import actions from "../products/titles.json" with { type: "json" };
 import { hosts } from "../apollo/clients";
 import { appName } from "../lib/format";
 import { useShell } from "../lib/shell-context";
 
 type Result = Destination & { detail?: string };
+const titles = new Map(Object.entries(actions));
 const names = new Map([...ecosystem.brands.filter(b => b.id !== "admetos" && b.domain),
   ...ecosystem.workspaceApps].map(a => [a.id, a.name]));
 const catalog = tasks.map(task => ({
@@ -53,7 +55,7 @@ export function SearchDialog({ open, onClose, places, agents }: {
       to: "/mcp?client=" + h.id, keywords: "assistant connect " + h.id,
     })).filter(match));
     items.push(...Array.from(apps, ([id, label]) => ({
-      label, detail: live.has(id) ? "Installed app" : "App directory", icon: LayoutGrid,
+      label, detail: [live.has(id) ? "Installed app" : "App directory", titles.get(id)].filter(Boolean).join(" · "), icon: LayoutGrid,
       to: "/apps?app=" + encodeURIComponent(id),
     })).filter(match));
     items.push(...catalog.filter(match));

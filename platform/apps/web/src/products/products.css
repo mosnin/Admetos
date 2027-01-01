@@ -1,5 +1,4 @@
 /* Apollo product pages. Local interactions keep the original product destinations in reach. */
-[data-brand] .product-focus { grid-template-columns: minmax(0,.96fr) minmax(0,1fr); gap: clamp(28px,5vw,80px); }
 .product-room { min-width: 0; position: relative; overflow-wrap: anywhere; container: action / inline-size; }
 .product-room > section {
   padding: clamp(20px,5.4cqw,36px); border-radius: 28px; border: 1px solid var(--orbit-line);
@@ -177,30 +176,6 @@
 .asp-tab { flex: 1; height: 36px; background: none; border-radius: 11px; color: var(--orbit-secondary); border: 0; }
 .asp-tab[aria-checked=true] { color: var(--orbit-ink); }
 .asp-thumb { z-index: -1; position: absolute; left: 3px; top: 3px; bottom: 3px; width: calc((100% - 6px) / 3); background: var(--orbit-card); box-shadow: var(--orbit-shadow); border-radius: 11px; transition: transform var(--orbit-duration-base) var(--orbit-ease-out-quart); }
-@media (min-width: 961px) {
-  [data-brand=govern] .product-intro, [data-brand=operate] .product-intro {
-    padding: clamp(28px,3vw,50px); border-radius: 28px; display: flex; flex-direction: column; justify-content: end;
-    isolation: isolate; background: linear-gradient(180deg,#11142238 0%,#0d1019cd 50%,#0c0e15fa 100%), url("/editorial/scene-4.jpg") center / cover;
-    align-self: stretch; color: white; min-height: 506px; color-scheme: dark;
-  }
-  [data-brand=operate] .product-intro { background-position: 32% 65%; }
-  [data-brand]:is([data-brand=govern],[data-brand=operate]) .product-label { margin-bottom: auto; }
-  [data-brand]:is([data-brand=govern],[data-brand=operate]) .product-intro :is(p, .product-label div span) { color: #e1e2e7; }
-  [data-brand]:is([data-brand=govern],[data-brand=operate]) .product-intro .site-link { color: #fff; }
-  [data-brand]:is([data-brand=govern],[data-brand=operate]) .product-intro .orbit-button { background: #fff; color: #111; }
-  [data-brand]:is([data-brand=govern],[data-brand=operate]) .product-intro h1 { font-size: clamp(38px,3.5vw,59px); }
-  [data-brand]:is([data-brand=scalar],[data-brand=symbolic],[data-brand=company-os]) .product-intro { padding-top: 2%; }
-  [data-brand]:is([data-brand=stored],[data-brand=marketer],[data-brand=tellme]) .product-intro h1 { text-wrap: balance; }
-}
-@media (max-width: 960px) {
-  [data-brand] .product-focus { grid-template-columns: minmax(0,1fr); gap: 30px; padding: 28px 0 44px; }
-  [data-brand] .product-intro { padding-top: 0; }
-  [data-brand] .product-focus h1 { max-width: 21ch; font-size: clamp(32px,6vw,50px); margin: 20px 0 16px; }
-  [data-brand] .product-focus .button-row { margin-top: 18px; }
-  .own-server .direct-tool { grid-template-columns: minmax(0,1fr); }
-  .own-server .product-terminal { grid-column: auto; grid-row: auto; }
-  .product-room .orbit-field { font-size: 16px; }
-}
 @container action (max-width: 430px) {
   .product-room > section:not(.tour-room,.decision-room,.operate-room) { padding: 18px 16px; border-radius: 22px; }
   .product-room .product-hand { flex-wrap: wrap; }
@@ -217,8 +192,4 @@
   .queue-body li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; }
   .queue-body li div { grid-column: 1; }
   .queue-body li button { grid-column: 2; grid-row: 1/3; }
-}
-@media (max-width: 480px) {
-  .own-server .orbit-segments button { min-width: 0; padding-inline: 8px; font-size: 12px; }
-  .own-server .product-terminal { padding: 18px; }
 }

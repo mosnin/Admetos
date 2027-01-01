@@ -93,7 +93,7 @@
 .desk-surface > .activity-row:last-child { border-radius: 0 0 16px 16px; }
 :is(a,button).desk-item:hover, a.activity-row:hover { background: var(--orbit-hover); }
 .desk-item[aria-pressed=true] { background: var(--orbit-tint); }
-.desk-item > span:not(.brand-tile,.agent-avatar,.inline-grid), .activity-text {
+.desk-item > span:not(.brand-tile,.product-mark,.agent-avatar,.inline-grid), .activity-text {
   min-width: 0; flex: 1; overflow-wrap: anywhere;
 }
 .desk-item > svg { color: var(--orbit-secondary); width: 19px; }

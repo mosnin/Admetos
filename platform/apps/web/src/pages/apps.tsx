@@ -1,6 +1,8 @@
 import ecosystem from "../../../../packages/site-kit/ecosystem.json" with { type: "json" };
 import workflows from "../../../../integrations/mcp/workflows.lock.json" with { type: "json" };
 import { useState } from "react";
+import { WorkspaceProduct } from "../products/workspace";
+import actions from "../products/titles.json" with { type: "json" };
 import { Link, useSearchParams } from "react-router";
 import { ArrowLeft, ArrowUpRight, Boxes, ChevronRight, Folder, Link2, ShieldCheck } from "lucide-react";
 import { agentInstalls, brands, type Brand, type AgentId } from "@admetos/site-kit";
@@ -15,6 +17,7 @@ import { appName } from "../lib/format";
 import { ISSUER, accountsUrl } from "../lib/links";
 import { useShell } from "../shell";
 
+const titles = new Map(Object.entries(actions));
 const catalog = new Map(brands.filter(b => b.id !== "admetos" && b.domain).map(b => [b.id, b]));
 function name(id: string) {
   return catalog.get(id)?.name ?? appName(id);
@@ -65,10 +68,10 @@ export function AppsPage() {
     { id: "installed", title: "Installed", ids: installed, intro: "Active installations in " + ws.name + "." },
     { id: "available", title: "Available to install", ids: available, intro: "Review each app’s permissions before you add it." },
     { id: "tools", title: "Tool catalog", ids: tools, intro: "Browse supported services. Actual availability depends on installation and permissions." },
-    { id: "directory", title: "Other products", ids: independent, intro: "Visit the individual product. A listing here gives it no access to your workspace." },
+    { id: "directory", title: "Other products", ids: independent, intro: "Try a task here or visit the product. A listing gives it no workspace access." },
   ].filter(s => s.ids.length || s.id === "installed");
   const showing = sections.filter(s => filter === "all" || s.id === filter).map(s => ({
-    ...s, ids: s.ids.filter(item => [item, label(item), catalog.get(item)?.tagline, jobs[item]]
+    ...s, ids: s.ids.filter(item => [item, label(item), catalog.get(item)?.tagline, jobs[item], titles.get(item)]
       .some(value => value?.toLowerCase().includes(search.trim().toLowerCase()))),
   })).filter(s => s.ids.length);
   const item = id && ids.includes(id) ? id : null;
@@ -110,6 +113,7 @@ export function AppsPage() {
               {product?.domain && launch !== "https://" + product.domain + "/" && <a className="orbit-button" data-variant="outline" href={"https://" + product.domain}>
                 Visit {product.name}<ArrowUpRight/></a>}
             </div>
+            <WorkspaceProduct id={item}/>
             <section className="desk-surface">
               <header><h2>Workspace access</h2></header>
               <p>{installed.includes(item) ? "Installed in " + ws.name + ". Each client and user still needs separate permissions."
@@ -130,9 +134,9 @@ export function AppsPage() {
             </section>}
           </article>
         </> : <>
-          <div className="view-title"><h1>Your apps</h1><p>Open an installed app or explore the Admetos ecosystem.</p></div>
+          <div className="view-title"><h1>Your apps</h1><p>Search for an app or an action, like “record a decision”.</p></div>
           <div className="activity-controls">
-            <input type="search" value={search} placeholder="Search apps" aria-label="Search apps" className="orbit-field" onChange={e => find(e.target.value)}/>
+            <input type="search" value={search} placeholder="Search apps or actions" aria-label="Search apps" className="orbit-field" onChange={e => find(e.target.value)}/>
             <SegmentedControl label="Which apps" value={filter} onChange={choose}
               options={[{ id: "all", title: "All" }, ...sections].map(s => ({
                 value: s.id, label: s.id === "available" ? "Available" : s.title,
@@ -146,7 +150,7 @@ export function AppsPage() {
             <div className="launcher">
               {s.ids.map(app => <Link key={app} to={"/apps?app=" + encodeURIComponent(app)}>
                 <BrandLogo brand={app} size={40}/>
-                <span><strong>{label(app)}</strong><small>{jobs[app] || catalog.get(app)?.tagline || "View app details"}</small></span>
+                <span><strong>{label(app)}</strong><small>{titles.get(app) || jobs[app] || catalog.get(app)?.tagline || "View app details"}</small></span>
                 <ChevronRight size={15}/>
               </Link>)}
             </div>

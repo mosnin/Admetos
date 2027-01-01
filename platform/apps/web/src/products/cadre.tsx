@@ -1,12 +1,14 @@
+import { useDestination } from "./destination";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
-import workflows from "../../platform/integrations/mcp/workflows.lock.json";
-import { firstPrompt } from "../../platform/apps/web/src/apollo/task-prompt";
-import { Copy } from "../../platform/apps/web/src/apollo/components/Copy";
-import { SegmentedControl } from "../../platform/apps/web/src/apollo/components/SegmentedControl";
+import workflows from "../../../../integrations/mcp/workflows.lock.json" with { type: "json" };
+import { firstPrompt } from "../apollo/task-prompt";
+import { Copy } from "../apollo/components/Copy";
+import { SegmentedControl } from "../apollo/components/SegmentedControl";
 const tasks = workflows.filter(t => t.audiences.includes("agent"));
 
 export default function Cadre() {
+  const { SetupLink } = useDestination();
   const [selected, choose] = useState("file-discussion");
   const task = tasks.find(t => t.id === selected) ?? tasks[0]!;
   const [view, select] = useState<"steps" | "prompt">("steps");
@@ -25,7 +27,7 @@ export default function Cadre() {
     <small>Review the worker’s access first. Copying a brief starts no work.</small>
     <div className="product-hand">
       <Copy text={prompt} label="Copy brief"/>
-      <a className="site-link" href={"/connect/?view=tasks&task=" + task.id}>Check access<ChevronRight size={15}/></a>
+      <SetupLink className="site-link" query={"?view=tasks&task=" + task.id}>Check access<ChevronRight size={15}/></SetupLink>
     </div>
   </section>;
 }

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowDown, Clock, Database } from "lucide-react";
-import Switch from "../../platform/apps/web/src/apollo/bencho/liq-toggle";
-import LabelInput from "../../platform/apps/web/src/apollo/bencho/label-input";
+import Switch from "../apollo/bencho/liq-toggle";
+import LabelInput from "../apollo/bencho/label-input";
 import { LocalActions } from "./actions";
 
 export default function Stored() {

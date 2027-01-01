@@ -175,5 +175,20 @@
     ],
     "source": "https://www.clusters.to",
     "visual": "scene-1"
+  },
+  {
+    "slug": "glove",
+    "name": "Glove",
+    "category": "Applications",
+    "url": "https://glove.so",
+    "tagline": "AI agents that run your live product demos.",
+    "description": "Prepare a short walkthrough for someone evaluating your product. Rehearse the main steps here, then take your notes into Glove for the live demo.",
+    "capabilities": [
+      "Audience and goal",
+      "Three demonstration cues",
+      "Rehearsal and handoff"
+    ],
+    "source": "https://glove.so",
+    "visual": "scene-6"
   }
 ]

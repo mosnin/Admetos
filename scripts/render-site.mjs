@@ -11,6 +11,7 @@ import {
 
 const read = path => JSON.parse(readFileSync(path, "utf8"));
 const products = read("content/products.json");
+const firstActions = read("platform/apps/web/src/products/titles.json");
 const systems = read("content/systems.json");
 const featured = read("content/spotlights.json");
 const ecosystem = read("platform/packages/site-kit/ecosystem.json");
@@ -135,8 +136,8 @@ const productList = list => list.map(p => `
   <a class="directory-item" href="/products/${p.slug}/" data-category="${e(p.category)}" data-product="${e(p.name)}">
     ${productMark(p)}
     <div><h3>${e(p.name)}</h3><p>${e(p.tagline)}</p></div>
-    <span class="item-category">${e(p.category)}</span>
-    ${icon(ArrowUpRight)}
+    <span class="item-category">${e(firstActions[p.slug === "company-os" ? "companyos" : p.slug] || p.category)}</span>
+    ${icon(ArrowRight)}
   </a>`).join("");
 
 const hero = featured[0];
@@ -218,7 +219,6 @@ const servicesList = ecosystem.workspaceApps.map(app => {
   </details>`;
 }).join("");
 const productDescription = "Find a workspace service or explore individual products for your team.";
-const glove = ecosystem.brands.find(b => b.id === "glove");
 write("/products/", "Products", productDescription, `<div class="site-measure">
   ${intro("The Admetos ecosystem", "Choose a product.", productDescription)}
   <div class="product-controls">
@@ -237,11 +237,8 @@ write("/products/", "Products", productDescription, `<div class="site-measure">
   </section>
   <section class="directory catalog-independent" aria-label="Individual products" data-collection>
     <h2>Individual products</h2>
+    <p class="catalog-hint">Choose an action to try here. A draft stays in this tab until you copy it or save it. Sign in to start a draft with a private Drive destination.</p>
     ${productList(products)}
-    <aside class="also-explore" data-product="Glove" data-category="${e(glove.category)}">
-    <div>${icon(Monitor, 20)}<h3>${glove.name}</h3></div><p>${e(glove.tagline)}</p>
-    ${textLink("Visit " + glove.name, "https://" + glove.domain, ArrowUpRight)}
-    </aside>
   </section>
   <section class="action-band">
     <div><h2>Using an MCP client?</h2>
@@ -251,12 +248,14 @@ write("/products/", "Products", productDescription, `<div class="site-measure">
 </div>`);
 
 const connections = {
+  glove: ["tellme", "scalar"],
   "company-os": ["stored", "operate"], stored: ["company-os", "symbolic"], govern: ["cadre", "operate"],
   cadre: ["company-os", "govern"], chippi: ["scalar", "tellme"], scalar: ["tellme", "marketer"],
   tellme: ["chippi", "scalar"], operate: ["govern", "company-os"], marketer: ["scalar", "company-os"],
   symbolic: ["stored", "clusters"], clusters: ["symbolic", "cadre"],
 };
 const productFocus = {
+  glove: ["Show the result first", "Choose one customer question. Show the starting point, perform the key action, then point out what changed. Stop before a step that would affect real records."],
   "company-os": ["Start from a decision", "Write down what the team decided, who owns it and which plan it changes. The next person can pick up the work with the original reasoning intact."],
   stored: ["Choose what to remember", "Turn a useful answer into a memory, inspect what the agent kept and correct it before another tool relies on it."],
   govern: ["Set the boundary first", "Give each agent its own identity. Decide which changes need a person’s approval and use the action history to review what happened."],
@@ -357,8 +356,17 @@ const guides = [
   {
     id: "work", title: "Work in Admetos", symbol: Folder,
     items: [
+      ["drafts", "How do I save a product draft to Drive?",
+        "Open Apps in your workspace and search for an action like Record a decision. Prepare the draft, select Save to Drive, check the account, text and file name, then select Save private file. Team workspaces use Only me. Use Open file on the receipt to view the file or choose a recipient. Saving a copy leaves the other product unchanged.",
+        "Choose an action", web + "/apps"],
+      ["local", "Can I keep a draft from the public site?",
+        "Choose Save text before navigating away. On the public site the draft lives only in this tab. Opening Apps or signing in starts a separate draft. You can upload the saved file in Drive or paste the text into the appropriate product. Check who can reach the destination before uploading.",
+        "Explore products", "/products/"],
+      ["invitation", "What should I check before joining a workspace?",
+        "Compare the invitation with the team, workspace slug, invited address, role and expiry you expect. If a different account is signed in, change accounts first. Ask the person who invited you directly if the invitation is unexpected. Keep private invitation links and device codes out of chat.",
+        "Open Accounts", accounts + "/"],
       ["files", "Share a file or collect an upload",
-        "Open Drive and review the file, workspace and recipient. Prefer named recipients and view-only access. For a file request, choose a folder and share the private upload link only with the sender. Remove a link from the sharing panel when finished. Never paste a private link into an assistant prompt.",
+        "Open Drive and review the file, workspace and recipient. Prefer named recipients and view-only access. For a file request, choose a folder and share the private upload link only with the sender. The sender can check the destination, remove files and review the list before sending. Remove a link from the sharing panel when finished. Never paste a private link into an assistant prompt.",
         "Open Drive", web + "/drive"],
       ["agents", "Send messages to the right agent",
         "Verify a channel, then choose the agent for each workspace. Select Nobody to stop routing. For approval requests, enable them for both the primary channel and the workspace. Set quiet hours in your own time zone.",

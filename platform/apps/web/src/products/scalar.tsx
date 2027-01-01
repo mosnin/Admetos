@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
-import LabelInput from "../../platform/apps/web/src/apollo/bencho/label-input";
+import LabelInput from "../apollo/bencho/label-input";
 import { LocalActions } from "./actions";
 
 type Lead = { id: number; account: string; date: string; next: string };
@@ -38,7 +38,7 @@ export default function Scalar() {
           data-size="sm" onClick={() => queue(list.filter(l => l.id !== lead.id))}><X size={14}/></button>
       </li>)}</ul>
     </div>}
-    <p>Plan a list to take to Scalar. Use aliases for private leads. This queue stays in the tab and sends no messages.</p>
+    <p>Plan a list to take to Scalar. Use aliases for private leads. The list stays here until you copy or save it. No messages are sent.</p>
     <LocalActions value={output} name="scalar-follow-ups.txt" copy="Copy queue"
       reset={() => {company("");setNext("");choose("");queue([]);order(true);}}/>
   </section>;

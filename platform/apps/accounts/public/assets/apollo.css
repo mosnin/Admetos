@@ -197,6 +197,19 @@
   [data-orbit-bencho="dock"] .gdock-glyph { transform: none !important; }
 }
 /* Product signatures on the same surface in the catalog and the workspace. */
+.product-mark {
+  display: grid; grid-template: 100% / 100%; place-items: center; width: 60px; height: 60px; flex: none; overflow: hidden;
+  background: #fff; box-shadow: var(--orbit-shadow); border-radius: 30%; color: #18181c;
+}
+.product-mark img { display: block; object-fit: contain; width: 74%; height: 74%; }
+.mark-govern { color: white; background: #13191e; }
+.mark-tellme { color: white; background: #5046e5; }
+.mark-company-os img, .mark-cadre img, .mark-symbolic img { width: 100%; height: 100%; }
+.mark-stored, .mark-marketer, .mark-chippi { background: #f8f8fb; }
+.mark-stored img, .mark-marketer img, .mark-chippi img { width: 85%; height: auto; }
+.mark-operate { position: relative; background: #101114; }
+.mark-operate img { position: absolute; top: 0; left: 0; width: 436.36364%; height: 100%; max-width: none; }
+.mark-clusters img { width: 100%; height: 100%; }
 .orbit-service-icon {
   --app-hue: 265;
   display: inline-grid; place-items: center; flex-shrink: 0; border-radius: 29%;

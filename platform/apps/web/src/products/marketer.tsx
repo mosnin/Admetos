@@ -1,12 +1,14 @@
+import { useDestination } from "./destination";
 import { useRef, useState } from "react";
 import { ImagePlus } from "lucide-react";
-import Aspect, { SHAPES } from "../../platform/apps/web/src/apollo/bencho/aspect";
-import LabelInput from "../../platform/apps/web/src/apollo/bencho/label-input";
+import Aspect, { SHAPES } from "../apollo/bencho/aspect";
+import LabelInput from "../apollo/bencho/label-input";
 import { LocalActions } from "./actions";
 
 const ratios = ["4:3", "1:1", "3:4"];
 
 export default function Marketer() {
+  const { workspace } = useDestination();
   const [frame, choose] = useState(1);
   const [headline, edit] = useState("");
   const [art, picture] = useState<{ src: string; name: string }>();
@@ -38,7 +40,7 @@ export default function Marketer() {
     <header><h2>Check a crop</h2><span aria-live="polite">{ratios[frame]}</span></header>
     <div className="creative-canvas">
       <Aspect at={frame} onChange={choose}>
-        <img src={art?.src || "/editorial/scene-3.jpg"} alt={art ? "Local preview" : "Sample artwork"}
+        <img src={art?.src || (workspace ? "/brand-mark-96.png" : "/editorial/scene-3.jpg")} alt={art ? "Local preview" : "Sample artwork"}
           onError={() => { if (art) {picture(undefined); warn("This file isn’t a readable image.");} }}/>
         <strong>{headline.trim() || "Your headline"}</strong>
       </Aspect>
