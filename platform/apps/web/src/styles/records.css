@@ -114,13 +114,10 @@
 .disc-c + .disc-c { margin-inline-start: 15px; }
 .disc-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; margin-top: 4px; }
 .disc-m { color: var(--orbit-accent); background: var(--orbit-tint); padding: 1px 3px; border-radius: 6px; }
-.disc-a, .disc-quick, .disc-r, .disc-compose { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
+.disc-a, .disc-compose { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
 .disc-a, .disc-fold { color: var(--orbit-secondary); font-size: 13px; }
-.disc-quick { margin: 0 0 0 auto; gap: 2px; flex-shrink: 0; }
-.disc-rx, .disc-fold, .disc-a button { padding: 4px 8px; border-radius: 999px; background: var(--orbit-soft); font-size: 12px; }
-.disc-rx-add { background: transparent; padding: 3px; }
-.disc-fold:hover, .disc-rx:hover, .disc-a button:hover { background: var(--orbit-hover); }
-.disc-rx[aria-pressed=true] { background: var(--orbit-tint); box-shadow: inset 0 0 0 1px var(--orbit-accent); }
+.disc-fold, .disc-a button { padding: 4px 8px; border-radius: 999px; background: var(--orbit-soft); font-size: 12px; }
+.disc-fold:hover, .disc-a button:hover { background: var(--orbit-hover); }
 .disc-compose { margin-top: 16px; gap: 9px; align-items: flex-end; }
 .disc-input {
   width: 100%; min-height: 42px; display: block; resize: vertical; max-height: 220px;

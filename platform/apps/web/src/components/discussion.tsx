@@ -8,8 +8,7 @@ import { useOnline } from "../lib/data";
 import { relative, short } from "../lib/format";
 import { Face } from "./collab";
 import { Button, cx } from "./ui";
-
-const QUICK = ["👍", "👀", "✅", "❤️"];
+import EmojiReactions from "../apollo/bencho/emoji-reactions";
 
 /** A record's discussion: open threads, then resolved ones folded, then the composer. */
 export function Discussion({ subject }: { subject: Subject | null }) {
@@ -69,10 +68,14 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
   const online = useOnline();
   const [replying, setReplying] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [problem, warn] = useState(false);
   const toggle = async () => {
     setBusy(true);
+    warn(false);
     try {
       await port.resolve(t.id, !t.resolved);
+    } catch {
+      warn(true);
     } finally {
       setBusy(false);
     }
@@ -88,27 +91,10 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
               <time className="t-meta shrink-0 text-faint" dateTime={c.at} title={relative(c.at)}>
                 {short(c.at)}
               </time>
-              {c.deleted ? null : (
-                <span className="disc-quick">
-                  {QUICK.filter((e) => !c.reactions.some((r) => r.emoji === e)).map((e) => (
-                    <button key={e} type="button" className="disc-rx disc-rx-add press" disabled={!online} onClick={() => void port.react(c.id, e, true)} aria-label={`React ${e}`}>
-                      {e}
-                    </button>
-                  ))}
-                </span>
-              )}
             </div>
             {c.deleted ? <p className="disc-body text-faint">Deleted</p> : <Body text={c.body} />}
-            {c.deleted || c.reactions.length === 0 ? null : (
-              <div className="disc-r">
-                {c.reactions.map((r) => (
-                  <button key={r.emoji} type="button" className="disc-rx press tabular" aria-pressed={r.mine} disabled={!online} onClick={() => void port.react(c.id, r.emoji, !r.mine)} aria-label={`${r.emoji} ${r.count}${r.mine ? ", yours" : ""}`}>
-                    <span aria-hidden>{r.emoji}</span>
-                    {r.count}
-                  </button>
-                ))}
-              </div>
-            )}
+            {!c.deleted && <EmojiReactions values={c.reactions} disabled={!online}
+              onChange={(emoji, on) => port.react(c.id, emoji, on)}/>}
           </div>
         </div>
       ))}
@@ -122,6 +108,7 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
           {t.resolved ? "Reopen" : "Resolve"}
         </Button>
       </div>
+      {problem && <p role="alert">The thread didn’t update. Please try again.</p>}
       {replying && !t.resolved ? <Composer label="Reply" placeholder="Reply" autoFocus onSend={async (body) => (await port.reply(t.id, body), setReplying(false))} /> : null}
     </article>
   );
@@ -171,13 +158,14 @@ function Composer({ label, placeholder, onSend, autoFocus }: { label: string; pl
   const send = async (e?: FormEvent) => {
     e?.preventDefault();
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!text || busy || !online) return;
     setBusy(true);
     setFailed(false);
     try {
       await onSend(withMentions(text, picked));
       setDraft("");
       setPicked([]);
+      setQuery(null);
     } catch {
       setFailed(true);
     } finally {
@@ -195,12 +183,13 @@ function Composer({ label, placeholder, onSend, autoFocus }: { label: string; pl
           ref={ref}
           id={id}
           rows={1}
+          readOnly={busy}
           value={draft}
           autoFocus={autoFocus}
           placeholder={placeholder}
           role="combobox"
           aria-expanded={matches.length > 0}
-          aria-controls={list}
+          aria-controls={matches.length ? list : undefined}
           aria-autocomplete="list"
           aria-activedescendant={matches.length ? `${list}-${active}` : undefined}
           onChange={(e) => {

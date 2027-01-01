@@ -1,0 +1,149 @@
+/*! Free Bencho blocks only. https://bencho.dev/licence
+
+MIT License
+
+Copyright (c) 2026 Lorenzo Cabra
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+.rxn-chip-e { font-size: 20px; line-height: 1; transition: opacity 160ms ease; letter-spacing: -0.02em; }
+
+.rxn-chip-e[data-landing] { opacity: 0; }
+
+/* ── each emoji's own arrival ─────────────────────────────── */
+.rxn-p {
+  position: relative;
+  display: inline-block;
+  font-style: normal;
+  line-height: 1;}
+
+.rxn-p[data-play][data-k="launch"] { animation: rxn-launch 640ms cubic-bezier(0.3, 1.2, 0.4, 1); }
+
+/* its exhaust: a small puff left behind under it */
+.rxn-p[data-play][data-k="launch"]::after {
+  content: "";
+  position: absolute;
+  left: 20%;
+  top: 70%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--fill-on, var(--ink)) 20%, transparent);
+  animation: rxn-puff 520ms ease-out forwards;}
+
+.rxn-p[data-play][data-k="flicker"] { animation: rxn-flicker 620ms ease-out; }
+
+.rxn-p[data-play][data-k="confetti"] { animation: rxn-pop 420ms cubic-bezier(0.3, 1.6, 0.4, 1); }
+
+.rxn-bits { position: absolute; left: 50%; top: 50%; pointer-events: none; }
+
+.rxn-bits b {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  margin: -1.5px;
+  border-radius: 1px;
+  background: var(--c);
+  animation: rxn-bit 560ms cubic-bezier(0.2, 0.8, 0.3, 1) forwards;}
+
+.rxn-p[data-play][data-k="glance"] { animation: rxn-glance 700ms ease-in-out; }
+
+.rxn-p[data-play][data-k="tick"] { animation: rxn-tick 460ms cubic-bezier(0.3, 1.6, 0.4, 1); }
+
+.rxn-p[data-play][data-k="beat"] { animation: rxn-beat 620ms ease-in-out; }
+
+.rxn-p[data-play][data-k="nod"] { animation: rxn-nod 520ms cubic-bezier(0.3, 1.4, 0.4, 1); transform-origin: 50% 90%; }
+
+.rxn-p[data-play][data-k="laugh"] { animation: rxn-laugh 560ms ease-in-out; }
+
+.rxn-p[data-play][data-k="wow"] { animation: rxn-wow 520ms cubic-bezier(0.3, 1.5, 0.4, 1); transform-origin: 50% 100%; }
+
+.rxn-p[data-play][data-k="droop"] { animation: rxn-droop 700ms ease-in-out; transform-origin: 50% 100%; }
+
+.rxn-p[data-play][data-k="bow"] { animation: rxn-bow 620ms ease-in-out; transform-origin: 50% 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rxn-p[data-play], .rxn-p[data-play]::after, .rxn-bits b { animation: none; }
+}
+
+.rxn-count { display: inline-flex; font-variant-numeric: tabular-nums; }
+
+.rxn-col { display: inline-block; height: 1.4em; overflow: hidden; line-height: 1.4em; }
+
+.rxn-strip {
+  display: flex;
+  flex-direction: column;
+  transition: transform 220ms cubic-bezier(0.24, 1.34, 0.38, 1);}
+
+.rxn-strip > span { height: 1.4em; }
+
+@keyframes rxn-launch {
+  0% { transform: translate(0, 0) rotate(0); }
+  30% { transform: translate(2px, -7px) rotate(-12deg); }
+  60% { transform: translate(-1px, 1px) rotate(4deg); }
+  100% { transform: translate(0, 0) rotate(0); }}
+
+@keyframes rxn-puff {
+  0% { opacity: 0; transform: scale(0.4); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-5px, 6px) scale(1.6); }}
+
+@keyframes rxn-flicker {
+  0% { transform: scale(1); filter: brightness(1); }
+  15% { transform: scale(1.18, 1.1); filter: brightness(1.35); }
+  30% { transform: scale(0.94, 1.08); filter: brightness(1); }
+  48% { transform: scale(1.1, 0.96); filter: brightness(1.25); }
+  66% { transform: scale(0.98, 1.04); }
+  100% { transform: scale(1); filter: brightness(1); }}
+
+@keyframes rxn-pop { 0% { transform: scale(0.7) rotate(-12deg); } 50% { transform: scale(1.18) rotate(6deg); } 100% { transform: none; } }
+
+@keyframes rxn-bit {
+  0% { transform: rotate(var(--a)) translateY(0) scale(1); opacity: 1; }
+  100% { transform: rotate(var(--a)) translateY(-16px) scale(0.6); opacity: 0; }}
+
+@keyframes rxn-glance {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-2.5px); }
+  60% { transform: translateX(2.5px); }}
+
+@keyframes rxn-tick { 0% { transform: scale(0.6) rotate(-14deg); } 55% { transform: scale(1.2) rotate(4deg); } 100% { transform: none; } }
+
+@keyframes rxn-beat {
+  0%, 100% { transform: scale(1); }
+  15% { transform: scale(1.26); }
+  30% { transform: scale(1); }
+  45% { transform: scale(1.18); }
+  60% { transform: scale(1); }}
+
+@keyframes rxn-nod { 0% { transform: rotate(0); } 35% { transform: rotate(-16deg) translateY(-2px); } 100% { transform: rotate(0); } }
+
+@keyframes rxn-laugh {
+  0%, 100% { transform: rotate(0); }
+  20% { transform: rotate(-10deg); }
+  40% { transform: rotate(9deg); }
+  60% { transform: rotate(-7deg); }
+  80% { transform: rotate(4deg); }}
+
+@keyframes rxn-wow { 0% { transform: scale(1); } 35% { transform: scale(0.92, 1.22); } 100% { transform: scale(1); } }
+
+@keyframes rxn-droop { 0%, 100% { transform: none; } 40% { transform: translateY(2px) rotate(-8deg) scale(0.96); } }
+
+@keyframes rxn-bow { 0%, 100% { transform: none; } 40% { transform: translateY(2px) scale(1, 0.9); } 60% { transform: translateY(1px) scale(1, 0.95); } }
+.rxn { margin-top: 7px; }
+.rxn-row, .rxn-pill, .rxn-chip, .rxn-add, .rxn-emo { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.rxn-chip, .rxn-add, .rxn-emo { justify-content: center; border-radius: 999px; }
+.rxn-chip, .rxn-add { min-height: 32px; padding: 4px 10px; background: var(--orbit-soft); font-size: 13px; }
+.rxn-chip-e { font-size: 17px; max-width: 7em; overflow-wrap: anywhere; }
+.rxn-add { width: 32px; padding: 0; color: var(--orbit-secondary); }
+.rxn-pill { margin-top: 6px; padding: 6px; background: var(--orbit-card); border-radius: 22px; box-shadow: var(--orbit-shadow); width: fit-content; }
+.rxn-emo { width: 37px; height: 37px; font-size: 22px; }
+.rxn button:hover { background: var(--orbit-hover); }
+.rxn button:is([aria-pressed=true],[aria-expanded=true]) { background: var(--orbit-tint); color: var(--orbit-accent); box-shadow: inset 0 0 0 1px var(--orbit-accent); }
+.rxn button[aria-disabled=true] { opacity: .6; cursor: default; }
+.rxn p[role=alert] { color: var(--orbit-danger); font-size: 13px; padding-top: 6px; }
+@media (pointer: coarse) { .rxn-add, .rxn-chip, .rxn-emo { min-width: 42px; min-height: 42px; } }
+@media (prefers-reduced-motion: reduce) { .rxn .rxn-strip { transition: none; } }
