@@ -1,3 +1,4 @@
+import { APOLLO_STYLE_HASHES } from "./apollo-integrity.js";
 import { navigation } from "./navigation.js";
 import { SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
@@ -11,7 +12,7 @@ export function esc(value: string): string {
 }
 
 /** Styles, fonts and images from this origin only; nothing else loads. */
-export const ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self'";
+export const ASSET_SOURCES = `style-src 'self' ${APOLLO_STYLE_HASHES}; font-src 'self'; img-src 'self'; media-src 'self'`;
 
 const CSP = `default-src 'none'; ${ASSET_SOURCES}; base-uri 'none'; frame-ancestors 'none'`;
 
@@ -35,14 +36,9 @@ export type Layout = "auth" | "console";
 export const ACCOUNT_HEAD = `<meta name="color-scheme" content="light dark">
 <link rel="icon" href="/brand-mark-96.png">
 <link rel="stylesheet" href="/assets/apollo/theme.css">
-<link rel="stylesheet" href="/assets/apollo.css">
-<link rel="stylesheet" href="/assets/navigation.css">
-<link rel="stylesheet" href="/assets/account.css">
-<script defer src="/assets/account.js"></script>`;
-const TABS_SCRIPT = '<script src="/assets/tabs.js" defer></script>';
+<script defer src="/assets/apollo/account.js"></script>`;
 const AUTH_ASSET_SOURCES = ASSET_SOURCES;
 const AUTH_CSP = `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
-const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>`;
 
 /** Where a sign-in step sits: its place in the flow, the step before it, and the app being signed in to. */
 export interface AuthFrame {
@@ -54,37 +50,14 @@ export interface AuthFrame {
   app?: string | undefined;
 }
 
-/** The apps one Admetos account opens (docs/product-map.md), drawn as letter tiles, never their logos. */
+/** App names reserved by Admetos when a client registers. */
 export const ART_APPS = ["Operate", "Podium", "Fabric1", "Stored", "Cadre", "Scalar", "Files", "Admetos Files"] as const;
-
-/** One composition for sign-in, one-time codes, consent and recovery. */
-function identity(app?: string): string {
-  const destination = app?.trim();
-  return `<aside class="identity" aria-label="Admetos account">
-    <div class="identity-drawing" aria-hidden="true">
-      <img src="/brand-mark-96.png" alt="" width="96" height="96">
-      <canvas data-orbit-bencho="particles" width="480" height="400"></canvas>
-    </div>
-    <div class="identity-copy"><p>${destination ? "Continue to " + esc(destination) : "One Admetos account"}</p>
-      <span>${destination ? "Choose the workspace and review access before continuing." :
-        "Your products, your team and your agents. You decide who can act."}</span></div>
-  </aside>`;
-}
-
-function stepBar(step: { at: number; of: number } | undefined): string {
-  if (!step || step.of < 2) return "";
-  const at = Math.min(Math.max(step.at, 0), step.of - 1);
-  return `<div class="ac-steps" role="progressbar" aria-valuemin="1" aria-valuemax="${step.of}" aria-valuenow="${at + 1}" aria-label="Step ${at + 1} of ${step.of}">${Array.from(
-    { length: step.of },
-    (_, i) => `<i${i <= at ? " data-on" : ""}></i>`,
-  ).join("")}</div>`;
-}
 
 export function securityHeaders(csp = CSP, body = "") {
   return {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
-    "content-security-policy": csp,
+    "content-security-policy": csp.includes("script-src 'self'") && !csp.includes("connect-src") ? csp + "; connect-src 'self'" : csp,
     "x-content-type-options": "nosniff",
     // A form navigation with no-referrer sends Origin: null. Send only the origin,
     // never the URL path or query, so the server can verify each same-origin POST.
@@ -96,22 +69,14 @@ export function page(title: string, body: string, status = 200, opts: { csp?: st
   const layout = opts.layout ?? "auth";
   const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>`;
   if (layout === "auth") {
-    const back = opts.back ? `<a class="ac-back" href="${esc(opts.back)}">Back</a>` : "";
-    const html = `<!doctype html><html lang="en"><head>${meta}${ACCOUNT_HEAD}
-      <link rel="stylesheet" href="/assets/identity.css">
-      <script defer src="/assets/identity.js"></script>${opts.head ?? ""}</head>
-      <body class="ac" data-layout="auth">
-        <header class="ac-top">${BRAND}${back}</header>
-        <div class="ac-shell">
-          <div class="ac-main"><main>${stepBar(opts.step)}${body}</main></div>
-          ${identity(opts.app)}
-        </div>
-      </body></html>`;
+    const back = opts.back ? `<a data-back href="${esc(opts.back)}">Back</a>` : "";
+    const html = `<!doctype html><html lang="en"><head>${meta}${ACCOUNT_HEAD}${opts.head ?? ""}</head>
+      <body data-layout="auth"><main id="main">${body}${back}</main></body></html>`;
     return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, body) });
   }
-  const head = `${ACCOUNT_HEAD}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
-  const html = `<!doctype html><html lang="en"><head>${meta}${head}</head><body class="ac" data-layout="console">
-    <a class="skip" href="#main">Skip to content</a>
+  const head = `${ACCOUNT_HEAD}${opts.head ?? ""}`;
+  const html = `<!doctype html><html lang="en"><head>${meta}${head}</head><body data-layout="console">
+    <a class="sr-only focus:not-sr-only" href="#main">Skip to content</a>
     ${navigation(opts.current ?? (opts.workspace ? "team" : "person"), opts.owner, true, opts.workspace)}
     <main id="main">${body}</main></body></html>`;
   return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, body) });
@@ -192,7 +157,7 @@ function loginHref(r: Resume): string {
 }
 
 function codeInput(id: string, name: string, label: string, err?: string): string {
-  return `<p class="code-entry" data-orbit-bencho="one-time-code"><label for="${id}">${label}</label><br><input id="${id}" name="${name}" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"${invalid(err)} required></p>`;
+  return `<p><label for="${id}">${label}</label><br><input id="${id}" name="${name}" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"${invalid(err)} required></p>`;
 }
 
 /** Email first: one field. What happens next is the same whether or not the address has an account. */

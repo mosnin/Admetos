@@ -4,7 +4,7 @@ import { MemberRole } from "@admetos/contracts";
 import { catalog } from "./products.js";
 import { sql } from "kysely";
 import type { Sql } from "./limits.js";
-import { esc, ACCOUNT_HEAD, securityHeaders } from "./pages.js";
+import { esc, ACCOUNT_HEAD, ASSET_SOURCES, securityHeaders } from "./pages.js";
 import { button, emptyState, formRow, input, kpis, panel, primaryLink, row, rows, stateWord, view } from "./ui.js";
 
 export function shell(title: string, body: string, opts: { org?: string; orgName?: string; current?: string; overview?: boolean; admin?: boolean; owner?: boolean; status?: number } = {}) {
@@ -12,11 +12,11 @@ export function shell(title: string, body: string, opts: { org?: string; orgName
   const nav = navigation(admin ? "shield" : opts.current ?? "overview", admin || opts.owner, true, opts.org, opts.orgName);
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${esc(title)} · Admetos</title>${ACCOUNT_HEAD}</head>
-    <body class="ac" data-layout="console"${opts.overview ? " data-overview" : ""}>
-    <a class="skip" href="#main">Skip to content</a>${nav}<main id="main">
+    <body data-layout="console"${opts.overview ? " data-overview" : ""}>
+    <a class="sr-only focus:not-sr-only" href="#main">Skip to content</a>${nav}<main id="main">
     <div class="bar"><span>${admin ? "Administration" : "Workspace"} <b>/</b> ${esc(title)}</span>${link("person","/account","Account")}</div>
     ${body}</main></body></html>`;
-  const policy = "default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+  const policy = `default-src 'none'; script-src 'self'; ${ASSET_SOURCES}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
   return new Response(html, { status: opts.status ?? 200, headers: securityHeaders(policy, html) });
 }
 
@@ -115,8 +115,7 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
     <a href="${linkTo("products")}">Browse products <span aria-hidden="true">→</span></a></header>
     <div class="app-strip">${apps}</div></section>` : manager ? "" :
     emptyState("Your workspace admin can connect products for the team.",primaryLink("Browse products",linkTo("products")));
-  // Bencho Checklist, adapted for actual account state. Only a completed
-  // operation can check a task. Opening the link never changes permissions.
+  // Completion follows account state. The links take people to the actual tasks.
   const steps = [
     { title:"Connect a product", text:"Choose an app and review the access it needs.", href:linkTo("products"), done:current.apps>0 },
     { title:"Set up an agent", text:"Give your first agent a name and review what it can do.", href:linkTo("agents"), done:current.agents>0 },
@@ -126,15 +125,9 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
   ];
   const completed = steps.filter(s=>s.done).length;
   const checklist = !manager || completed===steps.length ? "" :
-    `<details class="start-here" data-orbit-bencho="checklist"${!current.apps ? " open" : ""}>
-      <summary>Set up your workspace <span>${completed} of ${steps.length} complete</span></summary>
-      <ul class="ui-card">${steps.map(step=>`<li>
-        <a href="${esc(step.href)}" data-done="${step.done}"><span class="chk-box" aria-hidden="true"><i></i>
-          <svg viewBox="0 0 24 24"><path d="M6 12.4 L10.3 16.7 L18 7.6" pathLength="1" stroke-dasharray="1"/></svg>
-        </span><span><strong>${esc(step.title)}<i></i></strong>
-        <small>${step.done ? "Completed" : esc(step.text)}</small></span>
-        <span class="ui-chev" aria-hidden="true"></span></a>
-      </li>`).join("")}</ul></details>`;
+    panel({id:"setup",label:"Set up your workspace",note:`${completed} of ${steps.length} complete`,
+      bodyHtml: rows(steps.map(step => row({title: step.title, href: step.href,
+        metaHtml: [step.done ? "Completed" : step.text]})).join(""))});
   const stats = kpis([
     { label:"Members", value:String(current.members), note:"People with access", href:workspace },
     { label:"Active agents", value:String(current.agents), note:"Review access", href:linkTo("agents") },

@@ -131,10 +131,9 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
   const matches = (p: typeof catalog[number]) => selected === "All" || (selected === "Connected" ? active.has(p.id) : selected === "Available" ? available.has(p.id) : p.category === selected);
   const cards = catalog.filter(matches)
     .sort((a, b) => rank(b.id) - rank(a.id) || a.name.localeCompare(b.name))
-    .map(p => `<a class="product" data-installed="${active.has(p.id)}" data-product="${esc(p.id)}" href="${base}/${esc(p.id)}?org=${org}">
+    .map(p => `<a class="product" data-installed="${active.has(p.id)}" data-product="${esc(p.id)}" data-category="${esc(p.category)}" href="${base}/${esc(p.id)}?org=${org}">
     ${productMark(p.id)}
     <span class="product-info"><strong>${esc(p.name)}</strong><span>${esc(p.tagline)}</span></span>
-    <span class="product-go" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
     <span class="product-meta">${active.has(p.id) ? stateWord("Connected","good") : available.has(p.id) ? stateWord("Ready to connect","accent") : esc(p.category)}</span></a>`).join("");
   const other = installed.filter(i => !catalog.some(b => b.id === i.appId));
   const extras = other.length && (selected === "All" || selected === "Connected") ?

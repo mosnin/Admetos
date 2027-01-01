@@ -44,3 +44,4 @@ export { default as IntegrationsScreen, type IntegrationSection } from "./packag
 export { WorkspacePanel } from "./packages/orbit/screens/app-shell";
 export { default as OneTimeCode } from "./packages/orbit/bencho/one-time-code";
 export { default as DotGlobe } from "./packages/orbit/bencho-pro/dot-globe";
+export { default as AppDirectory, type App as DirectoryApp, type AppCategory } from "./packages/orbit/screens/app-directory-clean";
