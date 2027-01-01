@@ -6,7 +6,7 @@ The product below lives in this repository. A shared directory entry cannot repl
 
 | User journey | Implementation | What carries the decision |
 | --- | --- | --- |
-| Explore Admetos | [Page renderer](../../../scripts/render-site.mjs), [site styles](../../../src/site.css), [public entry](../../../src/site.ts) | Bencho image accordion with local editorial images, category and name filtering, direct product links, independent server addresses and a developer illustration using ASCII Wake. |
+| Explore Admetos | [Page renderer](../../../scripts/render-site.mjs), [site styles](../../../src/site.css), [public entry](../../../src/site.ts) | Bencho image accordion with local editorial images, searchable help, category and name filtering, direct product links, independent server addresses and a developer illustration using ASCII Wake. |
 | Choose an assistant | [Connect](../../apps/web/src/apollo/ConnectCenter.tsx), [package inspector](../../apps/web/src/apollo/PackageContents.tsx) | Orbit segments, Bencho label input and manual checklist. Same settings, skill text and server address in public, signed-in and offline use. |
 | Plan the work | [Task guide](../../apps/web/src/apollo/TaskGuide.tsx), [tool directory](../../apps/web/src/apollo/ToolPicker.tsx) | Six reviewed cross-app plans, service filters, effects, eligible read lists and a Bencho context meter with one dot per selected tool. Missing installations take users to the app. |
 | Enter a workspace | [Shell](../../apps/web/src/shell.tsx), [welcome](../../apps/web/src/pages/welcome.tsx), [search](../../apps/web/src/components/search-dialog.tsx) | Mobile Bencho dock, Orbit avatars, controlled inputs and liquid toggle, command search and a separate review before registering or inviting. |

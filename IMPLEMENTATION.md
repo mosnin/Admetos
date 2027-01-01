@@ -1,22 +1,67 @@
-# Get a workspace connected
+# Admetos implementation and launch
 
-**Release goal** · A person can find Admetos on the public site, choose their workspace and assistant, install the right client, grant a specific scope, check what the connection can do and withdraw access. Every visible action must have a real destination. A package download never counts as an active connection.
+**Goal** – A workspace member can find the right app, install an assistant, authorize one task, see what it can do, complete the work and withdraw access. An administrator can review both the app and the client before either receives permissions.
 
-## What blocked a user at the starting commit
+**Release state** – The public site, workspace and service interfaces are implemented in this branch. The downloadable Connect app builds packages locally. Production sign-in, live workloads and external plugin availability require the release owners below. Keep new platform work paused until a first customer can complete the whole journey.
 
-| Priority | Gap in the product | Implementation | Completion check |
+## What a customer can use
+
+Start with [the public build](README.md#try-connect). Open `/connect/`, choose a client and inspect **View files and skills**. Use a real workspace slug from Accounts. To prepare packages without a network connection, save `/connect/admetos-connect.html`. Operators can save `/connect/admetos-toolkit.html` for the decision map and local verification. Keep both downloads in the same release as the site.
+
+| Priority | Gap at the implementation handoff | What changed in the product | What proves it in production |
 | --- | --- | --- | --- |
-| 1 | The 27 public routes have a developer page but no path to install the global connection. The plugin builder lives in an engineering toolkit. | Make Connect a primary action. Use the same package builder in public setup and the signed-in workspace. | A first-time visitor can generate a working host archive without a terminal or secret. |
-| 2 | The signed-in app has no MCP route. Its home port and 12 other capabilities are marked pending. | Open on actual workspace activity, useful actions and native product destinations. Keep an unavailable provider out of active task controls. | No simulated approvals, runs, balances or authorizations appear if a product is unavailable. |
-| 3 | Product connections and AI client access are distinct. Users cannot tell where to select the current workspace, constrain a tool, or remove a client. | Bring setup and review into one journey. Send privileged actions to the workspace-scoped Accounts pages that enforce them. | An identifiable workspace and path to current grants, restrictions, keys, approvals and revocation exist before and after setup. |
-| 4 | Seven host layouts, optional guides and ticket mode require manual choices. | Offer host-specific instructions, OAuth resource, downloadable package, first safe prompt and capability browsing. Keep ticket material out of packages. | Every host uses the chosen slug. Ticketed setup requires the personal read path and never includes standard action guides. |
-| 5 | Site, workspace, Accounts and agent-facing views use unrelated presentation systems. | Replace legacy frames and controls with the Apollo foundation and Bencho interactions. Keep licensed private files out of public distribution. | Desktop, phone, keyboard and reduced motion work. Authorization and refusal paths still work without scripts. |
-| 6 | The marketing catalog is bigger than the set of services enabled through the gateway. | Separate built-in capabilities, independent product links and actual grants. | No product is presented as connected based on its presence in a directory. |
+| P0 | Client packaging lived in developer tools. | The public site, offline Connect and signed-in AI connections use the same renderer. A user can open the manifest, inspect skills, copy or save direct settings, download the ZIP and compare its digest. | The target host accepts the intended package and shows the correct server. The new client signs in with the expected issuer and callback. |
+| P0 | The workspace shell and several destinations relied on pending interfaces. | Home opens real activity and app destinations. Setup reviews name, optional agent and invitations. Apps lists actual installations and administrator choices. Drive, activity, integrations, members, billing, approvals and channels open their responsible services. | An empty workspace can add its first available app. A member sees permitted actions. A denied or unavailable service has a useful next step. |
+| P0 | People could not follow one path from installation to restricted access. | Accounts offers workspace selection, app effect review, per-client and agent controls, expiring grants, input limits, one-time reads, policy comparison and withdrawal. The signed-in app checks for a workspace mismatch. | A real user approves an eligible read, checks the resulting tools, revokes it and sees the next new request refused. Confirm an unrelated workspace cannot access the record. |
+| P0 | A product listing could be confused with an active connection. | The public directory distinguishes supported services from independent sites. Apps identifies installations. Product accounts, OAuth registrations, keys and agent grants are separate decisions. Operate and Company OS expose independent setup paths. | Each enabled service has a matching registration, listing, gateway route and approved installation. Independent product logins and destinations work. |
+| P1 | Users needed tool names and manual instructions to combine apps. | Six task guides, 125 named actions, provider filtering, command search, direct links and read-list previews lead to the chosen task. The public handoff passes a reviewed task or tool ID. Prompts and read arguments stay out of login URLs. | A permitted task completes using only its required apps. A blocked, paid or uncertain action stops for review. |
+| P1 | Critical journeys had unrelated visual systems. | [Apollo Design and Bencho](platform/docs/design/MAPPING.md) now cover the public site, app, access flows, Candor, MCP results and downloads. Sign-in and consent retain native forms. | Inspect a phone, keyboard and dark appearance in the actual host. Include refusal, expired access and recovery. |
+| P1 | Support started with an engineering reference. | `/docs/` now has searchable answers linked to actual destinations. Search is local. Users can reach help from the workspace and Connect. | A first-time user can recover a missing permission without pasting a credential into chat. |
 
-## Stop line
+## Scope and ownership
 
-Ship the product journeys above. No new benchmark programs, formal models, platform abstractions or provider protocols. Verification is limited to builds, representative browser journeys, the actual archives and critical access boundaries.
+The repository includes **eight built-in MCP services** with **125 catalog tools** across all grants. That breaks down into 55 reads, 38 writes, 22 external actions and 10 destructive actions. The gateway also has its own discovery and policy tools. Counts do not indicate what any particular connection can invoke. Current grants, role, application policy, provider access and deployment state decide that.
 
-## Operations still requiring live credentials
+| Service | Customer entry | Access owner |
+| --- | --- | --- |
+| Billing | Wallet, ledger, limits and payment review | Workspace owner or admin, Billing |
+| Candor | Evidence, trust editor, reviewer portal and questionnaires | Candor workspace and evidence owners |
+| Cards | Personal or workspace card vault and grants in Accounts | Card holder or workspace manager |
+| Collab | File and activity discussions, reactions and notifications | Underlying record and room membership |
+| Connections | Integrations, grants, Slack channel selection and per-provider tool lists | Connected account owner and workspace rules |
+| Drive | Files, folders, requests, recipient review and link revocation | File, workspace and share permissions |
+| Messaging | Channel verification, routing, quiet hours and approval preferences | Verified account and selected workspace agent |
+| Research | Research tools, app guide and handoff to Drive | Installed service, provider and applicable spending policy |
 
-The app and gateway need real client registrations, the D1 bindings must point to the intended production databases, and the configured Accounts, policy and product services must be reachable. A code push does not establish those facts. Use the existing release procedure before opening a tenant. Never translate a missing issuer, an unavailable policy service or an unverified independent app into an allow decision.
+Research runs through the assistant. Some actions use the authoritative Accounts or product page. Independent repositories, provider consoles and vendor marketplaces have their own releases. A registry theme or a link does not deploy a different application.
+
+## Launch in this order
+
+1. **Platform operations** – Confirm the target Cloudflare account, origins, TLS, recovery points and resource owners. Supply the 11 production D1 database IDs using environment-specific configuration. Keep preview databases separate. Apply the [existing migration order](platform/docs/runbooks/mcp.md#dependency-order) and verify the ledger. Keep production traffic closed.
+2. **Identity owner** – Configure Accounts operator identities, signing and session secrets, verified mail sender, enabled sign-in providers and the correct issuer. Register Web and the MCP gateway as confidential clients. Bind Web `CLIENT_ID`, gateway `MCP_CLIENT_ID` and their secrets in the release environment. Check callback URLs, audiences, cookie scope and the real workspace selector.
+3. **Product and policy owners** – Activate the data services, Accounts bindings and Govern policy connection. Review registrations and installations with the intended roles. Bind provider credentials only for approved integrations. Keep live payment actions disabled until the payment owner enables them. Follow the [enterprise deployment contract](platform/docs/runbooks/mcp.md#enterprise-deployment-contract).
+4. **Release owner** – Publish the workspace Worker with its built assets. Publish the root static build with its headers and both downloads. Confirm the chosen domain, installer addresses, legal operator details, support mailbox and owner-approved policy text. An application build or Git push alone cannot establish these facts.
+5. **Workspace owner** – Admit one restricted workspace. Start with a personal read, inspect current permissions, verify the matching receipt, then disconnect and confirm denial. Exercise a declined approval, an unavailable provider and a charged action preview without sending money. Confirm that no credential appears in browser logs or package contents.
+6. **Client administrators** – Compare the specific ZIP with an independently trusted build. Validate or upload it in each approved host and verify registration, tool confirmation, cancellation and reconnection. Record which clients support DPoP and the ticket profile. Release hosts separately. Do not relax a workspace rule to make an incompatible host work.
+
+**Hold the release** for a wrong workspace, a missing policy decision, an unexpected tool, an unreviewed callback, a failing revocation or an unexplained charge. Close the affected route, revoke exposed credentials, preserve the audit record and reconcile in-flight work at the provider. Revert to the last compatible Worker and static build using the [operator runbook](platform/docs/runbooks/mcp.md). Never repeat a write to find out if it succeeded.
+
+## Local evidence and limits
+
+- The root build from a clean tracked tree emitted 37 site routes plus two self-contained HTML downloads. Browser checks covered desktop, mobile, dark appearance, login handoffs and offline use. The five direct settings files saved from Connect matched their counterparts in the complete kit byte for byte.
+- Seven client packages and the complete kit were generated locally for a sample workspace. The standard Drive and Collab selection included seven shared skills and both guides. A guarded Gemini package exposed the single ticket skill and the four guarded tools in its configuration.
+- All 13 application Workers packaged through local Wrangler dry runs. The workspace, Accounts, Candor, gateway and embedded results view were checked through their existing builds and local surfaces. Browser walkthroughs of protected views used sample data. No real customer grants, messages, billable operations, production records or external reviews were created.
+- Older checks that assert the removed visual design are outside this implementation pass. The old tuning panel is absent from the product. Remaining reference values live with historical fixtures. This handoff makes no claim of a new full-suite run, a production load result or external certification.
+
+## Why these choices
+
+| Choice | Reason |
+| --- | --- |
+| Share the renderer, isolate the client formats | The user sees the same settings that ship. Each host still receives its own supported layout. |
+| Keep Accounts authoritative | A UI toggle, downloaded file or assistant cannot approve itself or bypass a membership check. |
+| Carry only known navigation choices | A shared URL cannot inject an alternate issuer, custom server, credential or proposed tool input. |
+| Distinguish discovery from execution | A tool search can explain impact and requirements without calling a product or spending money. |
+| Keep the design source private | The public tree ships licensed Orbit adaptations and free MIT Bencho components. Restricted gallery files and commercial sources stay in the design repository. |
+| Use the existing protocol and service contracts | Close the gap between available capabilities and usable screens before adding more platform surface. |
+
+The [MCP decision map](platform/docs/mcp.md) covers decisions D1–D1964. [Application onboarding](platform/docs/specs/mcp-product-guide.md), [user permissions](platform/docs/specs/mcp-permissions.md), [package formats](platform/integrations/mcp/README.md) and [the product design standard](platform/docs/design/STANDARD.md) describe the maintained contracts.

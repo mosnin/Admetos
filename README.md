@@ -18,6 +18,7 @@ Open the local preview at `/connect/` or open `dist/connect/admetos-connect.html
 
 | Destination | What you can do |
 | --- | --- |
+| `/docs/` | Find setup steps, permission recovery and direct product destinations. The search runs locally. |
 | `/products/` | Explore the eight built-in services and follow the separate product links. Check actual installations in the workspace. |
 | `/connect/?view=tasks` | Choose a cross-app task. Review the steps, required apps and any cost, then add its guides to a client. |
 | `/connect/?view=tools` | Filter 125 catalog entries by app, service and effect. Prepare a restricted read list for review in Accounts. |
