@@ -59,6 +59,12 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
       text(chunk) { if (chunk.text.trim() === "Sign in") chunk.replace("Dashboard"); },
     }).transform(page);
   }
+  // The web session and Accounts share an origin here. End both sessions
+  // when signing out from an Accounts page after visiting the dashboard.
+  const hasWebSession = /(?:^|;\s*)__Host-admetos=[^;]+/.test(request.headers.get("cookie") ?? "");
+  if (p === "/logout" && request.method === "POST" && env.DASHBOARD_READY === "true" && env.WEB && hasWebSession) {
+    return env.WEB.fetch(new Request(origin + "/auth/logout", request));
+  }
   if (web.test(p)) {
     // Preserve the native directory, product detail (including Poggle), agent
     // directory and governance pages on both sides of the rollout.
@@ -84,6 +90,11 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
       const suffix = p.slice("/dashboard".length);
       if (suffix.startsWith("//")) return closed(400);
       if (/^\/(assets\/|brand-mark-96\.png$)/.test(suffix)) return env.WEB.fetch(new Request(origin + suffix, { method: request.method }));
+      // Skip loading the signed-in client for a first visit. The Web worker
+      // validates the return path and authenticates every session as usual.
+      if (request.method === "GET" && !hasWebSession) {
+        return go("/auth/login?return_to=" + encodeURIComponent((suffix || "/") + url.search));
+      }
       return env.WEB.fetch(new Request(origin + "/", { method: request.method }));
     }
     return env.WEB.fetch(request);

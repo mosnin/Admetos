@@ -11,6 +11,7 @@ import { identity, workspacePage } from './lib/dashboard'
 import { Empty, ErrorState } from './components/ui'
 import { chunk } from './lib/chunk'
 import { useResource } from './lib/data'
+import { CollabRoot, type ConnectCollab } from './lib/collab'
 import { accountsUrl, destinationFor, safeReturnPath } from './lib/links'
 import { Shell, useShell } from './shell'
 import { GroupSkeleton } from './components/group-list'
@@ -260,7 +261,7 @@ function WorkspaceDocument({
 }
 
 // Public file requests never mount the authenticated shell.
-export function App() {
+export function App({ connect }: { connect?: ConnectCollab }) {
   const location = useLocation()
   if (location.pathname.startsWith('/r/'))
     return (
@@ -278,10 +279,10 @@ export function App() {
         </Routes>
       </Suspense>
     )
-  return <SignedIn />
+  return <SignedIn connect={connect} />
 }
 
-function SignedIn() {
+function SignedIn({ connect }: { connect?: ConnectCollab | undefined }) {
   const location = useLocation()
   const viewer = useResource('viewer', (c) => c.viewer())
   const signedOut = viewer.error?.code === 'unauthenticated'
@@ -344,7 +345,7 @@ function SignedIn() {
     )
   const admin = viewer.data.workspace.role !== 'member'
   const query = new URLSearchParams(location.search)
-  return (
+  const dashboard = (
     <Shell viewer={viewer.data}>
       <Suspense fallback={<ScreenLoading />}>
         <Routes>
@@ -437,5 +438,11 @@ function SignedIn() {
         </Routes>
       </Suspense>
     </Shell>
+  )
+  if (!connect || services?.collab === false) return dashboard
+  return (
+    <CollabRoot connect={connect} person={viewer.data.person}>
+      {dashboard}
+    </CollabRoot>
   )
 }

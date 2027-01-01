@@ -1,6 +1,5 @@
 import { type ReactNode, Fragment, createElement } from 'react'
 import { Prose } from '@apollo/src/components/docs/Section'
-import { RadioGroup, RadioGroupItem } from '@orbit/ui/components/ui/radio-group'
 import {
   Accordion,
   AccordionContent,
@@ -153,42 +152,30 @@ function Choices({
   const [value, choose] = useState(radios.find((item) => item.checked)?.value)
   const title = label(group.querySelector('legend'))
   const scopes = group.nextElementSibling
+  const name = radios[0].name
+  const options = radios.map((item) => {
+    const container = item.closest('label')
+    return {
+      value: item.value,
+      label: label(container?.querySelector('.ui-row-title') ?? container),
+      description: label(container?.querySelector('.ui-row-meta') ?? null),
+      disabled: item.disabled,
+    }
+  })
   return (
     <Prose>
-      <Text>{title}</Text>
-      <RadioGroup
-        name={radios[0].name}
+      <Select
+        label={title}
+        name={name}
         value={value}
-        onValueChange={choose}
-        aria-label={title}
-        required={radios.some((r) => r.required)}
-      >
-        {radios.map((item) => {
-          const container = item.closest('label')
-          const name = label(
-            container?.querySelector('.ui-row-title') ?? container,
-          )
-          const hint = label(container?.querySelector('.ui-row-meta') ?? null)
-          return (
-            <label key={item.value}>
-              <RadioGroupItem
-                value={item.value}
-                id={item.id || undefined}
-                disabled={item.disabled}
-                aria-label={name}
-              />
-              <Text as="span">{name}</Text>
-              {hint && (
-                <Text as="span" color="supporting">
-                  {' '}
-                  {hint}
-                </Text>
-              )}
-            </label>
-          )
-        })}
-      </RadioGroup>
-      {value === 'custom' && scopes?.id === 'custom-scopes' && parts(scopes)}
+        options={options}
+        onChange={choose}
+        required
+      />
+      {name === 'preset' &&
+        value === 'custom' &&
+        scopes?.id === 'custom-scopes' &&
+        parts(scopes)}
     </Prose>
   )
 }
@@ -337,6 +324,22 @@ export function control(node: Node): ReactNode {
   if (tag === 'th') return <TableHead {...attrs}>{body}</TableHead>
   if (tag === 'td') return <TableCell {...attrs}>{body}</TableCell>
   if (el instanceof HTMLButtonElement) {
+    if (
+      el.type === 'submit' &&
+      !el.name &&
+      document.body.dataset.layout === 'console'
+    ) {
+      return (
+        <Button
+          asChild
+          variant={
+            el.hasAttribute('data-destructive') ? 'destructive' : 'default'
+          }
+        >
+          <input {...attrs} type="submit" value={label(el)} />
+        </Button>
+      )
+    }
     return (
       <Button
         {...attrs}

@@ -47,6 +47,7 @@ function keyRow(k: AccessKey, workspaces: Map<string, KeyWorkspace>, now: number
 export function accessKeysPage(
   opts: {
     keys: AccessKey[];
+    person?: {name:string; email:string};
     mcpOrigin?:string;
     selected?: string | undefined;
     workspaces: KeyWorkspace[];
@@ -128,7 +129,7 @@ ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, options
       bodyHtml: `${opts.error ? callout(esc(opts.error), "bad") : ""}${minted}${picker}${opts.minted ? "" : connection}${list}${opts.workspaces.length ? form : ""}`,
     }),
     status,
-    { layout: "console", current:"key", ...(opts.selected ? {workspace:opts.selected} : {}) },
+    { layout: "console", current:"key", ...(selected ? {workspace:selected.slug,workspaceName:selected.name} : {}), ...(opts.person ? {person:opts.person} : {}) },
   );
 }
 

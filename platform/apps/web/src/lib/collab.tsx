@@ -15,9 +15,9 @@ export function CollabProvider({ port, children }: { port: CollabPort | null; ch
  * Resolves the port once the signed-in person is known: `connect` answers the port, or null when collab is
  * off. Until then, and when it is off, children render with no port.
  */
-export function CollabRoot({ connect, children }: { connect: (me: { id: string; name: string }) => Promise<CollabPort | null>; children: ReactNode }) {
-  const viewer = useResource("viewer", (c) => c.viewer());
-  const person = viewer.data?.services?.collab===false ? undefined : viewer.data?.person;
+type Participant = { id: string; name: string };
+export type ConnectCollab = (me: Participant) => Promise<CollabPort | null>;
+export function CollabRoot({ connect, person, children }: { connect: ConnectCollab; person: Participant; children: ReactNode }) {
   const [session, setPort] = useState<{id:string; port:CollabPort|null} | null>(null);
   const port=person&&session?.id===person.id?session.port:null;
   useEffect(() => {

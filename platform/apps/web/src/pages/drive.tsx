@@ -1894,14 +1894,12 @@ function Activity({ target }: { target: string | null }) {
                   size="sm"
                   variant="ghost"
                   onClick={() =>
-                    void client
-                      .driveActivity(target, cursor)
-                      .then((p) =>
-                        setMore({
-                          items: [...(more?.items ?? []), ...p.items],
-                          cursor: p.cursor,
-                        }),
-                      )
+                    void client.driveActivity(target, cursor).then((p) =>
+                      setMore({
+                        items: [...(more?.items ?? []), ...p.items],
+                        cursor: p.cursor,
+                      }),
+                    )
                   }
                 >
                   Older

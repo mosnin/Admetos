@@ -9,7 +9,7 @@ const copy = new Map([
     'One workspace for people and agents',
   ],
   ['Try the sandbox', 'Open workspace'],
-  ['/guides/sandbox', '/dashboard'],
+  ['/guides/sandbox', 'https://admetos.si/dashboard'],
   ['Design checklist', 'Browse products'],
   ['/guides/checklist', '/products/'],
   ['Principles', 'Your workspace'],

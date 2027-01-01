@@ -1520,7 +1520,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const requested = c.req.query("org");
     const product = c.req.param("product");
     if (product && requested === undefined && spaces.length > 1 && !url.searchParams.has("view")) {
-      return chooseProductWorkspace(db, product, spaces, isPlatformOwner(options.operators, user.id));
+      return chooseProductWorkspace(db, product, spaces, isPlatformOwner(options.operators, user.id), user);
     }
     const space = requested === undefined ? spaces[0] : spaces.find(s => s.slug === requested);
     if (!space) return requested === undefined ? seeOther("/dashboard/workspaces", []) : forbiddenPage(NOT_MEMBER);
@@ -1546,7 +1546,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (mode === "export") return downloadBox(data);
       return pogglePage(data, space.slug, url.searchParams);
     }
-    const common = { space, owner, manager, picker, db, hasPoggle: !!poggle };
+    const common = { space, owner, person: user, manager, picker, db, hasPoggle: !!poggle };
     if (url.pathname.startsWith("/dashboard/products")) {
       if (product && options.operators && isOperator(options.operators, user.id)) {
         const signInSetup = signInApps.some(app => app.id === product)
@@ -1844,7 +1844,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // ---- console: your account, your orgs and the people and apps in them (members.ts)
 
-  app.get("/", async (c) => {
+  // The public apex maps /account to /. A standalone Accounts issuer also serves the same link.
+  app.on("GET", ["/", "/account", "/account/"], async (c) => {
     const session = await sessionUser(c);
     if (!session) return c.redirect("/login", 302);
     if (!session.user.emailVerified) return c.redirect("/verify?next=%2F", 302);
@@ -1887,6 +1888,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         eraseBlockers: await eraseBlockers(db, session.user.id),
         cards: Boolean(options.cards),
         ...(about === "erase" ? { eraseError: true } : {}),
+        ...(c.req.method === "GET" && c.req.query("sign_in") === "cancelled"
+          ? { notice: "Sign-in cancelled. No new access was granted." } : {}),
         ...(error ? { error } : {}),
       },
       status,
@@ -2040,14 +2043,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // ---- MCP access keys (access-keys.ts, ADR 0059): for AI clients that take only a pasted key
 
-  async function renderAccessKeys(user: { id: string }, extra: { selected?: string | undefined; minted?: { key: string; name: string; slug: string }; error?: string } = {}, status = 200) {
+  async function renderAccessKeys(user: { id: string; name: string; email: string }, extra: { selected?: string | undefined; minted?: { key: string; name: string; slug: string }; error?: string } = {}, status = 200) {
     const db = (await auth.$context).adapter;
     const workspaces = [];
     for (const o of await listUserOrgs(db, user.id)) {
       if (await findOrgClaim(db, o.id, user.id)) workspaces.push({ id: o.id, slug: o.slug, name: o.name, personal: o.personal });
     }
     if (extra.selected !== undefined && !workspaces.some(w => w.slug === extra.selected)) return forbiddenPage(NOT_MEMBER);
-    return accessKeysPage({ keys: await listAccessKeys(auth.security.db, user.id), workspaces, mcpOrigin, ...extra }, status);
+    return accessKeysPage({ person:user, keys: await listAccessKeys(auth.security.db, user.id), workspaces, mcpOrigin, ...extra }, status);
   }
 
   app.get("/mcp-keys", async (c) => {

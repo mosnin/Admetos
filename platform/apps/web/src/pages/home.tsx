@@ -57,12 +57,11 @@ export function HomePage() {
             />
           )
         }
-        const products = Array.from(
-          new Set([
-            ...(state.directory ?? []).map((item) => item.id),
-            ...state.products,
-          ]),
-        ).map((id) => {
+        // Only the publisher catalog belongs in the verified product grid.
+        const ids =
+          state.directory?.map((product) => product.id) ??
+          state.products.filter((id) => brands.some((brand) => brand.id === id))
+        const products = ids.map((id) => {
           const item = state.directory?.find((p) => p.id === id)
           const brand = brands.find((b) => b.id === id)
           return {
@@ -81,6 +80,15 @@ export function HomePage() {
             subtitle={'Review access for ' + ws.name + '.'}
             learn={directory}
             embedded
+          />
+        ) : state.products.length ? (
+          <EmptyState
+            title="Connected apps"
+            action={
+              <Action href={directory + '&category=connected'}>
+                Manage connected apps
+              </Action>
+            }
           />
         ) : (
           <EmptyState

@@ -7,7 +7,6 @@ import { httpTransport, probeCollab } from './client/collab'
 import { liveFeed, sseConnector, workerStreamUrl } from './client/collab-live'
 import { composeClient } from './client/port'
 import { streamFeed } from './client/realtime'
-import { CollabRoot } from './lib/collab'
 import { DataProvider } from './lib/data'
 // A document stays in one authorization. Another tab can change the shared
 // browser session. Never replay the old tab's action in the next workspace.
@@ -50,13 +49,7 @@ mount(
     }
   >
     <DataProvider client={client} feed={publicRequest ? undefined : feed}>
-      {publicRequest ? (
-        <App />
-      ) : (
-        <CollabRoot connect={connectCollab}>
-          <App />
-        </CollabRoot>
-      )}
+      <App connect={connectCollab} />
     </DataProvider>
   </BrowserRouter>,
 )

@@ -8,6 +8,7 @@ import { esc } from "./pages.js";
 import { emptyState, panel, primaryLink, row, rows, segmented, stateWord, view } from "./ui.js";
 
 export interface WorkspaceView {
+  person?: { name: string; email: string };
   db: Db;
   space: { id:string; name:string; slug:string; personal:boolean };
   owner:boolean;
@@ -30,7 +31,7 @@ export function productPath(id:string, slug:string) {
 }
 
 // A public link has no workspace. Ask before choosing which workspace to open.
-export async function chooseProductWorkspace(db:Db, id:string, spaces:WorkspaceView["space"][], owner:boolean) {
+export async function chooseProductWorkspace(db:Db, id:string, spaces:WorkspaceView["space"][], owner:boolean, person?: WorkspaceView["person"]) {
   const product = catalog.find(p => p.id === id);
   if (!product) return shell("Products",emptyState("Product not found",primaryLink("All products","/dashboard/products")),{owner,status:404});
   const active = await db.findMany<{organizationId:string}>({
@@ -52,7 +53,7 @@ export async function chooseProductWorkspace(db:Db, id:string, spaces:WorkspaceV
     title:product.name,answer:"Choose a workspace to open the product or review its permissions.",stack:true,
     back:{label:"Products",href:"/dashboard/products"},
     bodyHtml:panel({id:"spaces",label:"Your workspaces",bodyHtml:rows(choices.join(""))}),
-  }),{owner,current:"products"});
+  }),{owner,current:"products",...(person ? {person} : {})});
 }
 
 /** Only an installed first-party Scalar can receive a workspace hint. The
@@ -75,7 +76,7 @@ async function scalarLinks(db:Db, space:WorkspaceView["space"], installed:boolea
   return {launch,details};
 }
 
-export async function productPage({ db, space, owner, manager, picker, hasPoggle, signInSetup }: WorkspaceView, id?:string, category?:string) {
+export async function productPage({ db, space, owner, person, manager, picker, hasPoggle, signInSetup }: WorkspaceView, id?:string, category?:string) {
   const installed = await listInstallations(db,space.id);
   const active = new Map(installed.map(i => [i.appId,i]));
   const org = encodeURIComponent(space.slug);
@@ -83,7 +84,7 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
   const back = base + "?org=" + org;
   const accessLabel = manager ? "Manage access" : "View access";
   const manage = "/orgs/" + org + "#apps";
-  const options = { owner, current:"products", org:space.slug, orgName:space.name };
+  const options = { owner, current:"products", org:space.slug, orgName:space.name, ...(person ? {person} : {}) };
   if (id) {
     const product = catalog.find(p => p.id === id);
     if (!product) return shell("Products",emptyState("Product not found",primaryLink("All products",back)),{ ...options, status:404 });

@@ -112,11 +112,24 @@ export function Shell({
     },
   ]
 
-  const connected = (setup.data?.products ?? []).map((id) => ({
-    name: appName(id),
-    href: productPage(ws.slug, id),
-  }))
+  const products = setup.data?.products ?? []
+  const directory = setup.data?.directory
+  const connected = products
+    .filter((id) => !directory || directory.some((p) => p.id === id))
+    .map((id) => ({
+      name: directory?.find((p) => p.id === id)?.name ?? appName(id),
+      href: productPage(ws.slug, id),
+    }))
   const pages = areas.flatMap((group) => group.items)
+  if (connected.length < products.length)
+    pages.push(
+      entry(
+        'Other connected apps',
+        WorkspacePlug,
+        accountsUrl(ws, 'members') + '#apps',
+        true,
+      ),
+    )
   const active = pages.find(
     (p) => !p.external && p.href === location.pathname,
   )?.label
