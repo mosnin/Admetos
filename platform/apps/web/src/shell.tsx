@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import {
   Activity, ArrowLeftRight, ArrowUpRight, Blocks, Bot, Command, Folder,
@@ -8,13 +8,13 @@ import {
 import { Avatar } from "./apollo/components/Avatar";
 import GlassDock from "./apollo/bencho/dock";
 import type { SetupState, Viewer } from "./client/types";
-import { SearchDialog } from "./components/search-dialog";
 import { useOnline } from "./lib/data";
 import { ISSUER } from "./lib/links";
 import { ShellContext, useShell } from "./lib/shell-context";
 import { isDark, setSidebarFolded, sidebarFolded, toggleTheme } from "./lib/theme";
 
 export { useShell };
+const SearchDialog = lazy(() => import("./components/search-dialog").then(m => ({ default: m.SearchDialog })));
 
 export interface Destination {
   to: string;
@@ -58,6 +58,7 @@ export function Shell({ viewer, setup, children }: { viewer: Viewer; setup: Setu
   ];
   const places = [
     ...sections.flatMap(s => s.destinations),
+    { to: "/mcp?view=tasks", label: "Plan a task", icon: Blocks },
     { to: "/mcp?view=tools", label: "Tool directory", icon: Search },
     { to: "/mcp?view=access", label: "Assistant permissions", icon: ShieldCheck },
     ...(canEdit ? [{ to: "/welcome", label: "Workspace setup", icon: Blocks }] : []),
@@ -159,7 +160,7 @@ export function Shell({ viewer, setup, children }: { viewer: Viewer; setup: Setu
         <GlassDock active={location.pathname} items={dock} onSelect={select} lift={6} magnify={1.22}/>
       </div>
     </div>
-    <SearchDialog open={search} onClose={() => showSearch(false)} places={places}
-      agents={(setup.principals ?? []).filter(a => !a.revoked)}/>
+    {search && <Suspense fallback={<div role="status" className="drive-status">Opening search…</div>}><SearchDialog open onClose={() => showSearch(false)} places={places}
+      agents={(setup.principals ?? []).filter(a => !a.revoked)}/></Suspense>}
   </ShellContext.Provider>;
 }

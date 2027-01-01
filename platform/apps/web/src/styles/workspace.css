@@ -196,3 +196,7 @@
 .setup-form [data-orbit-bencho=liq-toggle] .liq-sw:not([aria-checked=true]) {
   background-color: var(--orbit-edge);
 }
+.workspace-search [role=option] > svg { flex: none; }
+.workspace-search [role=option] > span { font-weight: 510; color: var(--orbit-ink); }
+.workspace-search [role=option] small { display: block; margin-top: 3px; font-size: 12px; font-weight: 425; color: var(--orbit-secondary); }
+.workspace-search [role=option][aria-selected=true] > svg:first-child { color: var(--orbit-accent); }

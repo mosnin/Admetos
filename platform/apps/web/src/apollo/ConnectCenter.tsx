@@ -15,7 +15,7 @@ const TaskGuide = lazy(() => import("./TaskGuide"));
 const ToolPicker = lazy(() => import("./ToolPicker"));
 type Workspace = { slug: string; name: string; role: "member" | "admin" | "owner" };
 type Destination = { base: string; issuer: string };
-type Props = { offline?: boolean; initialGuides?: string[]; initialProfile?: string | null; installed?: string[]; task?: string | null; target?: Destination; workspace?: Workspace; client?: string | null; entry?: string | null; app?: string | null };
+type Props = { tool?: string | null; offline?: boolean; initialGuides?: string[]; initialProfile?: string | null; installed?: string[]; task?: string | null; target?: Destination; workspace?: Workspace; client?: string | null; entry?: string | null; app?: string | null };
 type Tab = "install" | "tasks" | "tools" | "access";
 const sections = [
   ["install", "Set up"], ["tasks", "Tasks"], ["tools", "Tools"], ["access", "Access"],
@@ -134,7 +134,7 @@ function Verify({ profile, slug, issuer }: { issuer: string; profile: Profile; s
   </section>;
 }
 
-export function ConnectCenter({ workspace, client, entry, app, task, installed, offline = false, initialGuides = [], initialProfile, target = { base: gateway.slice(0, -1), issuer: accountOrigin } }: Props) {
+export function ConnectCenter({ workspace, client, entry, app, task, tool, installed, offline = false, initialGuides = [], initialProfile, target = { base: gateway.slice(0, -1), issuer: accountOrigin } }: Props) {
   const [tab, chooseTab] = useState<Tab>(entry === "tasks" || entry === "tools" || entry === "access" ? entry : "install");
   const [host, chooseHost] = useState<Host>(() => initialHost(client ?? null));
   const [profile, chooseProfile] = useState<Profile>(initialProfile === "ticketed" ? "ticketed" : "standard");
@@ -266,7 +266,7 @@ export function ConnectCenter({ workspace, client, entry, app, task, installed, 
     </div>}
     {browsed && <div hidden={tab !== "tools"}>
       <Suspense fallback={<p role="status">Opening the tool directory…</p>}>
-        <ToolPicker installed={installed} issuer={target.issuer} slug={slug} role={workspace?.role} initialApp={app}/>
+        <ToolPicker initialTool={tool} installed={installed} issuer={target.issuer} slug={slug} role={workspace?.role} initialApp={app}/>
       </Suspense>
     </div>}
     <div hidden={tab !== "access"} className="connect-columns">

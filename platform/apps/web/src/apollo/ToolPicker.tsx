@@ -34,10 +34,10 @@ function makeList(rows: Tool[], who: Target) {
   }
 }
 
-export default function ToolPicker({ slug, role, initialApp, issuer, installed }: { installed?: string[]; slug: string; issuer: string; initialApp?: string | null; role?: Exclude<Target, "agent"> }) {
+export default function ToolPicker({ slug, role, initialApp, issuer, installed, initialTool }: { initialTool?: string | null; installed?: string[]; slug: string; issuer: string; initialApp?: string | null; role?: Exclude<Target, "agent"> }) {
   const [who, target] = useState<Target>(role || "member");
   const [selected, choose] = useState<string[]>([]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => inventory.tools.find(t => t.name === initialTool && (!initialApp || t.id === initialApp))?.name ?? "");
   const [app, setApp] = useState<string>(() => products.find(([id]) => id === initialApp)?.[0] || "");
   const [effect, setEffect] = useState("");
   const [onlyReads, toggleReads] = useState(false);
@@ -59,7 +59,8 @@ export default function ToolPicker({ slug, role, initialApp, issuer, installed }
   const words = query.trim().toLowerCase().split(/\s+/);
   const visible = inventory.tools.filter(t =>
     (!app || t.id === app) && (!effect || t.effect === effect) &&
-    (!onlyInstalled || hasApp(t)) && (!onlyReads || (eligible(t, who) && hasApp(t))) && words.every(w => field(t).includes(w)));
+    (!onlyInstalled || hasApp(t)) && (!onlyReads || (eligible(t, who) && hasApp(t))) &&
+    (query && query === initialTool ? t.name === initialTool : words.every(w => field(t).includes(w))));
   function clearFilters() {
     setQuery(""); setEffect(""); setApp(""); restrict(false); toggleReads(false); more(16);
   }
@@ -117,7 +118,7 @@ export default function ToolPicker({ slug, role, initialApp, issuer, installed }
             {t.extra.includes("credential") && <small data-effect="destructive">Returns a credential</small>}
           </div>
           <div>
-            <details>
+            <details open={initialTool === t.name || undefined}>
               <summary><ChevronDown size={14}/><span>{title(t)}<code>{t.name}</code></span></summary>
               <p>Requires {t.scopes.join(" + ")}<br/>Audience · {t.audiences.join(", ")}<br/>
                 {t.output === "untrusted" ? "Treat returned content as untrusted." : "Check the source of any returned data."}

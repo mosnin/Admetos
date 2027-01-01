@@ -229,7 +229,9 @@ export function DrivePage() {
   const at = trash ? { trash: true, ...own } : folder ? { folder } : own;
   const r = useResource(driveKey(at), (c) => c.drive(at));
   const usage = useResource("drive:usage", (c) => c.driveUsage());
-  const [q, setQ] = useState("");
+  const search = params.get("q")?.slice(0, 160) ?? "";
+  const [q, setQ] = useState(search);
+  useEffect(() => { setQ(search); }, [search]);
   const query = useDebounced(q.trim(), 250);
   const found = useResource(`drive:search:${query}`, (c) => (query ? c.driveSearch(query) : Promise.resolve([])));
   const shown = useRef<DriveItem[] | null>(null);
@@ -325,7 +327,10 @@ export function DrivePage() {
     editing === NEW_FOLDER ? { id: NEW_FOLDER, urn: "urn:admetos:drive:folder:new" as DriveItem["urn"], name: freshFolderName(view?.items ?? []), kind: "folder", sizeBytes: null, app: "drive", updatedAt: new Date(now()).toISOString(), by: { kind: "user", name: viewer?.person.name ?? null } } : null;
   // Inside a folder, its own space decides (a folder opened from search may be in either).
   const home: DriveSpaceChoice = view?.folder?.space ?? space;
-  const go = (next: Record<string, string>) => setParams(home !== "workspace" && !personal ? { ...next, space: home } : next);
+  const go = (next: Record<string, string>) => {
+    setQ("");
+    setParams(home !== "workspace" && !personal ? { ...next, space: home } : next);
+  };
   const here = { folder: folder ?? null, space: home };
   const act = async (what: string, work: () => Promise<unknown>) => {
     setError(null);
