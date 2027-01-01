@@ -140,6 +140,6 @@ export function walletPage(opts: { org: { slug: string; name: string }; connecte
       bodyHtml: body,
     }),
     200,
-    { layout: "console" },
+    { layout: "console", workspace: opts.org.slug, workspaceName: opts.org.name, current: "team" },
   );
 }

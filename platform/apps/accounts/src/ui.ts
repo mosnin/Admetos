@@ -83,7 +83,7 @@ export function section(label: string, bodyHtml: string, o: { id?: string; note?
 /** A group of rows: collapsible without script, its header sticky while its rows scroll by. */
 export function group(o: { label: string; count?: number | string; open?: boolean; rowsHtml: string; tone?: Tone }): string {
   const count = o.count === undefined ? "" : `<span class="ui-count">${esc(String(o.count))}</span>`;
-  return `<details class="ui-grp"${o.open === false ? "" : " open"}><summary class="ui-gh"${o.tone && o.tone !== "neutral" ? ` data-tone="${o.tone}"` : ""}><span class="ui-chev" aria-hidden="true"></span><span>${esc(o.label)}</span>${count}</summary><ul class="ui-rows" role="list">${o.rowsHtml}</ul></details>`;
+  return `<details class="ui-grp"${o.open === false ? "" : " open"}><summary class="ui-gh"${o.tone && o.tone !== "neutral" ? ` data-tone="${o.tone}"` : ""}><span class="ui-chev" aria-hidden="true"></span><span>${esc(o.label)}</span> ${count}</summary><ul class="ui-rows" role="list">${o.rowsHtml}</ul></details>`;
 }
 
 /** Rows outside a group: one list in the card. */
@@ -112,8 +112,8 @@ export function row(o: {
 }): string {
   const title = o.titleHtml ?? esc(o.title);
   const main = o.href ? `<a class="ui-row-link" href="${esc(o.href)}"${o.selected ? ' aria-current="true"' : ""}>${title}</a>` : `<span class="ui-row-title">${title}</span>`;
-  const meta = o.metaHtml?.filter(Boolean).length ? `<span class="ui-row-meta">${o.metaHtml.filter(Boolean).join(" · ")}</span>` : "";
-  return `<li class="ui-row"${o.selected ? " data-selected" : ""}${o.tone && o.tone !== "neutral" ? ` data-tone="${o.tone}"` : ""}${o.attrs ? ` ${o.attrs}` : ""}><span class="ui-row-main">${main}${meta}</span>${o.valueHtml ? `<span class="ui-row-val">${o.valueHtml}</span>` : ""}${o.actionsHtml ? `<span class="ui-row-act">${o.actionsHtml}</span>` : ""}</li>`;
+  const meta = o.metaHtml?.filter(Boolean).length ? ` <span class="ui-row-meta">${o.metaHtml.filter(Boolean).join(" · ")}</span>` : "";
+  return `<li class="ui-row"${o.selected ? " data-selected" : ""}${o.tone && o.tone !== "neutral" ? ` data-tone="${o.tone}"` : ""}${o.attrs ? ` ${o.attrs}` : ""}><span class="ui-row-main">${main}${meta}</span>${o.valueHtml ? ` <span class="ui-row-val">${o.valueHtml}</span>` : ""}${o.actionsHtml ? ` <span class="ui-row-act">${o.actionsHtml}</span>` : ""}</li>`;
 }
 
 /** A state, said as a word and toned. Never a dot. */
@@ -136,7 +136,7 @@ export function kpis(items: readonly { label: string; value: string; note?: stri
   return `<dl class="ui-kpis">${items
     .map((k) => {
       const value = k.href ? `<a href="${esc(k.href)}">${esc(k.value)}</a>` : esc(k.value);
-      return `<div class="ui-kpi"${k.tone && k.tone !== "neutral" ? ` data-tone="${k.tone}"` : ""}><dt>${esc(k.label)}</dt><dd><span class="ui-kpi-v">${value}</span>${k.note ? `<small>${esc(k.note)}</small>` : ""}${k.meterHtml ?? ""}</dd></div>`;
+      return `<div class="ui-kpi"${k.tone && k.tone !== "neutral" ? ` data-tone="${k.tone}"` : ""}><dt>${esc(k.label)}</dt><dd><span class="ui-kpi-v">${value}</span>${k.note ? ` <small>${esc(k.note)}</small>` : ""}${k.meterHtml ? ` ${k.meterHtml}` : ""}</dd></div>`;
     })
     .join("")}</dl>`;
 }
@@ -148,12 +148,12 @@ export function facts(items: readonly { label: string; valueHtml: string }[], la
 
 /** Steps in the order they happened. Each says when and how it ended. */
 export function timeline(items: readonly { title: string; timeHtml?: string; stateHtml?: string; detailHtml?: string; tone?: Tone }[], label: string): string {
-  return `<ol class="ui-tl" aria-label="${esc(label)}">${items
-    .map(
-      (s) =>
-        `<li class="ui-tl-step"${s.tone && s.tone !== "neutral" ? ` data-tone="${s.tone}"` : ""}><span class="ui-tl-mark" aria-hidden="true"></span><span class="ui-tl-body"><span class="ui-tl-head"><span class="ui-tl-title">${esc(s.title)}</span>${s.stateHtml ?? ""}${s.timeHtml ? `<span class="ui-tl-time">${s.timeHtml}</span>` : ""}</span>${s.detailHtml ? `<span class="ui-tl-detail">${s.detailHtml}</span>` : ""}</span></li>`,
-    )
-    .join("")}</ol>`;
+  return `<ol aria-label="${esc(label)}">${items.map((step) => row({
+    title: step.title,
+    metaHtml: [step.timeHtml ?? "", step.detailHtml ?? ""],
+    ...(step.stateHtml ? { valueHtml: step.stateHtml } : {}),
+    ...(step.tone ? { tone: step.tone } : {}),
+  })).join("")}</ol>`;
 }
 
 /** Labelled distribution for the workspace. */
@@ -163,7 +163,7 @@ export function bars(parts: readonly { label: string; value: number; display?: s
   const pct = (v: number) => Math.round((Math.max(0, v) / total) * 100);
   return `<div><ul aria-label="${esc(label)}" class="ui-list" role="list">${parts
     .filter((p) => p.value > 0)
-    .map((p, i) => `<li data-i="${i % 6}"><span class="ui-key" aria-hidden="true"></span><span>${esc(p.label)}</span><span class="ui-fig">${esc(p.display ?? String(p.value))}</span><small>${pct(p.value)}%</small></li>`)
+    .map((p, i) => `<li data-i="${i % 6}"><span>${esc(p.label)}</span> <span class="ui-fig">${esc(p.display ?? String(p.value))}</span> <small>(${pct(p.value)}%)</small></li>`)
     .join("")}</ul></div>`;
 }
 

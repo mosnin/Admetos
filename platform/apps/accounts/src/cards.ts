@@ -104,6 +104,7 @@ const STATUS_TONE: Record<PaymentStatus, Tone> = {
 export function cardsPage(
   opts: {
     title: string;
+    org?: { slug: string; name: string };
     base: string;
     /** Above the title: the way back. */
     back: { href: string; label: string };
@@ -189,7 +190,7 @@ ${grants ? rows(grants, `Agents that may pay with ${cardName(card)}`) : emptySta
         (payments ? section("Payments", rows(payments, "Payments"), { id: "payments" }) : ""),
     }),
     status,
-    { layout: "console" },
+    { layout: "console", ...(opts.org ? { workspace: opts.org.slug, workspaceName: opts.org.name } : {}) },
   );
 }
 
@@ -359,7 +360,7 @@ export function registerCardRoutes(app: Hono, deps: CardRoutesDeps): void {
     const read = await viewOf({ kind: "org", orgId: v.org.id });
     const base = `/orgs/${encodeURIComponent(v.org.slug)}`;
     return cardsPage(
-      { title: `${v.org.name} cards`, base: `${base}/cards`, back: { href: base, label: v.org.name }, view: read.view, agents, names: new Map(all.map((a) => [a.agentId, a.name])), now: now(), ...msg, ...(read.error ? { error: read.error } : {}) },
+      { title: `${v.org.name} cards`, org: v.org, base: `${base}/cards`, back: { href: base, label: v.org.name }, view: read.view, agents, names: new Map(all.map((a) => [a.agentId, a.name])), now: now(), ...msg, ...(read.error ? { error: read.error } : {}) },
       read.error ? 503 : status,
     );
   }

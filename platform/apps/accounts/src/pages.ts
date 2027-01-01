@@ -92,7 +92,7 @@ export function page(title: string, body: string, status = 200, opts: { csp?: st
   const head = `${ACCOUNT_HEAD}${opts.head ?? ""}`;
   const html = `<!doctype html><html lang="en" class="antialiased"><head>${meta}${head}</head><body class="ac" data-layout="console" data-workspace="${esc(opts.workspaceName ?? 'Admetos')}" data-person="${esc(opts.person?.name ?? '')}" data-email="${esc(opts.person?.email ?? '')}">
     <a class="skip" href="#main">Skip to content</a>
-    ${navigation(opts.current ?? (opts.workspace ? "team" : "person"), opts.owner, true, opts.workspace)}
+    ${navigation(opts.current ?? (opts.workspace ? "team" : "person"), opts.owner, true, opts.workspace, opts.workspaceName)}
     <main id="main">${body}</main></body></html>`;
   return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, html) });
 }
@@ -592,6 +592,7 @@ function membersTable(o: {
 export function orgPage(
   opts: {
     org: { slug: string; name: string; personal: boolean };
+    person?: { name: string; email: string };
     /** Roles the viewer may hand out; empty for members. */
     assignable: readonly RoleName[];
     /** Everyone but the last owner. */
@@ -746,7 +747,7 @@ export function orgPage(
       actionHtml:manager && !opts.org.personal ? primaryLink("Invite people","#invite-email") : "",
       toolsHtml:nav,bodyHtml:body,stack:true}),
     status,
-    { layout: "console", workspace: opts.org.slug, workspaceName: opts.org.name },
+    { layout: "console", workspace: opts.org.slug, workspaceName: opts.org.name, ...(opts.person ? { person: opts.person } : {}) },
   );
 }
 
@@ -923,7 +924,7 @@ ${instant}`
 }
 ${opts.back ? `<section>${backLink(opts.back)}</section>` : ""}`,
     status,
-    { layout: "console" },
+    { layout: "console", workspace: opts.org.slug, workspaceName: opts.org.name, current: "products" },
   );
 }
 
@@ -991,7 +992,7 @@ ${
 }
 ${disconnect}`,
     status,
-    { layout: "console" },
+    { layout: "console", workspace: opts.org.slug, workspaceName: opts.org.name, current: "products" },
   );
 }
 
@@ -1236,7 +1237,7 @@ ${opts.unavailable ? `<p role="alert" id="activity-error">Activity is unavailabl
 <p id="activity-empty"${opts.rows.length || opts.unavailable ? " hidden" : ""}>Nothing yet</p>
 <ol id="activity" role="log" aria-label="Activity" data-feed="${base}/activity/feed" data-max="${opts.max}" data-poll="${opts.pollMs}"${live}>${activityRows(opts.rows)}</ol>`,
     200,
-    { csp, head: `<meta name="account-action" content="activity">`, layout: "console" },
+    { csp, head: `<meta name="account-action" content="activity">`, layout: "console", workspace: opts.org.slug, workspaceName: opts.org.name, current: "activity" },
   );
 }
 
@@ -1272,7 +1273,7 @@ export const AUDIT_LABEL: Record<AuditAction, string> = {
   "mcp_key.refused": "MCP access key refused",
   "mcp_key.revoked": "MCP access key revoked",
   "token.exchange_refused": "Gateway token refused",
-  "agent.created": "Agent made",
+  "agent.created": "Agent registered",
   "agent.revoked": "Agent revoked",
   "agent.updated": "Agent colour changed",
   "agent.reactivated": "Agent reactivated",
@@ -1309,11 +1310,11 @@ const kindOf = (action: string) => AUDIT_KINDS.find((k) => (k.prefixes as readon
  * by day, filtered by what it is about. People are named when they are
  * members; anything else by id. Addresses are kept in the log but not shown.
  */
-export function auditPage(opts: { org: { slug: string; name: string }; entries: readonly AuditEntry[]; names: ReadonlyMap<string, string>; next?: number; kind?: AuditKind }): Response {
+export function auditPage(opts: { org: { slug: string; name: string }; entries: readonly AuditEntry[]; names: ReadonlyMap<string, string>; agents?: ReadonlyMap<string, string>; person?: { name: string; email: string }; next?: number; kind?: AuditKind }): Response {
   const base = `/orgs/${encodeURIComponent(opts.org.slug)}`;
   // People by name; someone no longer in the workspace has no name here. Internal ids are never shown.
   const who = (id: string | null) => (id ? esc(opts.names.get(id) ?? "Former member") : "");
-  const internal = /^(mem|org|inv|usr|aud)_/;
+  const internal = /^(mem|org|inv|usr|aud|agt)_/;
   const by = (e: AuditEntry) => (e.actorType === "anonymous" ? "Unknown" : e.actorType === "operator" ? "Operator" : e.actorType === "system" ? "Admetos" : who(e.actorId));
   const shown = opts.kind ? opts.entries.filter((e) => kindOf(e.action) === opts.kind) : opts.entries;
   const days = new Map<string, AuditEntry[]>();
@@ -1328,7 +1329,8 @@ export function auditPage(opts: { org: { slug: string; name: string }; entries: 
         count: es.length,
         rowsHtml: es
           .map((e) => {
-            const about = e.userId && e.userId !== e.actorId ? who(e.userId) : e.target && e.target !== e.userId && !internal.test(e.target) ? `<code>${esc(e.target)}</code>` : "";
+            const agent = e.target && e.action.startsWith("agent.") ? opts.agents?.get(e.target) : undefined;
+            const about = agent ? esc(agent) : e.userId && e.userId !== e.actorId ? who(e.userId) : e.target && e.target !== e.userId && !internal.test(e.target) ? `<code>${esc(e.target)}</code>` : "";
             return row({
               title: "",
               titleHtml: `${esc(AUDIT_LABEL[e.action] ?? e.action)}${about ? ` ${about}` : ""}`,
@@ -1354,7 +1356,7 @@ export function auditPage(opts: { org: { slug: string; name: string }; entries: 
       bodyHtml: (groups || emptyState(opts.kind && opts.entries.length ? "Nothing of this kind on this page." : "Nothing yet")) + older,
     }),
     200,
-    { layout: "console" },
+    { layout: "console", workspace: opts.org.slug, workspaceName: opts.org.name, current: "activity", ...(opts.person ? { person: opts.person } : {}) },
   );
 }
 

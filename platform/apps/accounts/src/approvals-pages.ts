@@ -265,7 +265,7 @@ ${decidePane(sel?.record, sel?.approval, now, names, opts.report)}
       wide: true,
     }),
     opts.selected === "missing" ? 404 : 200,
-    { layout: "console" },
+    { layout: "console", workspace: opts.org.slug, workspaceName: opts.org.name, current: "approvals" },
   );
 }
 
@@ -285,7 +285,7 @@ export function decisionPage(opts: { org: { slug: string; name: string }; detail
       bodyHtml: section("What happened", story(d, opts.detail.approval, opts.now, opts.names)) + section("The call", decisionFacts(d, opts.names)),
     }),
     200,
-    { layout: "console" },
+    { layout: "console", workspace: opts.org.slug, workspaceName: opts.org.name, current: "approvals" },
   );
 }
 
@@ -426,11 +426,11 @@ export function autonomyPage(opts: {
       bodyHtml: notice + body,
     }),
     200,
-    { layout: "console" },
+    { layout: "console", workspace: opts.org.slug, workspaceName: opts.org.name, current: "agents" },
   );
 }
 
 /** A console page that only has one thing to say: not found, unavailable. */
-export function consoleNotice(opts: { title: string; line: string; status: number; back: { href: string; label: string } }): Response {
-  return page(opts.title, view({ title: opts.title, back: opts.back, bodyHtml: emptyState(opts.line) }), opts.status, { layout: "console" });
+export function consoleNotice(opts: { org: { slug: string; name: string }; title: string; line: string; status: number; back: { href: string; label: string } }): Response {
+  return page(opts.title, view({ title: opts.title, back: opts.back, bodyHtml: emptyState(opts.line) }), opts.status, { layout: "console", workspace: opts.org.slug, workspaceName: opts.org.name, current: "agents" });
 }

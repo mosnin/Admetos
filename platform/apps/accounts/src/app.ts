@@ -2267,6 +2267,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return orgPage(
       {
         org,
+        person: v.user,
         assignable: assignableRoles(v.role),
         canLeave: !leaveRefusal(v.role, owners),
         members,
@@ -2938,10 +2939,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       ...(isPersonal(v.org.metadata) ? { personalOwner: v.user.id } : {}),
       ...(Number.isSafeInteger(before) && before > 0 ? { before } : {}),
     });
-    const names = new Map((await listMembers(v.db, v.org.id)).map((m) => [m.userId, m.name || m.email]));
+    const [members, agents] = await Promise.all([
+      listMembers(v.db, v.org.id),
+      page.entries.some((e) => e.target && e.action.startsWith("agent.")) ? listOrgAgents(v.db, v.org.id) : [],
+    ]);
+    const names = new Map(members.map((m) => [m.userId, m.name || m.email]));
     names.set(v.user.id, v.user.name || v.user.email);
     const kind = auditKind(c.req.query("kind"));
-    return auditPage({ org: v.org, entries: page.entries, names, ...(page.next ? { next: page.next } : {}), ...(kind ? { kind } : {}) });
+    return auditPage({ org: v.org, person: v.user, entries: page.entries, names, agents: new Map(agents.map((a) => [a.agentId, a.name])), ...(page.next ? { next: page.next } : {}), ...(kind ? { kind } : {}) });
   });
 
   // What agents asked of the gateway, and of people (autonomy.ts, specs/console.md "Autonomy"): owners and admins only.
@@ -2983,8 +2988,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!isManager(v.role)) return forbiddenPage(NOT_MANAGER);
     const found = options.autonomy ? await readDecision(options.autonomy, v.org.id, c.req.param("id")) : undefined;
     const back = { href: `/orgs/${encodeURIComponent(v.org.slug)}/autonomy`, label: "Autonomy" };
-    if (found === "unavailable") return consoleNotice({ title: "Decision", line: "The decision log is unavailable right now.", status: 503, back });
-    if (!found) return consoleNotice({ title: "Decision", line: "No such decision in this workspace.", status: 404, back });
+    if (found === "unavailable") return consoleNotice({ org: v.org, title: "Decision", line: "The decision log is unavailable right now.", status: 503, back });
+    if (!found) return consoleNotice({ org: v.org, title: "Decision", line: "No such decision in this workspace.", status: 404, back });
     return decisionPage({ org: v.org, detail: found, names: await decisionNamesFor(v), now: Date.now() });
   });
 
