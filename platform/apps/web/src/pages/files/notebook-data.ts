@@ -24,8 +24,9 @@ function multi(value: unknown, sep = "") {
   if (typeof value === "string") return value;
   if (Array.isArray(value) && value.length <= 65536 && value.every((part) => typeof part === "string")) return value.join(sep);
 }
+const ansiColor = new RegExp(String.fromCharCode(27) + String.raw`\[[\d;:]{0,64}m`, "g");
 function plain(value: string) {
-  return value.replace(/\u001b\[[\d;:]{0,64}m/g, "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+  return value.replace(ansiColor, "").replace(/[^\t\n\r -~\u0080-\uffff]/g, "");
 }
 function savedOutput(out: unknown, permitImage: () => boolean): Result {
   const skipped = { kind: "omitted" as const };

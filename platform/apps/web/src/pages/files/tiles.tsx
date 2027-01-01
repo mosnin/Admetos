@@ -84,7 +84,7 @@ function DocumentSample({ text, markdown, slides }: { text: string; markdown: bo
 }
 
 export const TextSample = memo(function TextSample({ text, kind, label, reader }: { text: string } & Format) {
-  const excerpt = text.slice(0, 320).replace(/\u0000/g, "\uFFFD");
+  const excerpt = text.slice(0, 320).replaceAll("\0", "\uFFFD");
   return (
     <span className="files-sample" data-kind={kind} aria-hidden="true">
       {reader === "table" ? (

@@ -1,6 +1,6 @@
 export function isValidName(name: string) {
   const n = name.trim();
-  return n.length > 0 && name.length <= 255 && n !== "." && n !== ".." && !/[/\\\u0000-\u001f\u007f]/.test(name);
+  return n.length > 0 && name.length <= 255 && n !== "." && n !== ".." && !/[/\\]|[^ -~\u0080-\uffff]/.test(name);
 }
 
 export const displayBytes = (value: number) => {

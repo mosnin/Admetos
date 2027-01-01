@@ -236,7 +236,7 @@ export function Evidence({ hold }: { hold: HoldCase }) {
               Incomplete, restricted or unavailable text in {found.unsearched}.
             </p>
           )}
-          {!!found.rows.length ? (
+          {found.rows.length ? (
             <div className="files-case-scroll" tabIndex={0} aria-label="Held versions">
               {found.rows.map((v) => (
                 <div className="files-case-item" key={v.id}>

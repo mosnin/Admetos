@@ -157,7 +157,7 @@ export default function Capture({ destination, label, audience, ocr, review, clo
     { viewer } = useShell();
   const [pages, setPages] = useState<ScanPage[]>([]),
     [i, at] = useState(0);
-  const [name, rename] = useState("Scan " + new Date().toISOString().slice(0, 10));
+  const [name, rename] = useState(() => "Scan " + new Date().toISOString().slice(0, 10));
   const [searchable, recognize] = useState(ocr);
   const [error, fail] = useState(""),
     [stage, tell] = useState("");

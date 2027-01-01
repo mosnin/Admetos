@@ -29,8 +29,9 @@ function VideoStill({ src, fallback }: { src: string; fallback: () => void }) {
 export function Tile({ d, large = false, iconsOnly = false }: { d: DriveItem; large?: boolean; iconsOnly?: boolean }) {
   const client = useClient();
   const { kind, label, reader } = format(d);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [d.id, d.versionId, d.thumbnail]);
+  const source = JSON.stringify([d.id, d.versionId, d.thumbnail]);
+  const [failedSource, fail] = useState<string>();
+  const failed = source === failedSource;
 
   // A full page reduced to the size of a row can be entirely white.
   // Reserve those covers for cards. Skip the thumbnail request as well.
@@ -53,7 +54,7 @@ export function Tile({ d, large = false, iconsOnly = false }: { d: DriveItem; la
           const ratio = img.naturalWidth / img.naturalHeight;
           img.toggleAttribute("data-fit", kind === "image" && (ratio >= 2 || ratio < 0.85));
         }}
-        onError={() => setFailed(true)}
+        onError={() => fail(source)}
         src={
           d.thumbnail
             ? "/api/drive/files/" + encodeURIComponent(d.id) + "/thumbnail" + (d.versionId ? "?v=" + encodeURIComponent(d.versionId) : "")
@@ -72,7 +73,7 @@ export function Tile({ d, large = false, iconsOnly = false }: { d: DriveItem; la
   }
   if (large && !d.trashedAt && !iconsOnly) {
     if (kind === "video" && !failed && d.mediaType?.startsWith("video/") && d.versionId && (d.sizeBytes ?? Infinity) <= 32 * MiB)
-      return <VideoStill src={client.driveContentUrl(d.id, { version: d.versionId })} fallback={() => setFailed(true)} />;
+      return <VideoStill src={client.driveContentUrl(d.id, { version: d.versionId })} fallback={() => fail(source)} />;
     if (d.sample?.trim() && ["code", "document", "sheet", "pdf", "slides"].includes(kind))
       return <TextSample reader={reader} text={d.sample} kind={kind} label={label} />;
   }

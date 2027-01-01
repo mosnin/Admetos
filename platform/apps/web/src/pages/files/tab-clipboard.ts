@@ -168,7 +168,7 @@ export function useFilesClipboard(context: string | undefined, client: AdmetosCl
   const [availableUntil, advertise] = useState<number>();
   const board = useRef<TabClipboard | null>(null);
   const current = useRef(refresh);
-  current.current = refresh;
+  useLayoutEffect(() => { current.current = refresh; });
   useLayoutEffect(() => {
     let channel: BroadcastChannel | undefined;
     try {

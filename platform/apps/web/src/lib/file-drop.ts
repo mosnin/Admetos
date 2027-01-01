@@ -37,7 +37,7 @@ export function checkSources(sources: SourceEntry[], inspectPaths = false) {
 /** Count distinct path segments without rebuilding every prefix. Repeated
  * files in one directory reuse the same entry in the transfer queue. */
 export function countFolders(sources: SourceEntry[]) {
-  interface Branch extends Map<string, Branch> {}
+  type Branch = Map<string, Branch>;
   const tree: Branch = new Map();
   let count = 0;
   for (const { path } of sources) {

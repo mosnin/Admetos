@@ -90,7 +90,7 @@ function nextPath(path: string, taken: Set<string>) {
   const base = path.slice(0, path.length - name.length);
   for (let i = 2; ; i++) {
     const suffix = " (" + i + ")" + ext;
-    let clean = stem.slice(0, 255 - suffix.length).replace(/[\ud800-\udbff]$/, "");
+    const clean = stem.slice(0, 255 - suffix.length).replace(/[\ud800-\udbff]$/, "");
     const candidate = base + clean + suffix;
     if (!taken.has(fold(candidate))) return candidate;
   }

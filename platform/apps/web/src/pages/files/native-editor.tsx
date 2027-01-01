@@ -69,7 +69,9 @@ function OfflineFrame({
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
   const cancel = () => {
-    if (!busy) dirty ? ask(true) : onClose();
+    if (busy) return;
+    if (dirty) ask(true);
+    else onClose();
   };
   const save = async () => {
     if (!ready || !dirty || busy) return;

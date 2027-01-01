@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ImgHTMLAttributes } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ImgHTMLAttributes } from "react";
 import type { DriveItem } from "../../client/types";
 import { designType, MiB } from "./formats";
 import { useRendition } from "./rendition";
@@ -7,7 +7,7 @@ type ImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "onError"> &
 function Converted({ item, unavailable, ...attrs }: ImageProps & { item: DriveItem }) {
   const { state, source } = useRendition(item, "photo", true);
   const onFailure = useRef(unavailable);
-  onFailure.current = unavailable;
+  useLayoutEffect(() => { onFailure.current = unavailable; });
   useEffect(() => {
     if (state === "failed" || state === "disabled") onFailure.current();
   }, [state]);

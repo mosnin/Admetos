@@ -25,10 +25,10 @@ function oneOf(values: readonly (string | number)[]) {
   };
 }
 function validText(s: unknown, max = rules.text): s is string {
-  return typeof s === "string" && s.length <= max && !/[\x00-\x08\x0b-\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]/u.test(s);
+  return typeof s === "string" && s.length <= max && !/[^\t\n\r -\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(s);
 }
 export function cleanHref(href: unknown): string | undefined {
-  if (!validText(href, 1800) || /[\x00-\x20\\]/.test(href)) return;
+  if (!validText(href, 1800) || /[^!-\uffff]|\\/.test(href)) return;
   if (href.startsWith("/files?")) {
     const file = parseLink(href, "https://files.invalid", "");
     if (file && linkPath(file) === href) return href;

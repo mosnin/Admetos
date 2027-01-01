@@ -331,7 +331,7 @@ function Progress({ keys, queue, actor, accept, onUse, close }: Session & { keys
     };
   }, []);
   const ongoing = rows.some((r) => r.state !== "done" && r.state !== "failed");
-  async function useDone() {
+  async function attachUploaded() {
     if (busy || !done.length) return;
     wait(true);
     fail("");
@@ -358,7 +358,7 @@ function Progress({ keys, queue, actor, accept, onUse, close }: Session & { keys
         <>
           <Button onClick={close}>{ongoing ? "Continue in background" : "Back"}</Button>
           {!!done.length && (
-            <Button variant="primary" loading={busy} onClick={() => void useDone()}>
+            <Button variant="primary" loading={busy} onClick={() => void attachUploaded()}>
               Select {audienceCount(done.length, "upload")}
             </Button>
           )}

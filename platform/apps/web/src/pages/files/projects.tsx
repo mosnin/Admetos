@@ -63,7 +63,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
   const stop = () => {
     if (!busy) close();
   };
-  async function useMeeting(next: Meeting[], index: number, lookup?: FileMeetingLookup) {
+  async function chooseMeeting(next: Meeting[], index: number, lookup?: FileMeetingLookup) {
     const meeting = next[index];
     if (!meeting) return;
     wait(true);
@@ -114,7 +114,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
       const data = await bytes();
       if (data.byteLength > calendarLimit) throw Error("Choose a calendar invitation up to 1 MiB.");
       const list = readCalendar(new TextDecoder("utf-8", { fatal: true }).decode(data), true);
-      await useMeeting(list, 0);
+      await chooseMeeting(list, 0);
     } catch (e) {
       fail(message(e));
       wait(false);
@@ -290,7 +290,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
               {events.length > 1 && (
                 <label>
                   Meeting
-                  <Select value={position} onValueChange={(nextValue) => void useMeeting(events, Number(nextValue))}>
+                  <Select value={position} onValueChange={(nextValue) => void chooseMeeting(events, Number(nextValue))}>
                     {events.map((m, i) => (
                       <option value={i} key={i}>
                         {m.title} {m.start}
@@ -440,7 +440,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
         <Suspense fallback={<p role="status">Opening calendar…</p>}>
           <Calendar close={() => connect(false)} choose={(meeting, lookup, day) => {
             connect(false);
-            void useMeeting([{ ...meeting, start: day }], 0, lookup);
+            void chooseMeeting([{ ...meeting, start: day }], 0, lookup);
           }} />
         </Suspense>
       )}

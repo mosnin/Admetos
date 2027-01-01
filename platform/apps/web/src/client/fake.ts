@@ -636,7 +636,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         tracks.set(key,[...all.filter(t=>t.language!==language),...(row?[row]:[])]);
         return row as never;
       }
-      if (input.op==="drafts")return [...drafts.values()].map(({text,...meta})=>meta) as never;
+      if (input.op==="drafts")return [...drafts.values()].map(({text,...meta})=>{ void text; return meta; }) as never;
       if(input.op==="saveDraft"){
         const {draft,text}=input;
         if((drafts.get(draft.id)?.revision??0)!==draft.revision)throw new ClientError("conflict");

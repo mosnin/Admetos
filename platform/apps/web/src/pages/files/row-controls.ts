@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
 import type { DriveItem } from "../../client/types";
 
 // Avoid synthesizing context actions during a scroll or a two-finger gesture.
@@ -59,40 +59,4 @@ export function useTouchSelection(toggle: (d: DriveItem) => void, selecting: boo
     touch.current = held.current = undefined;
   };
   return { down, move, cancel, click, touched, reset, context: (d: DriveItem) => hold.current?.id === d.id || consumed(d) };
-}
-
-// When a mutation or permission refresh removes the active row, use the
-// next sibling, then the preceding one. Never pull focus out of an input.
-export function useRowFocus(shown: DriveItem[], focus: string | undefined) {
-  const root = useRef<HTMLElement>(null);
-  const previous = useRef<string[]>([]);
-  const at = focus ? shown.findIndex((d) => d.id === focus) : -1;
-  const before = focus ? previous.current.indexOf(focus) : -1;
-  const target = shown[at >= 0 ? at : Math.min(shown.length - 1, Math.max(0, before))]?.id;
-  useLayoutEffect(() => {
-    const prior = previous.current;
-    previous.current = shown.map((d) => d.id);
-    if (
-      !focus ||
-      at >= 0 ||
-      before < 0 ||
-      !root.current ||
-      document.activeElement !== document.body ||
-      document.querySelector("dialog[open],[role=menu]")
-    )
-      return;
-    const match = (id: string) => root.current?.querySelector<HTMLElement>('.files-name-cell[data-item="' + CSS.escape(id) + '"]');
-    const surviving = new Set(previous.current);
-    const neighbor =
-      prior.slice(before + 1).find((id) => surviving.has(id)) ??
-      prior
-        .slice(0, before)
-        .reverse()
-        .find((id) => surviving.has(id)) ??
-      target;
-    const next = neighbor ? match(neighbor) : root.current.querySelector<HTMLElement>(".files-empty h2,.files-empty h3");
-    if (next) next.focus();
-    else root.current.focus();
-  });
-  return { root, tabStop: target };
 }

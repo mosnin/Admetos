@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { AdmetosClient, DriveAt } from "../../client/port";
 import type { DriveFolderView } from "../../client/types";
 import { useClient, useResource } from "../../lib/data";
@@ -21,16 +21,26 @@ export function usePages(key: string, at: DriveAt) {
   const client = useClient();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [scope, setScope] = useState(key);
+  if (scope !== key) {
+    setScope(key);
+    setError("");
+    setLoading(false);
+  }
   const state = useRef({ key, pages: 1, seq: 0 });
-  if (state.current.key !== key) state.current = { key, pages: 1, seq: 0 };
-  const current = state.current;
+  useLayoutEffect(() => {
+    state.current = { key, pages: 1, seq: 0 };
+    return () => { state.current.seq++; };
+  }, [key]);
   const resource = useResource(key, async (c) => {
+    const current = state.current;
     current.seq++;
     return readPages(c, at, current.pages);
   });
   const more = async () => {
     const data = resource.data;
     if (loading || !data?.cursor || (data.folder?.id ?? null) !== (at.folder ?? null)) return;
+    const current = state.current;
     const seq = current.seq;
     setError("");
     setLoading(true);
@@ -43,11 +53,12 @@ export function usePages(key: string, at: DriveAt) {
     } catch {
       if (current === state.current) setError("Couldn’t load more items. Try again.");
     } finally {
-      setLoading(false);
+      if (state.current === current) setLoading(false);
     }
   };
   const collect = async (show = false) => {
     if (loading) return;
+    const current = state.current;
     const seq = current.seq;
     const valid = () => current === state.current && current.seq === seq;
     setLoading(true);
@@ -62,7 +73,7 @@ export function usePages(key: string, at: DriveAt) {
     } catch {
       if (current === state.current) setError("Couldn’t confirm the full list. Refresh and try again.");
     } finally {
-      setLoading(false);
+      if (state.current === current) setLoading(false);
     }
   };
   return { resource, more, collect, loading, error };

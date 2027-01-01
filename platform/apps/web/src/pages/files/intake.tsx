@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { folderManifest } from "../../lib/folder-transfer";
 import { ClientError } from "../../client/port";
 import { DropReview } from "./drop-review";
@@ -309,7 +309,7 @@ function PrepareFolder({ group, finish }: { group: Group; finish: (ready?: Group
   const control = useRef<AbortController | null>(null);
   const count = group.sources.filter((entry) => entry.file).length;
   const done = useRef(finish);
-  done.current = finish;
+  useLayoutEffect(() => { done.current = finish; });
   useEffect(() => {
     const ac = new AbortController();
     control.current = ac;

@@ -89,7 +89,7 @@ function Activity({ target }: { target: string | null }) {
   const r = useResource(`drive:activity:${target ?? "all"}`, (c) => c.driveActivity(target));
   const [more, setMore] = useState<{ items: DriveActivityRow[]; cursor: string | null } | null>(null);
   if (r.status === "error" && r.error.code === "forbidden")
-    return <EmptyNote>Only owners and admins see the workspace's activity.</EmptyNote>;
+    return <EmptyNote>Only owners and admins see the workspace’s activity.</EmptyNote>;
   return (
     <div>
       {target ? <h3 className="t-meta mb-1.5 text-faint">Activity</h3> : null}
@@ -139,7 +139,7 @@ function Activity({ target }: { target: string | null }) {
   );
 }
 
-/** The workspace's activity (ADR 0053 decision 23), for an owner or admin. */
+/** The workspace’s activity (ADR 0053 decision 23), for an owner or admin. */
 export function ActivitySheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet open onClose={onClose} title="Activity" footer={<Button onClick={onClose}>Done</Button>}>

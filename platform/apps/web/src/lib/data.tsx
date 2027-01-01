@@ -2,7 +2,7 @@
 // last good answer per key, so returning to a screen paints at once and refetches behind it; a realtime nudge
 // refetches every mounted resource; a failure keeps what was shown (offline says so instead of blanking the
 // screen). Nothing is written to browser storage: a signed-out or shared device keeps no workspace data.
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AdmetosClient } from "../client/port";
 import { ClientError } from "../client/port";
 import type { RealtimeFeed } from "../client/realtime";
@@ -52,8 +52,9 @@ export function useResource<T>(key: string, load: (c: AdmetosClient) => Promise<
   const token = useMemo(() => ({}), [ctx, key, mode]);
   const cached = fresh ? undefined : ctx.cache.get(key) as T | undefined;
   const [state, setState] = useState<{ token: object; data: T | undefined; error: ClientError | undefined }>({ token, data: cached, error: undefined });
+  if (state.token !== token) setState({token, data: cached, error: undefined});
   const loadRef = useRef(load);
-  loadRef.current = load;
+  useLayoutEffect(() => { loadRef.current = load; });
   const seq = useRef(0);
 
   const reload = useCallback(() => {
@@ -73,11 +74,13 @@ export function useResource<T>(key: string, load: (c: AdmetosClient) => Promise<
   }, [ctx, key, fresh, token]);
 
   useEffect(() => {
-    setState({ token, data: fresh ? undefined : ctx.cache.get(key) as T | undefined, error: undefined });
     reload();
     const onNudge = () => reload();
     ctx.bus.addEventListener("nudge", onNudge);
-    return () => ctx.bus.removeEventListener("nudge", onNudge);
+    return () => {
+      ++seq.current;
+      ctx.bus.removeEventListener("nudge", onNudge);
+    };
   }, [ctx, key, fresh, token, reload]);
 
   const set = useCallback(

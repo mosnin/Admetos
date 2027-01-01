@@ -35,6 +35,6 @@ export function validField(field: PartField, value: string) {
   return (
     (field.multiline || !/[\r\n]/.test(value)) &&
     value.length <= (field.max ?? 32767) &&
-    !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/.test(value)
+    !/[^\t\n\r -\ufffd]/.test(value)
   );
 }

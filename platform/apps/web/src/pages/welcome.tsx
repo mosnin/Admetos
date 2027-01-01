@@ -177,7 +177,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
           {step === "agent" &&
             (state.agent ? (
               <div className="mx-auto max-w-105">
-                <StepHead title={`Meet ${state.agent.name}`}>Your first agent. It works under your workspace's rules and asks before anything risky.</StepHead>
+                <StepHead title={`Meet ${state.agent.name}`}>Your first agent. It works under your workspace’s rules and asks before anything risky.</StepHead>
                 <AgentCard agent={state.agent} />
                 <Button variant="primary" size="lg" className="mt-6 w-full" onClick={next} data-autofocus>
                   Continue
@@ -185,7 +185,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
               </div>
             ) : (
               <form className="mx-auto max-w-105" onSubmit={submit(() => agentName && next())}>
-                <StepHead title="Make your first agent">It works under your workspace's rules and asks before anything risky.</StepHead>
+                <StepHead title="Make your first agent">It works under your workspace’s rules and asks before anything risky.</StepHead>
                 <Field label="Name">
                   <Input value={draft.agentName} onChange={(e) => patch({ agentName: e.target.value })} maxLength={40} placeholder="Scout" autoComplete="off" />
                 </Field>
@@ -264,7 +264,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
                 Send invites
               </Button>
               <Button variant="ghost" size="lg" className="mt-2 w-full" disabled={busy} onClick={() => void save({ invites: [] })}>
-                I'll do it later
+                I’ll do it later
               </Button>
             </form>
           )}

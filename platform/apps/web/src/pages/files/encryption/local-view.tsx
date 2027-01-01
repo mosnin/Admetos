@@ -51,7 +51,7 @@ export default function LocalView({ bytes }: { bytes: ArrayBuffer }) {
       if (mime === "unknown") {
         if (bytes.byteLength <= limits.text!) {
           const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-          if (!/[\0-\x08\x0b\x0e-\x1f]/.test(text)) return { mime, text, extension: "txt" };
+          if (!/[^\t\n\f\r -\uffff]/.test(text)) return { mime, text, extension: "txt" };
         }
         throw Error();
       }

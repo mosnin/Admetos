@@ -18,7 +18,7 @@ export const xmlText = (max: number) =>
   v.pipe(
     v.string(),
     v.maxLength(max),
-    v.check((text) => !/[\x00-\x08\x0b-\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]/u.test(text)),
+    v.check((text) => !/[^\t\n\r -\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(text)),
   );
 export const colorHex = v.pipe(v.string(), v.regex(/^#[\da-f]{6}$/i));
 export function boundedList<Item extends v.GenericSchema>(item: Item, max: number, min = 0) {

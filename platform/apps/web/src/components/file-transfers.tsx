@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp, Popover, WorkspaceButton } from "../../.apollo/build/controls";
 import { FileArt, FolderArt } from "./file-art";
 import { createViewChoices, FilesViewChoices } from "./file-preferences";
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { type AdmetosClient, ClientError, type FilesActor } from "../client/port";
@@ -411,7 +411,7 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
   const person = viewer?.person.id,
     workspace = viewer?.workspace.id;
   const [slot, mount] = useState<HTMLDivElement | null>(null);
-  const viewChoices = useMemo(createViewChoices, [client, person, workspace]);
+  const viewChoices = useMemo(() => createViewChoices(), [client, person, workspace]);
   const queue = useMemo(() => (person && workspace ? new TransferQueue(client, { person, workspace }) : null), [client, person, workspace]);
   useEffect(() => {
     if (!queue) return;
@@ -449,7 +449,7 @@ const noTransferQueue = () => false;
 export function useUploads(refresh: () => void, onError: (message: string) => void, maxFileBytes?: number) {
   const queue = useContext(TransferContext);
   const reload = useRef(refresh);
-  reload.current = refresh;
+  useLayoutEffect(() => { reload.current = refresh; });
   useEffect(() => {
     if (!queue) return;
     const changed = () => reload.current();

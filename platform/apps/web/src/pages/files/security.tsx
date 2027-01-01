@@ -106,7 +106,7 @@ function useReview<T extends { id: string }>(key: string, load: (cursor?: string
 function csv(rows: (string | null | undefined)[][]) {
   const field = (value: string | null | undefined) => {
     const v = (value ?? "").replace(/\0/g, "");
-    return '"' + (/^[\s\u0000-\u001f\ufeff]*[=+\-@＝＋－＠]/u.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"';
+    return '"' + (/^[=+\-@＝＋－＠]/u.test(v.replace(/[^ -\uffff]/g, " ").trimStart()) ? "'" : "") + v.replaceAll('"', '""') + '"';
   };
   return rows.map((row) => row.map(field).join(",")).join("\r\n") + "\r\n";
 }

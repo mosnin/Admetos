@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DriveItem } from "../../../client/types";
 import { useBoxSelection } from "../box-selection";
-import { useRowFocus, useTouchSelection } from "../row-controls";
+import { useTouchSelection } from "../row-controls";
 import {
   boxSelection,
   clearSelection,
@@ -28,17 +28,18 @@ type Options = {
 export function useSelection({ shown, scope, tick, single, disabled, more, total }: Options) {
   const [state, update] = useState(() => clearSelection<DriveItem>());
   const [review, showReview] = useState(false);
-  const [focus, setFocus] = useState<string>();
+  const [context, setContext] = useState({scope,single});
   const clear = () => update(clearSelection<DriveItem>());
-  useLayoutEffect(() => {
+  if (context.scope !== scope || context.single !== single) {
+    setContext({scope,single});
     clear();
     showReview(false);
-  }, [scope, single]);
+  }
 
   // Hide a reviewed off-page snapshot in the very render that invalidates
   // it. A refresh cannot extend its lifetime through a subsequent gesture.
   const current = currentSelection(state, tick);
-  useEffect(() => update((previous) => currentSelection(previous, tick)), [tick]);
+  if (current !== state && context.scope === scope && context.single === single) update(current);
   const selected = current.ids;
   const chosen = selectedItems(current, shown);
   const anyone = chosen.length > 0;
@@ -47,7 +48,7 @@ export function useSelection({ shown, scope, tick, single, disabled, more, total
     update((previous) => toggleItem(currentSelection(previous, tick), shown, item.id, { range, single, origin }));
   const anchorAt = (id?: string) => update((previous) => moveAnchor(currentSelection(previous, tick), id));
   const touch = useTouchSelection(toggle, anyone);
-  const { root, tabStop } = useRowFocus(shown, focus);
+  const root = useRef<HTMLElement>(null);
   const startBox = useBoxSelection(shown, selected, single || disabled || review, (ids, keep, edge) => {
     update((previous) => boxSelection(currentSelection(previous, tick), ids, keep, edge));
   });
@@ -75,8 +76,6 @@ export function useSelection({ shown, scope, tick, single, disabled, more, total
     pick,
     touch,
     root,
-    tabStop,
-    setFocus,
     startBox,
   };
 }

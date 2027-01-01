@@ -21,7 +21,7 @@ const decode = (bytes: Uint8Array) => {
 
 // References name ZIP entries. They never become a URL or enter the DOM.
 function pathOf(base: string, ref: string) {
-  if (!ref || ref.length > 2048 || /[?#\\:\u0000-\u001f]/u.test(ref) || ref.startsWith("/")) return;
+  if (!ref || ref.length > 2048 || /[?#\\:]|[^ -\u{10ffff}]/u.test(ref) || ref.startsWith("/")) return;
   const parts = base.split("/").slice(0, -1);
   for (const segment of ref.split("/")) {
     if (segment === ".") continue;
@@ -31,7 +31,7 @@ function pathOf(base: string, ref: string) {
       continue;
     }
     const name = decodeURIComponent(segment);
-    if (!name || name === "." || name === ".." || /[\\/:?#\u0000-\u001f]/u.test(name)) return;
+    if (!name || name === "." || name === ".." || /[\\/:?#]|[^ -\u{10ffff}]/u.test(name)) return;
     parts.push(name);
   }
   const target = parts.join("/");

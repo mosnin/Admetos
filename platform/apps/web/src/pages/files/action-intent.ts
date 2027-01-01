@@ -7,7 +7,7 @@ export type FileIntent =
   | { op: "share"; query: string; role: "viewer" | "commenter" | "editor" }
   | { op: "star" | "unstar" };
 export function fileIntent(value: string): FileIntent | undefined {
-  if (value.length > 320 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(value)) return;
+  if (value.length > 320 || /[^ -~\u0080-\u{10ffff}]|[\u202a-\u202e\u2066-\u2069]/u.test(value)) return;
   const q = value
     .trim()
     .replace(/^(?:(?:could|would|can) you |i(?:'d like| want) to )?(?:please )?/i, "")

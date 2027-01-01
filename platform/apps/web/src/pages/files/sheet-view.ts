@@ -159,7 +159,7 @@ export function selectedText(rows: string[][], r: Rectangle) {
       let v = rows[y]?.[x] ?? "";
       // Clipboard recipients may evaluate leading operators as formulas.
       // Keep explicitly signed decimal numbers usable as numbers.
-      if (/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(v) && decimal(v) === undefined) v = "'" + v;
+      if ((/^[\t\r\n]/.test(v) || /^[=+@-]/.test(v.replace(/[^ -\uffff]/g, " ").trimStart())) && decimal(v) === undefined) v = "'" + v;
       budget += v.length + 1;
       if (budget > 4 * 1024 * 1024) return;
       row.push(v);

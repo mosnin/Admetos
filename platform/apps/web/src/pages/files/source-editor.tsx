@@ -85,9 +85,9 @@ export default function SourceEditor({ name, rename, text, change, busy, focus, 
   const current = useRef<EditorView | null>(null);
   const initial = useRef({ focus, text, busy });
   const onEdit = useRef(change);
-  onEdit.current = change;
+  useLayoutEffect(() => { onEdit.current = change; });
   const [wrap, setWrap] = useState(false);
-  const [spacing, setSpacing] = useState(() => (/^\t/m.test(text) ? "tabs" : /^\s{4}\S/m.test(text) && !/^  \S/m.test(text) ? "4" : "2"));
+  const [spacing, setSpacing] = useState(() => (/^\t/m.test(text) ? "tabs" : /^\s{4}\S/m.test(text) && !/^ {2}\S/m.test(text) ? "4" : "2"));
   const [info, report] = useState<ReturnType<typeof position>>();
   const [panel, show] = useState<"find" | "line">();
   const [broken, failed] = useState(false);

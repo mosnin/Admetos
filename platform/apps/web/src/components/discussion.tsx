@@ -26,9 +26,12 @@ export function Discussion({ subject }: { subject: Subject | null }) {
   const general = useThreads(review?null:subject);
   const { threads, failed, reload } = review?.source??general;
   const [showResolved, setShowResolved] = useState(false);
-  useEffect(()=>{
-    if(review?.active&&threads?.some(t=>t.id===review.active&&t.resolved))setShowResolved(true);
-  },[review?.active,threads]);
+  const active = review?.active && threads?.some(t=>t.id===review.active && t.resolved) ? review.active : undefined;
+  const [lastActive, track] = useState<string>();
+  if (lastActive !== active) {
+    track(active);
+    if (active) setShowResolved(true);
+  }
   const fresh = useArrivals(subject ? `${subject.kind}:${subject.id}` : null, threads);
   if (!port || !subject) return null;
   const open = (threads ?? []).filter((t) => !t.resolved);
@@ -73,16 +76,16 @@ export function Discussion({ subject }: { subject: Subject | null }) {
  * appear. Whatever was there when it first loaded is not new.
  */
 function useArrivals(key: string | null, threads: CollabThread[] | null): ReadonlySet<string> {
-  const seen = useRef<{ key: string | null; ids: Set<string> | null }>({ key: null, ids: null });
-  const ids = useMemo(() => (threads ? threads.flatMap((t) => t.comments.map((c) => c.id)) : null), [threads]);
-  const known = seen.current.key === key ? seen.current.ids : null;
-  const fresh = useMemo(() => new Set(known && ids ? ids.filter((id) => !known.has(id)) : []), [known, ids]);
-  useEffect(() => {
-    if (!ids) return;
-    const prior = seen.current.key === key ? seen.current.ids : null;
-    seen.current = { key, ids: new Set([...(prior ?? []), ...ids]) };
-  }, [key, ids]);
-  return fresh;
+  const [seen, remember] = useState(() => ({
+    key, threads, ids: new Set(threads?.flatMap(t => t.comments.map(c => c.id))), fresh: new Set<string>(),
+  }));
+  if (seen.key !== key || seen.threads !== threads) {
+    const ids = new Set(threads?.flatMap(t => t.comments.map(c => c.id)));
+    const prior = seen.key === key && seen.threads ? seen.ids : null;
+    const fresh = new Set(prior ? [...ids].filter(id => !prior.has(id)) : []);
+    remember({ key, threads, ids: new Set([...(prior ?? []), ...ids]), fresh });
+  }
+  return seen.fresh;
 }
 
 function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {

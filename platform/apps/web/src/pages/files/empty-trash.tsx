@@ -1,5 +1,5 @@
 import { InlineAction } from "../../components/actions";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TrashProgress, TrashReview } from "@admetos/contracts";
 import { ClientError } from "../../client/port";
 import { Button, Modal } from "../../components/ui";
@@ -131,7 +131,7 @@ export function TrashProgressPanel({ space, label, tick, refresh }: { space: str
   const [paused, pause] = useState(false);
   const job = resource.data?.find((row) => row.remaining);
   const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
+  useLayoutEffect(() => { refreshRef.current = refresh; });
   useEffect(() => {
     if (!job || paused) return;
     let ended = false,

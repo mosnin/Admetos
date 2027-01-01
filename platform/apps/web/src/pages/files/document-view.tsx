@@ -63,7 +63,7 @@ export function DocumentView({
               <Button
                 size="sm"
                 onClick={() => {
-                  const tab = sheet.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "-").slice(0, 70);
+                  const tab = sheet.name.replace(/[\\/:*?"<>|]|[^ -\uffff]/g, "-").slice(0, 70);
                   onEdit({ mode: "table", text: "", name: base + " - " + tab + ".csv", rows: sheet.rows, imported: "sheet" });
                 }}
               >

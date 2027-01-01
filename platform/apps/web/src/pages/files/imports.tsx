@@ -1,6 +1,6 @@
 import { RowAction, InlineAction } from "../../components/actions";
 import { personalAudience } from "../../lib/files-destination";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
 import { Folder, Upload } from "@orbit/core/icons";
 import { useShell } from "../../lib/shell-context";
@@ -129,7 +129,7 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
   const [external, checked] = useState<Verification>();
   const [manifest, index] = useState<File>();
   const [prefs, update] = useState<Preferences>({ includeOthers: false, skipKnown: false, links: true });
-  const [name, rename] = useState("Drive import · " + new Date().toISOString().slice(0, 10));
+  const [name, rename] = useState(() => "Drive import · " + new Date().toISOString().slice(0, 10));
   const [busy, progress] = useState<{ phase: string; current: number; total: number }>();
   const [error, fail] = useState("");
   const [confirm, ask] = useState(false);
@@ -238,7 +238,7 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
     }
     close();
   };
-  dismiss.current = cancel;
+  useLayoutEffect(() => { dismiss.current = cancel; });
   const root = run?.folders.get("");
   const info = plan && summary(plan, prefs);
   const selected = info?.selected ?? [];

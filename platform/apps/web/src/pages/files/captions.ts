@@ -40,7 +40,7 @@ export function parseVtt(file: string): SubtitleCue[] {
       .replace(/<\/?(?:b|i|u|c|v|lang|ruby|rt)(?:[.\s][^<>\n]*)?>|<[\d.:]+>/gi, "")
       .replace(/&(?:amp|gt|lt|lrm|rlm|nbsp);/g, (m) => entities[m]!)
       .trim();
-    if (!text || text.length > 2000 || /-->|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text))
+    if (!text || text.length > 2000 || /-->|[^\t\n\r -~\u0080-\uffff]/.test(text))
       throw new Error("Check the text at caption " + n + ".");
     cues.push({ start, end, text });
   }

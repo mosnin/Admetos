@@ -118,7 +118,9 @@ function PlainEditor({
   };
   const valid = isValidName(name);
   const close = () => {
-    if (!busy) dirty ? setConfirm(true) : onClose();
+    if (busy) return;
+    if (dirty) setConfirm(true);
+    else onClose();
   };
   useEffect(() => {
     if (!dirty || store.status === "ready") return;

@@ -10,7 +10,7 @@ const gradient = new Set(["linearGradient", "radialGradient"]);
 const drawing = new Set([...shapes, ...gradient, "stop", "tspan", "g", "defs"]);
 const attr = (node: Tree.Element, key: string) => node.attrs.find((a) => a.name === key && !a.prefix)?.value.trim() ?? "";
 const identifier = /^[a-zA-Z_][\w.-]{0,79}$/;
-const color = /^(?:#[\da-f]{3,8}|[a-z]{1,32}|(?:rgb|hsl)a?\([\d,%. +\/-]{1,80}\))$/i;
+const color = /^(?:#[\da-f]{3,8}|[a-z]{1,32}|(?:rgb|hsl)a?\([\d,%. +/-]{1,80}\))$/i;
 const length = /^[-+]?(?:\d{1,8}(?:\.\d{0,14})?|\.\d{1,14})(?:[eE][+-]?\d{1,2})?(?:%|px|em|pt)?$/;
 const lengths = new Set(
   "x y x1 y1 x2 y2 dx dy cx cy fx fy r rx ry fr width height offset opacity stroke-width stroke-opacity stroke-miterlimit fill-opacity stop-opacity font-size letter-spacing".split(

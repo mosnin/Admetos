@@ -348,7 +348,7 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
               </label>
             </>
           )}
-          {!!results.length ? (
+          {results.length ? (
             <>
               <h3 role="status">
                 {success.length} active of {results.length} requested

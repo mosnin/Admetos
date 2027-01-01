@@ -269,7 +269,9 @@ export function PlanActions({ items, c }: { items: DriveItem[]; c: Commands }) {
       let ok = false;
       try {
         ok = await r.undo();
-      } catch {}
+      } catch {
+        ok = false;
+      }
       list.push({ id: r.id, message: ok ? "Undone" : "Changed · Left alone", ok });
     }
     report(list);

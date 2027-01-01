@@ -4,7 +4,7 @@ import { safePath } from "./archive-path";
 
 const MiB = 1024 * 1024;
 const textLimit = MiB;
-const plain = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu, "");
+const plain = (s: string) => s.replace(/[^\t\n\r -~\u0080-\u{10ffff}]|[\u202a-\u202e\u2066-\u2069]/gu, "");
 const line = (value?: string) =>
   plain(value ?? "")
     .replace(/\s+/g, " ")

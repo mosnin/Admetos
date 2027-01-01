@@ -1,7 +1,7 @@
 import { Search as JigSearch, SlidersHorizontal as JigSlidersHorizontal } from "@orbit/core/icons";
 import { IconAction, RowAction } from "../../components/actions";
 import { InputField } from "../../components/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { parseSearch, searchText, types } from "../../lib/files-search";
 import { AdvancedSearch, memberNames, useMembers } from "./find";
 import { SymbolIcon } from "./symbol";
@@ -75,7 +75,7 @@ export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: s
     [composing, compose] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const search = useRef(onSearch);
-  search.current = onSearch;
+  useLayoutEffect(() => { search.current = onSearch; });
   const hints = show && !composing ? searchHints(text, hidden, members) : [];
   const selected = active >= 0 && hints[active] ? active : -1;
   const close = () => {
