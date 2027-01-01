@@ -9,6 +9,7 @@ import { type SessionRecord, Vault, type VaultStorage } from "./vault";
 import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceMembers } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
+import { recovery } from "./recovery";
 import { driveApi, requestApi } from "./drive";
 import { type CollabPrincipal, collabPrincipalOf, peopleNames, toConnections, toMembers, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
 import type { SetupInput, SetupState } from "../src/client/types";
@@ -79,9 +80,13 @@ export default {
         r.headers.set("x-robots-tag", "noindex");
         return r;
       }
-    } catch (e) {
-      console.error(`web: ${req.method} ${p} failed: ${e instanceof Error ? e.message : "unknown"}`);
-      return p.startsWith("/api/") ? json({ error: "unavailable" }, 503) : new Response("Sign-in is unavailable. Try again in a moment.", { status: 503 });
+    } catch {
+      // Request paths can contain private Drive links. Callback errors may include credentials.
+      const apiRoute = p.startsWith("/api/");
+      const upload = p.startsWith("/r/") || p.startsWith("/api/requests/");
+      console.error("web request failed", { route: upload ? "file request" : apiRoute ? "api" : "auth" });
+      if (apiRoute) return json({ error: "unavailable" }, 503);
+      return recovery(upload ? "upload" : p === "/auth/logout" ? "logout" : "unavailable");
     }
     return env.ASSETS.fetch(req);
   },
@@ -113,7 +118,9 @@ async function callback(req: Request, env: Env, url: URL): Promise<Response> {
   const key = await sealKey(env.SESSION_KEY);
   const flow = await open<{ verifier: string; state: string; nonce: string; returnTo: string }>(key, FLOW_COOKIE, readCookie(req, FLOW_COOKIE));
   const code = url.searchParams.get("code");
-  if (!flow || !code || url.searchParams.get("state") !== flow.state) return new Response("This sign-in link expired. Start again from the app.", { status: 400 });
+  if (!flow || url.searchParams.get("state") !== flow.state) return recovery("expired");
+  if (url.searchParams.get("error") === "access_denied") return recovery("cancelled");
+  if (!code || url.searchParams.has("error")) return recovery("expired");
   const c = client(env);
   const tokens = await exchangeCode(c, code, flow.verifier, `${env.APP_ORIGIN}/auth/callback`);
   const claims = await verifyIdToken(c, tokens.idToken, flow.nonce);

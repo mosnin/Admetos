@@ -1,0 +1,16 @@
+/*! Admetos · native sign-in and private file link recovery */
+@import "@admetos/site-kit/apollo.css";
+body {
+  display: grid; place-items: center; min-height: 100svh; padding: 20px;
+  background: var(--orbit-canvas); color: var(--orbit-ink);
+}
+main {
+  width: min(100%, 448px); padding: clamp(22px, 6vw, 36px); background: var(--orbit-card);
+  border-radius: 26px; box-shadow: var(--orbit-shadow);
+}
+header { display: flex; align-items: center; gap: 8px; font-size: 19px; font-weight: 620; letter-spacing: -.04em; }
+header img { border-radius: 11px; }
+h1 { margin: 36px 0 14px; font-size: clamp(26px, 6vw, 32px); font-weight: 560; line-height: 1.1; letter-spacing: -.048em; }
+p { font-size: 15px; color: var(--orbit-secondary); }
+nav { display: flex; align-items: center; gap: 18px; margin-top: 26px; flex-wrap: wrap; }
+.orbit-link { font-size: 14px; }

@@ -14,7 +14,10 @@ export default defineConfig(() => ({
     sourcemap: false,
     target: "es2022",
     rollupOptions: {
+      input: ["index.html", "src/styles/recovery.css"],
       output: {
+        // The Worker can render the native sign-in recovery page without the SPA.
+        assetFileNames: asset => asset.names.includes("recovery.css") ? "recovery.css" : "assets/[name]-[hash][extname]",
         manualChunks: (id) =>
           /node_modules\/(\.pnpm\/[^/]+\/node_modules\/)?(react|react-dom|react-router|scheduler)\//.test(id)
             ? "react"
