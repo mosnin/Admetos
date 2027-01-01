@@ -5,7 +5,8 @@
 // One ease-out, deliberately. The app had two: Podium's (0.22, 1, 0.36, 1) on every surface and an expo
 // (0.16, 1, 0.3, 1) on the preloader alone. The preloader now takes the shared curve, so "ease-out" means
 // one thing everywhere. The strong curve is a separate word, not a variant: presses and pops.
-import { type DialConfig, useDialKit } from "./tuning";
+import type { DialConfig } from "dialkit/store";
+import { useDialKit } from "./tuning/stand-in";
 
 export type Bezier = [number, number, number, number];
 

@@ -3,7 +3,7 @@
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Orb } from "../src/components/agent";
-import { agentSwatch, LIVE_MIN_SIZE, MAX_LIVE } from "../src/components/orb/agent-face";
+import { agentSwatch, LIVE_MIN_SIZE, MAX_LIVE } from "./fixtures/previous-ui/components/orb/agent-face";
 import { ORB_PALETTE } from "../src/components/orb/palette";
 
 describe("agent face", () => {

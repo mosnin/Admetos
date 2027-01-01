@@ -1,6 +1,6 @@
 // Setup's steps, in order. What is done is read from the workspace (SetupState), never a stored checklist,
 // so the sidebar's Get started ring and the flow agree.
-import type { SetupState } from "../../client/types";
+import type { SetupState } from "../../../../../src/client/types";
 
 export type SetupStepId = "workspace" | "products" | "agent" | "client" | "people";
 

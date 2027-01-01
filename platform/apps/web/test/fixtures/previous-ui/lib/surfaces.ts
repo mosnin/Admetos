@@ -3,7 +3,8 @@
 // sheet's classes), which read the custom properties below; <TunedTokens /> writes them onto :root and
 // styles.css holds the same values for first paint (test/tuning.test.ts keeps the two equal). Curves come from
 // the motion vocabulary (lib/ease.ts).
-import { type DialConfig, useDialKit } from "./tuning";
+import type { DialConfig } from "dialkit/store";
+import { useDialKit } from "./tuning/stand-in";
 
 export const SURFACES = {
   modal: {

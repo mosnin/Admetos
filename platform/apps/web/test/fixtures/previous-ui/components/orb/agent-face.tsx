@@ -1,5 +1,5 @@
 // Stable palette lookup for older identity fixtures. Avatars use Orbit.
-import { ORB_PALETTE, type OrbSwatch, orbIdentity } from "./palette";
+import { ORB_PALETTE, type OrbSwatch, orbIdentity } from "../../../../../src/components/orb/palette";
 
 export const LIVE_MIN_SIZE = 64;
 export const MAX_LIVE = 4;

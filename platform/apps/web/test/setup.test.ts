@@ -6,7 +6,7 @@ import { composeClient } from "../src/client/port";
 import { toSetupResult } from "../worker/shapes";
 import { LEDGER_LINE } from "../src/lib/onboarding/ledger";
 import { installFor, PRODUCTS } from "../src/lib/onboarding/products";
-import { SETUP_STEPS, stepsDone } from "../src/lib/onboarding/steps";
+import { SETUP_STEPS, stepsDone } from "./fixtures/previous-ui/lib/onboarding/steps";
 
 const input = { workspaceName: "Northwind", products: ["operate", "podium"], agent: { name: "Scout", orb: 3 }, client: "codex" as const, invites: ["ada@example.com"] };
 

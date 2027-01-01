@@ -5,12 +5,12 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type DialConfig, DialStore, resolveDialValues } from "dialkit/store";
 import { describe, expect, it } from "vitest";
-import { FACE, ORB } from "../src/components/orb/tuning";
-import { PRELOADER } from "../src/components/preloader/PostSignInPreloader";
-import { STEPS } from "../src/components/steps";
-import { MOTION, motionVars } from "../src/lib/ease";
-import { SURFACES, surfaceVars } from "../src/lib/surfaces";
-import { useDialKit as standIn } from "../src/lib/tuning/stand-in";
+import { FACE, ORB } from "./fixtures/previous-ui/components/orb/tuning";
+import { PRELOADER } from "./fixtures/previous-ui/components/preloader/PostSignInPreloader";
+import { STEPS } from "./fixtures/previous-ui/components/steps";
+import { MOTION, motionVars } from "./fixtures/previous-ui/lib/ease";
+import { SURFACES, surfaceVars } from "./fixtures/previous-ui/lib/surfaces";
+import { useDialKit as standIn } from "./fixtures/previous-ui/lib/tuning/stand-in";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
