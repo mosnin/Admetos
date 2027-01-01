@@ -96,6 +96,7 @@ export type Cloud = {
   evaluations?: { days: number; partial: boolean; entries: Assessment[] };
 
   subject: string;
+  viewer?: { name:string; email:string };
   residents: Agent[];
   runs: Run[];
   incomplete?: boolean;

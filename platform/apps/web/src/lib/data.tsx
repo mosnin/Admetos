@@ -36,9 +36,10 @@ export function useResource<T>(key: string, load: (c: AdmetosClient) => Promise<
   const ctx = useContext(DataContext);
   if (!ctx) throw new Error("useResource outside DataProvider");
   const cached = ctx.cache.get(key) as T | undefined;
-  const [state, setState] = useState<{ data: T | undefined; error: ClientError | undefined }>({ data: cached, error: undefined });
+  const [result, setState] = useState<{key:string;ctx:Ctx; data: T | undefined; error: ClientError | undefined }>({key,ctx,data: cached, error: undefined });
+  const state=result.key===key && result.ctx===ctx?result:{data:cached,error:undefined};
   const loadRef = useRef(load);
-  loadRef.current = load;
+  useEffect(()=>{loadRef.current=load},[load]);
   const seq = useRef(0);
 
   const reload = useCallback(() => {
@@ -47,28 +48,28 @@ export function useResource<T>(key: string, load: (c: AdmetosClient) => Promise<
       (data) => {
         if (n !== seq.current) return;
         ctx.cache.set(key, data);
-        setState({ data, error: undefined });
+        setState({ key,ctx,data,error:undefined });
       },
       (e: unknown) => {
         if (n !== seq.current) return;
         const error = e instanceof ClientError ? e : new ClientError("unavailable");
-        setState((s) => ({ data: s.data, error }));
+        setState({key,ctx,data:ctx.cache.get(key) as T | undefined,error});
       },
     );
   }, [ctx, key]);
 
+  const invalidate=useCallback(()=>{++seq.current},[]);
   useEffect(() => {
-    setState({ data: ctx.cache.get(key) as T | undefined, error: undefined });
     reload();
     const onNudge = () => reload();
     ctx.bus.addEventListener("nudge", onNudge);
-    return () => ctx.bus.removeEventListener("nudge", onNudge);
-  }, [ctx, key, reload]);
+    return () => {invalidate();ctx.bus.removeEventListener("nudge", onNudge)};
+  }, [ctx, key, reload,invalidate]);
 
   const set = useCallback(
     (data: T) => {
       ctx.cache.set(key, data);
-      setState({ data, error: undefined });
+      setState({ key,ctx,data,error:undefined });
     },
     [ctx, key],
   );

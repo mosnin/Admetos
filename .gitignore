@@ -52,3 +52,7 @@ next-env.d.ts
 /REBUILD-STATUS.md
 
 references/rejected-images/
+
+/public/_astro/orbit/
+/public/fonts/
+/public/sounds/

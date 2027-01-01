@@ -15,7 +15,7 @@ const site = /^\/(?:$|_astro\/|index\.(?:html|md)$|(?:favicon-64|admetos-mark-96
 // Public entry points can share the apex with Agent Cloud. Only the two
 // exact /company documents are public. /company/state and actions stay private.
 const publicPage = /^\/(?:company|careers|developers|investors|lab|mission|news|portfolio|projects|systems|research(?:\/(?:hades|scorpio))?)\/?$/;
-const siteFile = /^\/(?:appearance\.js|(?:sitemap|feed)\.xml|robots\.txt|(?:Bencho-MIT|LobeHub-MIT|Inter-LICENSE|Apollo-Apache-2\.0)\.txt|(?:brand|marks)\/[a-z0-9-]+\.(?:png|svg))$/;
+const siteFile = /^\/(?:(?:fonts\/[\w-]+\.woff2|sounds\/[\w.-]+(?:\/[\w.-]+)*\.wav)|(?:sitemap|feed)\.xml|robots\.txt|(?:Bencho-MIT|LobeHub-MIT|Inter-LICENSE|Apollo-Apache-2\.0)\.txt|(?:brand|marks)\/[a-z0-9-]+\.(?:png|svg))$/;
 const web = /^\/(?:api|auth|dashboard|r)(?:\/|$)/;
 
 export async function dispatch(request: Request, env: Apex): Promise<Response> {
@@ -78,12 +78,12 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
       if (read && (p === "/auth/login" || p.startsWith("/dashboard/"))) return go("/dashboard");
       return closed(503);
     }
-    // A Vite build mounted under /dashboard keeps its own /welcome and assets.
+    // A dashboard mounted under /dashboard keeps its own /welcome and assets.
     if (p === "/dashboard" || p.startsWith("/dashboard/")) {
       if (!read) return closed(405);
       const suffix = p.slice("/dashboard".length);
       if (suffix.startsWith("//")) return closed(400);
-      if (/^\/(assets\/|theme-init\.js$|brand-mark-96\.png$)/.test(suffix)) return env.WEB.fetch(new Request(origin + suffix, { method: request.method }));
+      if (/^\/(assets\/|brand-mark-96\.png$)/.test(suffix)) return env.WEB.fetch(new Request(origin + suffix, { method: request.method }));
       return env.WEB.fetch(new Request(origin + "/", { method: request.method }));
     }
     return env.WEB.fetch(request);

@@ -237,7 +237,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
     const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers);
     if (files) return files;
-    if (p === "/api/realtime") return realtime(env, vault, record.org?.id);
+    if (p === "/api/realtime") return env.EVENTS_URL ? realtime(env, vault, record.org?.id) : json({url:null});
     if (p === "/api/setup") return saveSetup(req, env, vault, record.org?.id);
     const slack = /^\/api\/connections\/([^/]+)\/slack\/channels$/.exec(p);
     if (slack) return CONNECTION_ID.test(slack[1]!) ? chooseSlackChannels(req, env, vault, record.org?.id, slack[1]!) : json({ error: "not_found" }, 404);
@@ -246,7 +246,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     for (const [re, waitingOn] of PENDING) if (re.test(p)) return json({ error: "pending", waitingOn }, 501);
     return json({ error: "not_found" }, 404);
   }
-  if (p === "/api/session") return json(viewerOf(record), 200, record.context ? { "x-admetos-context": record.context } : {});
+  if (p === "/api/session") {
+    const services = {drive:!!env.DRIVE,billing:!!env.BILLING_URL,events:!!env.EVENTS_URL,collab:!!env.COLLAB};
+    return json({...viewerOf(record),services}, 200, record.context ? { "x-admetos-context": record.context } : {});
+  }
   if (p === "/api/work") {
     const r = await call(env.EVENTS_URL, "/v1/activity?limit=100", vault, AUDIENCE.events, env.EVENTS);
     if (r instanceof Response) return r;

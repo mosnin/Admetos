@@ -1,12 +1,19 @@
 // Embed the same native Accounts assets when deploying a single module.
+import { execFileSync } from "node:child_process";
 import { build } from "esbuild";
 import { readFile, mkdir, readdir, access } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const accounts = fileURLToPath(new URL("../../accounts/", import.meta.url));
-const entries = ["apollo.css","account.css","account.js","identity.css","identity.js","tabs.js",
-  "fonts/inter-latin-opsz.woff2","fonts/Inter-LICENSE.txt"];
+const assets=resolve(accounts,"public/assets");
+const compile = (target) => execFileSync(process.execPath,[resolve(accounts,"../../apollo/build.mjs"),target],{stdio:"inherit"});
+if(process.argv[2]!=="--worker") {
+  compile("accounts");
+  compile("company");
+}
+const entries = (await readdir(resolve(accounts,"public/assets/orbit/accounts")))
+  .filter(name=>/\.(js|css|txt)$/.test(name)).map(name=>"orbit/accounts/"+name);
 // A module upload may have no Workers Assets binding. Package the public
 // dependencies of both Accounts and the dashboard with the generated assets.
 if (process.argv[2] === "--worker") {
@@ -16,11 +23,9 @@ if (process.argv[2] === "--worker") {
   const files = {};
   const paths = entries.map(name=>"/assets/"+name);
   paths.push("/brand-mark-96.png");
+  for(const name of await readdir(resolve(accounts,"public/fonts"))) if(name.endsWith(".woff2")) paths.push("/fonts/"+name);
   if (process.argv.includes("--company")) {
-    // Only ship the application and its public design assets. No preview entry points.
-    const names = ["company.js","company.css","poggle.png","admetos.png","Bencho-MIT.txt"];
-    const marks = await readdir(resolve(accounts, "../../company/marks"));
-    names.push(...marks.filter(name=>name.endsWith(".svg")).sort());
+    const names = (await readdir(resolve(assets,"company"))).filter(name=>/\.(js|css|txt)$/.test(name));
     paths.push(...names.map(name=>"/assets/company/"+name));
   }
   for (const path of paths) {
@@ -30,6 +35,7 @@ if (process.argv[2] === "--worker") {
     if (!types[ext] || !data.length) throw new Error("Missing public asset " + path);
     files[path]=[types[ext]+(binary?"":"; charset=utf-8"),binary,data.toString(binary?"base64":"utf8")];
   }
+  files["/assets/apollo.css"] = files["/assets/orbit/accounts/globals.css"];
   await build({
     stdin: { resolveDir:accounts, sourcefile:"accounts-assets.ts", loader:"ts", contents: `
       import worker from "./src/index.ts";

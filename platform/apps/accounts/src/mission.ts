@@ -21,11 +21,7 @@ interface Options {
 }
 
 function colorPicker(selected:string) {
-  return `<fieldset class="agent-colors"><legend>Agent colour</legend>
-    <div>${AGENT_COLORS.map(color=>`<label title="${color}">
-      <input type="radio" aria-label="${color}" name="color" value="${color}"${color===selected ? " checked" : ""} required>
-      <span class="agent-orb" data-color="${color}"></span>
-    </label>`).join("")}</div></fieldset>`;
+  return `<label for="agent-color">Agent colour</label><select id="agent-color" name="color" required>${AGENT_COLORS.map(color=>`<option value="${color}"${color===selected ? " selected" : ""}>${color}</option>`).join("")}</select>`;
 }
 
 // A registered identity does not prove that a run or a grant exists.
@@ -138,7 +134,7 @@ export async function missionPage(
     footHtml:manager && gateway ? `<a href="${workspace}/autonomy">View autonomy report</a>` : ""});
   const color = focus ? agentColorFor(focus.agentId,(await agentColor(sql,focus.agentId)).color) : undefined;
   const selectedAgent = focus && color ? `<section class="ui-card selected-agent">
-    <header><span class="agent-orb" data-color="${color}"></span>
+    <header><span data-agent-avatar="${esc(focus.name)}" data-color="${color}">${color}</span>
       <div><strong>${esc(focus.name)}</strong><p>${focus.revoked ? "Access revoked" : "Registered identity"}</p></div>
       <a href="${agentsPage}&amp;filter=${group.key}">Close</a></header>
     ${!focus.revoked && manager ? `<details><summary>Change colour</summary>

@@ -4,14 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "apollo": "node ../../apollo/prepare.mjs",
-    "predev": "pnpm apollo",
-    "dev": "vite",
-    "prebuild": "pnpm apollo",
-    "build": "vite build",
-    "pretypecheck": "pnpm apollo",
-    "typecheck": "tsc -p . && tsc -p worker",
-    "pretest": "pnpm apollo",
+    "dev": "pnpm run build && vite preview --port 5180",
+    "build": "node ../../apollo/build.mjs web",
+    "typecheck": "node ../../apollo/build.mjs typecheck && tsc -p worker",
     "test": "vitest run",
     "preview": "vite preview"
   },

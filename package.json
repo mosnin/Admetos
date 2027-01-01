@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "python3 scripts/build-pages.py",
+    "lint": "node platform/apollo/build.mjs lint",
+    "predev": "python3 scripts/build-pages.py && node platform/apollo/build.mjs site",
     "dev": "vite --host 127.0.0.1",
-    "prebuild": "python3 scripts/build-pages.py",
+    "prebuild": "python3 scripts/build-pages.py && node platform/apollo/build.mjs site",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1"
   },

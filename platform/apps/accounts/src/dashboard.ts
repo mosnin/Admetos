@@ -1,4 +1,3 @@
-import { productMark } from "../../../packages/site-kit/src/product-mark.js";
 import { navigation, link } from "./navigation.js";
 import { MemberRole } from "@admetos/contracts";
 import { catalog } from "./products.js";
@@ -7,16 +6,16 @@ import type { Sql } from "./limits.js";
 import { esc, ACCOUNT_HEAD, securityHeaders } from "./pages.js";
 import { button, emptyState, formRow, input, kpis, panel, primaryLink, row, rows, stateWord, view } from "./ui.js";
 
-export function shell(title: string, body: string, opts: { org?: string; orgName?: string; current?: string; overview?: boolean; admin?: boolean; owner?: boolean; status?: number } = {}) {
+export function shell(title: string, body: string, opts: { org?: string; orgName?: string; current?: string; overview?: boolean; admin?: boolean; owner?: boolean; status?: number; person?: { name:string;email?:string } } = {}) {
   const admin = !!opts.admin;
   const nav = navigation(admin ? "shield" : opts.current ?? "overview", admin || opts.owner, true, opts.org, opts.orgName);
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  const html = `<!doctype html><html lang="en" class="antialiased"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${esc(title)} · Admetos</title>${ACCOUNT_HEAD}</head>
-    <body class="ac" data-layout="console"${opts.overview ? " data-overview" : ""}>
+    <body class="ac" data-layout="console" data-workspace="${esc(opts.orgName??'Admetos')}" data-person="${esc(opts.person?.name??'')}" data-email="${esc(opts.person?.email??'')}"${opts.overview ? " data-overview" : ""}>
     <a class="skip" href="#main">Skip to content</a>${nav}<main id="main">
     <div class="bar"><span>${admin ? "Administration" : "Workspace"} <b>/</b> ${esc(title)}</span>${link("person","/account","Account")}</div>
     ${body}</main></body></html>`;
-  const policy = "default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+  const policy = "default-src 'none'; script-src 'self'; connect-src 'self'; media-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
   return new Response(html, { status: opts.status ?? 200, headers: securityHeaders(policy, html) });
 }
 
@@ -107,7 +106,6 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
     const href = product ? linkTo("products/" + encodeURIComponent(product.id)) : workspace + "#apps";
     const label = product?.name ?? appId;
     return `<a class="launch" href="${esc(href)}">
-      ${productMark(appId)}
       <span>${esc(label)}</span><span class="ui-chev" aria-hidden="true"></span></a>`;
   }).join("");
   const manager = current.role === "owner" || current.role === "admin";
@@ -115,7 +113,7 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
     <a href="${linkTo("products")}">Browse products <span aria-hidden="true">→</span></a></header>
     <div class="app-strip">${apps}</div></section>` : manager ? "" :
     emptyState("Your workspace admin can connect products for the team.",primaryLink("Browse products",linkTo("products")));
-  // Bencho Checklist, adapted for actual account state. Only a completed
+  // The fallback exposes the same task destinations. Only a completed
   // operation can check a task. Opening the link never changes permissions.
   const steps = [
     { title:"Connect a product", text:"Choose an app and review the access it needs.", href:linkTo("products"), done:current.apps>0 },
@@ -126,12 +124,10 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
   ];
   const completed = steps.filter(s=>s.done).length;
   const checklist = !manager || completed===steps.length ? "" :
-    `<details class="start-here" data-orbit-bencho="checklist"${!current.apps ? " open" : ""}>
+    `<details class="start-here"${!current.apps ? " open" : ""}>
       <summary>Set up your workspace <span>${completed} of ${steps.length} complete</span></summary>
       <ul class="ui-card">${steps.map(step=>`<li>
-        <a href="${esc(step.href)}" data-done="${step.done}"><span class="chk-box" aria-hidden="true"><i></i>
-          <svg viewBox="0 0 24 24"><path d="M6 12.4 L10.3 16.7 L18 7.6" pathLength="1" stroke-dasharray="1"/></svg>
-        </span><span><strong>${esc(step.title)}<i></i></strong>
+        <a href="${esc(step.href)}" data-done="${step.done}"><span><strong>${esc(step.title)}<i></i></strong>
         <small>${step.done ? "Completed" : esc(step.text)}</small></span>
         <span class="ui-chev" aria-hidden="true"></span></a>
       </li>`).join("")}</ul></details>`;
@@ -163,5 +159,5 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
     actionHtml:primaryLink(spaces.length > 1 ? "Switch workspace" : "New workspace", spaces.length > 1 ? "/dashboard/workspaces" : createPath),
     wide:true, stack:true,
     bodyHtml:invitations + launch + checklist + (apps || current.agents || current.members>1 ? stats : "") + `<div class="mission">${actions}${manage}</div>`,
-  }), { owner, overview:true, org:current.slug, orgName:current.name });
+  }), { owner, overview:true,person:user, org:current.slug, orgName:current.name });
 }

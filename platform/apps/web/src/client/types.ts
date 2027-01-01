@@ -24,6 +24,8 @@ export interface Viewer {
   person: Person;
   workspace: Workspace;
   workspaces: Workspace[];
+  /** Availability on the web Worker, independent of account permissions. */
+  services?: {drive:boolean; billing:boolean; events:boolean; collab:boolean};
 }
 
 /** Where an agent lives: Govern made it, a product runs it, or it was federated from another platform (ADR 0055). */
@@ -397,7 +399,12 @@ export interface Home {
 /** The AI clients setup can connect (the site kit's install rows), and what setup knows about this workspace:
  * Accounts' own shape (ADR 0051), read from the platform, never a stored checklist. */
 export type { AiClient } from "@admetos/contracts";
-export type SetupState = WorkspaceSetup;
+export type SetupState = WorkspaceSetup & {
+  /** Installed or currently available in this workspace. */
+  directory?: {id:string; name:string; tagline:string|null}[];
+  /** Account destinations in this deployment. */
+  services?: {approvals:boolean; messaging:boolean; connections:boolean; cards:boolean; wallet:boolean};
+};
 
 export interface SetupInput {
   workspaceName: string;

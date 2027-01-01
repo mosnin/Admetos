@@ -6,9 +6,9 @@ dist/
 # Accounts skin: built from a licensed theme in a private repository, copied in at deploy.
 apps/accounts/public/assets/skin/
 
-# Generated from the shared web sources by pretest and Wrangler.
-
 # Private Apollo modules are compiled locally. Never commit build output.
-/apps/web/src/apollo/
-/company/src/apollo/
 /apps/accounts/public/assets/company/
+
+/apps/accounts/public/assets/orbit/
+/apps/accounts/public/fonts/
+/apps/accounts/public/sounds/

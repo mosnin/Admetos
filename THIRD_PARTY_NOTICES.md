@@ -18,9 +18,9 @@ This product includes software developed at Firecrawl.
 
 ## Apollo Design and Bencho
 
-Admetos adapts the Orbit tokens from Apollo Design revision `00bdc7e274839dd0cff95ba7bc5956a25bcf8652` for native browser controls, account pages and product surfaces. See [Apache License 2.0](platform/licenses/Apollo-Apache-2.0.txt).
+Admetos imports the Orbit controls, page examples and workspace screens from Apollo Design revision `00bdc7e274839dd0cff95ba7bc5956a25bcf8652`. The public pages use Admetos copy, links and product data. See [Apache License 2.0](platform/licenses/Apollo-Apache-2.0.txt).
 
-The free Bencho components adapted for Admetos include Particles, Dock, Checklist, One Time Code, Stacked Bars and Budget Donut. Copyright 2026 Lorenzo Cabra. See [MIT license](platform/licenses/Bencho-MIT.txt). This permission covers the free blocks. Separately licensed Apollo assets and components remain in the private checkout.
+Free Bencho blocks are copyright 2026 Lorenzo Cabra. See the [MIT license](platform/licenses/Bencho-MIT.txt). Independently licensed components and assets retain their own terms and stay in the private build checkout.
 
 ## Client marks and typography
 

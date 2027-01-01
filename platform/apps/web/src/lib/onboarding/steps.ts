@@ -6,9 +6,9 @@ export type SetupStepId = "workspace" | "products" | "agent" | "client" | "peopl
 
 export const SETUP_STEPS: { id: SetupStepId; label: string }[] = [
   { id: "workspace", label: "Name your workspace" },
-  { id: "products", label: "Turn on products" },
-  { id: "agent", label: "Make your first agent" },
-  { id: "client", label: "Connect an AI client" },
+  { id: "products", label: "Connect products" },
+  { id: "agent", label: "Register your first agent" },
+  { id: "client", label: "Choose an AI client" },
   { id: "people", label: "Invite people" },
 ];
 

@@ -1,329 +1,530 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
-import claudeMark from "@admetos/site-kit/marks/claude.svg?url";
-import codexMark from "@admetos/site-kit/marks/codex.svg?url";
-import grokMark from "@admetos/site-kit/marks/grok.svg?url";
-import type { AiClient, SetupLedgerEntry, SetupState } from "../client/types";
-import { Orb, ORB_CHOICES } from "../components/agent";
-import { BrandLogo } from "../components/brand-logo";
-import { ArrowRight, Check, ChevronLeft, Copy } from "../components/icons";
-import { Choice, StepHead, StepProgress, Steps } from "../components/steps";
-import { Button, cx, Empty, ErrorText, Field, FieldGroup, Input } from "../components/ui";
-import { intentKey, useClient, useResource } from "../lib/data";
-import { LEDGER_LINE } from "../lib/onboarding/ledger";
-import { installFor, PRODUCTS } from "../lib/onboarding/products";
-import { SETUP_STEPS, type SetupStepId } from "../lib/onboarding/steps";
+import { type FormEvent, useEffect, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { AGENT_COLORS } from '@admetos/contracts'
+import { Button, InlineLink, ListGroup, Text } from '@orbit/core'
+import { Badge } from '@orbit/core/screens/badge-clean'
+import { Avatar } from '@orbit/core/screens/avatar-clean'
+import { TextField } from '@orbit/core/screens/text-field-clean'
+import { TextArea } from '@orbit/core/screens/text-area-clean'
+import { Select } from '@orbit/core/screens/select-clean'
+import { SegmentedControl } from '@orbit/core/screens/segmented-control-clean'
+import { EmptyState } from '@orbit/core/screens/empty-state-clean'
+import DotLoader from '@orbit/core/bencho/dot-loader'
+import { Prose, Section } from '@apollo/src/components/docs/Section'
+import { Screen, Standalone, Action } from '../../../../apollo/screen'
+import type {
+  AiClient,
+  SetupLedgerEntry,
+  SetupState,
+  Workspace,
+} from '../client/types'
+import { intentKey, useClient, useResource } from '../lib/data'
+import { LEDGER_LINE } from '../lib/onboarding/ledger'
+import {
+  clientPage,
+  identity,
+  productPage,
+  workspacePage,
+} from '../lib/dashboard'
+import { accountsUrl } from '../lib/links'
+import { installFor, PRODUCTS, productName } from '../lib/onboarding/products'
+import { SETUP_STEPS, type SetupStepId } from '../lib/onboarding/steps'
 
-type Step = SetupStepId | "done";
-const ORDER: Step[] = [...SETUP_STEPS.map((s) => s.id), "done"];
-// Claude's and Grok's marks are one colour and take the text colour; Codex's is its own tile, drawn as it is.
-const CLIENTS: { id: AiClient; name: string; mark: string; tile?: boolean }[] = [
-  { id: "claude", name: "Claude", mark: claudeMark },
-  { id: "codex", name: "Codex", mark: codexMark, tile: true },
-  { id: "grok", name: "Grok", mark: grokMark },
-];
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const NAME_MAX = 60;
-const SAVE_FAILED = "Setup could not be saved. Try again in a moment.";
+type Step = SetupStepId | 'done'
+const ORDER: Step[] = [...SETUP_STEPS.map((s) => s.id), 'done']
+
+const clients = [
+  { value: 'claude', label: 'Claude' },
+  { value: 'codex', label: 'Codex' },
+  { value: 'grok', label: 'Grok' },
+] satisfies { value: AiClient; label: string }[]
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const NAME_MAX = 60
+const SAVE_FAILED = 'Setup could not be saved. Try again in a moment.'
 
 interface Draft {
-  workspaceName: string;
-  products: string[];
-  agentName: string;
-  orb: number;
-  client: AiClient | null;
-  invites: string[];
+  workspaceName: string
+  agentName: string
+  orb: number
+  client: AiClient | null
+  invites: string[]
 }
 
 export function WelcomePage() {
-  const setup = useResource("setup", (c) => c.setup());
-  const viewer = useResource("viewer", (c) => c.viewer());
+  const setup = useResource('setup', (c) => c.setup())
+  const viewer = useResource('viewer', (c) => c.viewer())
   useEffect(() => {
-    document.title = "Set up · Admetos";
-  }, []);
-  if (setup.status !== "ready")
-    return (
-      <Frame>
-        {setup.status === "error" ? <Empty title="Setup is not available">Try again in a moment.</Empty> : <div aria-label="Loading" role="status" />}
-      </Frame>
-    );
-  return <Flow state={setup.data} personal={viewer.status === "ready" ? viewer.data.workspace.personal : true} onSaved={setup.set} />;
+    document.title = 'Set up · Admetos'
+  }, [])
+
+  return (
+    <Screen>
+      <Standalone>
+        {setup.status === 'ready' && viewer.status === 'ready' ? (
+          <Flow
+            state={setup.data}
+            refresh={setup.reload}
+            stale={!!setup.error}
+            workspace={viewer.data.workspace}
+            key={viewer.data.workspace.id}
+            onSaved={setup.set}
+          />
+        ) : setup.status === 'error' || viewer.status === 'error' ? (
+          <EmptyState
+            title="Setup is unavailable"
+            action={
+              <Action href={identity + '/dashboard/workspaces'}>
+                Choose a workspace
+              </Action>
+            }
+          />
+        ) : (
+          <DotLoader />
+        )}
+      </Standalone>
+    </Screen>
+  )
 }
 
-function Frame({back,children}:{back?:()=>void;children:React.ReactNode}) {
-  return <main className="setup-layout">
-    <header><Link to="/"><BrandLogo brand="admetos" size={28}/>Admetos</Link>
-      {back ? <button type="button" onClick={back}><ChevronLeft size={16}/>Back</button> : <Link to="/">Back to workspace</Link>}
-    </header>
-    {children}
-  </main>;
-}
-
-function Flow({ state, personal, onSaved }: { state: SetupState; personal: boolean; onSaved: (s: SetupState) => void }) {
-  const client = useClient();
-  const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const asked = params.get("step") as Step | null;
+function Flow({
+  state,
+  workspace,
+  onSaved,
+  refresh,
+  stale,
+}: {
+  state: SetupState
+  workspace: Workspace
+  onSaved: (s: SetupState) => void
+  refresh: () => void
+  stale: boolean
+}) {
+  const { personal, slug } = workspace
+  const client = useClient()
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('step') as Step | null
   // A personal workspace has no invitations (Accounts refuses them), so its setup ends at the client.
-  const order = personal ? ORDER.filter((s) => s !== "people") : ORDER;
-  const step: Step = asked && order.includes(asked) ? asked : "workspace";
-  const [dir, setDir] = useState<1 | -1>(1);
-  const go = (s: Step, d: 1 | -1 = 1) => {
-    setFailed(false);
-    setDir(d);
-    setParams(s === "workspace" ? {} : { step: s });
-  };
-  const [draft, setDraft] = useState<Draft>(() => ({ workspaceName: state.workspaceName, products: [...state.products], agentName: "", orb: 0, client: state.client, invites: ["", "", ""] }));
-  const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
-  const [busy, setBusy] = useState(false);
-  const [ledger, setLedger] = useState<SetupLedgerEntry[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const key = useRef(intentKey());
+  const order = personal ? ORDER.filter((s) => s !== 'people') : ORDER
+  const [ledger, setLedger] = useState<SetupLedgerEntry[] | null>(null)
+  const step: Step =
+    asked && order.includes(asked) && (asked !== 'done' || ledger)
+      ? asked
+      : 'workspace'
+  const [opened, setOpened] = useState<string[]>([])
+  const connected = state.products
+  const choices = state.directory ?? PRODUCTS
+  const nameFor = (id: string) =>
+    choices.find((p) => p.id === id)?.name ?? productName(id)
+  const [initial] = useState(state.products)
+  // The server is authoritative on return from review. Use the same state
+  // for focus, explicit refresh and workspace activity updates.
+  useEffect(() => {
+    if (step !== 'products') return
+    const visible = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    document.addEventListener('visibilitychange', visible)
+    window.addEventListener('focus', visible)
+    return () => {
+      document.removeEventListener('visibilitychange', visible)
+      window.removeEventListener('focus', visible)
+    }
+  }, [refresh, step])
+  const go = (s: Step) => {
+    setFailed(false)
+    setParams(s === 'workspace' ? {} : { step: s })
+  }
+  const [draft, setDraft] = useState<Draft>(() => ({
+    workspaceName: state.workspaceName,
+    agentName: '',
+    orb: 0,
+    client: state.client,
+    invites: ['', '', ''],
+  }))
+  const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }))
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [key] = useState(intentKey)
 
-  const index = order.indexOf(step);
-  const back = index > 0 && step !== "done" && !busy ? () => go(order[index - 1]!, -1) : undefined;
-  const next = () => go(order[index + 1]!);
-  const name = draft.workspaceName.trim();
-  const agentName = draft.agentName.trim();
-  const invites = draft.invites.map((e) => e.trim()).filter(Boolean);
-  const badInvite = invites.some((e) => !EMAIL.test(e));
+  const index = order.indexOf(step)
+  const back =
+    index > 0 && step !== 'done' && !busy
+      ? () => go(order[index - 1]!)
+      : undefined
+  const next = () => go(order[index + 1]!)
+  const name = draft.workspaceName.trim()
+  const agentName = draft.agentName.trim()
+  const invites = draft.invites.map((e) => e.trim()).filter(Boolean)
+  const badInvite = invites.some((e) => !EMAIL.test(e))
 
-  const save = async (over: { invites: string[]; client?: AiClient | null }) => {
-    setBusy(true);
-    setFailed(false);
+  const save = async (over: {
+    invites: string[]
+    client?: AiClient | null
+  }) => {
+    if (busy) return
+    setBusy(true)
+    setFailed(false)
     try {
       const out = await client.saveSetup(
         {
           workspaceName: name,
-          products: draft.products,
-          agent: state.agent || !agentName ? null : { name: agentName, orb: draft.orb },
+          products: [],
+          agent:
+            state.agent || !agentName
+              ? null
+              : { name: agentName, orb: draft.orb },
           client: over.client === undefined ? draft.client : over.client,
           invites: over.invites,
         },
-        key.current,
-      );
-      onSaved(out.state);
-      setLedger(out.ledger);
-      go("done");
+        key,
+      )
+      onSaved({
+        ...out.state,
+        directory: state.directory,
+        services: state.services,
+      })
+      const additions = out.state.products.filter((id) => !initial.includes(id))
+      setLedger(
+        additions.length
+          ? [
+              ...out.ledger,
+              {
+                code: 'products_installed',
+                value: additions.map(nameFor).join(', '),
+                href: workspacePage(slug, 'products'),
+              },
+            ]
+          : out.ledger,
+      )
+      go('done')
     } catch {
-      setFailed(true);
+      setFailed(true)
     } finally {
-      setBusy(false);
+      setBusy(false)
     }
-  };
-  const finish = () => navigate("/", {replace:true});
-  const toggleProduct = (id: string) => patch({ products: draft.products.includes(id) ? draft.products.filter((p) => p !== id) : [...draft.products, id] });
+  }
+  const finish = () => navigate('/', { replace: true })
+  const reviewLink = (code: SetupLedgerEntry['code']) => {
+    switch (code) {
+      case 'workspace_named':
+        return accountsUrl(workspace, 'members') + '#settings'
+      case 'products_installed':
+        return workspacePage(slug, 'products') + '&category=connected'
+      case 'client_chosen':
+        return clientPage(slug)
+      case 'agent_created':
+        return (
+          workspacePage(slug, 'agents') +
+          (state.agent ? '&agent=' + encodeURIComponent(state.agent.id) : '')
+        )
+      case 'people_invited':
+        return accountsUrl(workspace, 'members') + '#members'
+    }
+  }
+  const pending = opened.filter((id) => !connected.includes(id))
   const submit = (fn: () => void) => (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    fn();
-  };
-  const wide = step === "products" || step === "agent";
-  const at = step === "done" ? -1 : index;
+    e.preventDefault()
+    fn()
+  }
 
+  const skipClient = () => {
+    patch({ client: null })
+    if (personal) void save({ invites: [], client: null })
+    else next()
+  }
   return (
-    <Frame back={back}>
-      {/* Anchored from the top, not centred: the progress bar and the question stay put while steps change height. */}
-      <div className={cx("mx-auto w-full pb-10 pt-[7vh] sm:pt-[10vh]", wide ? "max-w-140" : "max-w-105")}>
-        {at >= 0 && <StepProgress at={at} of={order.length - 1} className="mx-auto mb-10 w-full max-w-105" />}
-        <Steps step={step} direction={dir}>
-          {step === "workspace" && (
-            <form onSubmit={submit(() => name && name.length <= NAME_MAX && next())}>
-              <StepHead title="Name your workspace">{personal ? "It is yours. You can bring people in later." : "Everyone in it sees this name."}</StepHead>
-              <Field label="Workspace name">
-                <Input value={draft.workspaceName} onChange={(e) => patch({ workspaceName: e.target.value })} maxLength={NAME_MAX} required autoComplete="organization" placeholder="Acme" />
-              </Field>
-              <Button type="submit" variant="primary" size="lg" className="mt-6 w-full" disabled={!name}>
+    <>
+      {back ? (
+        <Button variant="secondary" onClick={back}>
+          Back
+        </Button>
+      ) : (
+        step !== 'done' && <Link to="/">Back to workspace</Link>
+      )}
+      {step !== 'done' && (
+        <Text color="supporting">
+          Step {index + 1} of {order.length - 1}
+        </Text>
+      )}
+      {step === 'workspace' && (
+        <Section
+          title="Name your workspace"
+          description={
+            personal
+              ? 'Only you can access this workspace.'
+              : 'This name is visible to everyone in the workspace.'
+          }
+        >
+          <form
+            onSubmit={submit(() => {
+              if (name && name.length <= NAME_MAX) next()
+            })}
+          >
+            <Prose>
+              <TextField
+                label="Workspace name"
+                name="workspaceName"
+                autoFocus
+                maxLength={NAME_MAX}
+                required
+                value={draft.workspaceName}
+                onChange={(event) =>
+                  patch({ workspaceName: event.target.value })
+                }
+              />
+              <Button type="submit" disabled={!name || name.length > NAME_MAX}>
                 Continue
               </Button>
-            </form>
+            </Prose>
+          </form>
+        </Section>
+      )}
+      {step === 'products' && (
+        <Section
+          title="Connect products"
+          description="Review each product’s permissions in a new tab. Return here to continue setup."
+        >
+          {choices.length ? (
+            <ListGroup>
+              {choices.map((p) => (
+                <ListGroup.Item key={p.id}>
+                  <Prose>
+                    <InlineLink
+                      href={productPage(slug, p.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() =>
+                        setOpened((ids) =>
+                          ids.includes(p.id) ? ids : [...ids, p.id],
+                        )
+                      }
+                    >
+                      {p.name}
+                    </InlineLink>
+                    <Badge
+                      tone={connected.includes(p.id) ? 'success' : 'neutral'}
+                    >
+                      {connected.includes(p.id) ? 'Connected' : 'Review access'}
+                    </Badge>
+                  </Prose>
+                </ListGroup.Item>
+              ))}
+            </ListGroup>
+          ) : (
+            <EmptyState
+              title="No products available"
+              text="You can still register an agent or connect an AI client."
+            />
           )}
-
-          {step === "products" && (
-            <div>
-              <StepHead title="Turn on products">Each one works with the same people, agents and approvals. Add more any time.</StepHead>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {PRODUCTS.map((p) => (
-                  <Choice key={p.id} selected={draft.products.includes(p.id)} icon={<BrandLogo brand={p.id} size={36} />} title={p.name} onClick={() => toggleProduct(p.id)}>
-                    {p.tagline || undefined}
-                  </Choice>
-                ))}
-              </div>
-              <div className="mx-auto max-w-105">
-                <Button variant="primary" size="lg" className="mt-6 w-full" onClick={next} data-autofocus disabled={!draft.products.length}>
+          <InlineLink
+            href={workspacePage(slug, 'products')}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Browse all products
+          </InlineLink>
+          <Text role="status">
+            {stale
+              ? 'Access could not be refreshed.'
+              : connected.length + ' connected'}
+          </Text>
+          <Button variant="secondary" onClick={refresh}>
+            Refresh
+          </Button>
+          <Button onClick={next}>Continue</Button>
+        </Section>
+      )}
+      {step === 'agent' &&
+        (state.agent ? (
+          <Section
+            title={state.agent.name}
+            description="Review this agent’s permissions before it starts work."
+          >
+            <Avatar
+              name={state.agent.name}
+              seed={state.agent.id}
+              kind="agent"
+            />
+            <InlineLink
+              href={
+                workspacePage(slug, 'agents') +
+                '&agent=' +
+                encodeURIComponent(state.agent.id)
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Review agent access
+            </InlineLink>
+            <Button onClick={next}>Continue</Button>
+          </Section>
+        ) : (
+          <Section
+            title="Register your first agent"
+            description="Review what this agent can do in Govern after setup."
+          >
+            <form
+              onSubmit={submit(() => {
+                if (agentName) next()
+              })}
+            >
+              <Prose>
+                <TextField
+                  label="Name"
+                  name="agentName"
+                  maxLength={40}
+                  value={draft.agentName}
+                  onChange={(e) => patch({ agentName: e.target.value })}
+                  required
+                  autoComplete="off"
+                />
+                <Select
+                  label="Colour"
+                  value={String(draft.orb)}
+                  onChange={(value) => patch({ orb: Number(value) })}
+                  options={AGENT_COLORS.map((label, i) => ({
+                    label,
+                    value: String(i),
+                  }))}
+                />
+                <Button type="submit" disabled={!agentName}>
                   Continue
                 </Button>
-                {draft.products.length ? null : (
-                  <Button variant="ghost" size="lg" className="mt-2 w-full" onClick={next}>
-                    Not now
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {step === "agent" &&
-            (state.agent ? (
-              <div className="mx-auto max-w-105">
-                <StepHead title={`Meet ${state.agent.name}`}>Your first agent. It works under your workspace's rules and asks before anything risky.</StepHead>
-                <AgentCard agent={state.agent} />
-                <Button variant="primary" size="lg" className="mt-6 w-full" onClick={next} data-autofocus>
-                  Continue
-                </Button>
-              </div>
-            ) : (
-              <form className="mx-auto max-w-105" onSubmit={submit(() => agentName && next())}>
-                <StepHead title="Make your first agent">It works under your workspace's rules and asks before anything risky.</StepHead>
-                <Field label="Name">
-                  <Input value={draft.agentName} onChange={(e) => patch({ agentName: e.target.value })} maxLength={40} placeholder="Scout" autoComplete="off" />
-                </Field>
-                <div className="mt-5">
-                  <FieldGroup label="Colour">
-                    <div role="radiogroup" aria-label="Colour" className="grid grid-cols-6 gap-1.5">
-                      {ORB_CHOICES.map((c) => (
-                        <button
-                          key={c.index}
-                          type="button"
-                          role="radio"
-                          aria-checked={draft.orb === c.index}
-                          aria-label={`Colour ${c.index + 1}`}
-                          onClick={() => patch({ orb: c.index })}
-                          className={cx(
-                            "press grid aspect-square place-items-center rounded-[14px] border transition-colors duration-[var(--orbit-pace)]",
-                            draft.orb === c.index ? "border-foreground bg-subtle" : "border-border bg-card hover:bg-subtle",
-                          )}
-                        >
-                          <Orb agent={{ id: `agt_colour${c.index}`, orb: c.index }} size={32} />
-                        </button>
-                      ))}
-                    </div>
-                  </FieldGroup>
-                </div>
-                <Button type="submit" variant="primary" size="lg" className="mt-6 w-full" disabled={!agentName}>
-                  {agentName ? `Make ${agentName}` : "Continue"}
-                </Button>
-                <Button variant="ghost" size="lg" className="mt-2 w-full" onClick={() => (patch({ agentName: "" }), next())}>
+                <Button
+                  variant="ghost"
+                  type="button"
+                  onClick={() => {
+                    patch({ agentName: '' })
+                    next()
+                  }}
+                >
                   Not now
                 </Button>
-              </form>
-            ))}
-
-          {step === "client" && (
-            <div>
-              <StepHead title="Connect an AI client">Your workspace has one address. Run this where the client lives.</StepHead>
-              <div role="radiogroup" aria-label="AI client" className="space-y-2.5">
-                {CLIENTS.map((c) => (
-                  <Choice key={c.id} selected={draft.client === c.id} icon={<VendorMark src={c.mark} tile={c.tile} />} title={c.name} onClick={() => patch({ client: c.id })} />
-                ))}
-              </div>
-              {draft.client ? <CopyBox value={installFor(draft.client, state.mcpUrl).command} /> : null}
-              {personal && failed ? <ErrorText error={SAVE_FAILED} /> : null}
-              <Button variant="primary" size="lg" className="mt-6 w-full" disabled={!draft.client} loading={personal && busy} onClick={() => (personal ? void save({ invites: [] }) : next())}>
-                {personal ? "Finish" : "Continue"}
-              </Button>
-              <Button variant="ghost" size="lg" className="mt-2 w-full" disabled={busy} onClick={() => (patch({ client: null }), personal ? void save({ invites: [], client: null }) : next())}>
-                Not now
-              </Button>
-            </div>
-          )}
-
-          {step === "people" && (
-            <form onSubmit={submit(() => !badInvite && void save({ invites }))}>
-              <StepHead title="Invite people">They join this workspace and see what its agents do.</StepHead>
-              <FieldGroup label="Email addresses">
-                <div className="space-y-2">
-                  {draft.invites.map((v, i) => (
-                    <Input
-                      key={i}
-                      type="email"
-                      inputMode="email"
-                      autoComplete="off"
-                      value={v}
-                      placeholder="name@company.com"
-                      aria-label={`Email ${i + 1}`}
-                      aria-invalid={(v.trim() !== "" && !EMAIL.test(v.trim())) || undefined}
-                      onChange={(e) => patch({ invites: draft.invites.map((x, j) => (j === i ? e.target.value : x)) })}
-                    />
-                  ))}
-                </div>
-              </FieldGroup>
-              <ErrorText error={failed ? SAVE_FAILED : badInvite ? "Check the email addresses." : null} />
-              <Button type="submit" variant="primary" size="lg" className="mt-6 w-full" disabled={badInvite || !invites.length} loading={busy}>
-                Send invites
-              </Button>
-              <Button variant="ghost" size="lg" className="mt-2 w-full" disabled={busy} onClick={() => void save({ invites: [] })}>
-                I'll do it later
-              </Button>
+              </Prose>
             </form>
+          </Section>
+        ))}
+      {step === 'client' && (
+        <Section
+          title="Choose an AI client"
+          description="Use your workspace’s configuration in your client. You can also find it under AI clients."
+        >
+          <SegmentedControl
+            aria-label="AI client"
+            options={clients}
+            value={draft.client ?? undefined}
+            onChange={(client) => patch({ client })}
+          />
+          {draft.client && (
+            <TextArea
+              key={draft.client}
+              label="Configuration"
+              readOnly
+              value={installFor(draft.client, state.mcpUrl, slug).command}
+            />
           )}
-
-          {step === "done" && (
-            <div>
-              <StepHead title="Your workspace is ready">Everything here can be changed later.</StepHead>
-              {ledger?.length ? (
-                <ul className="divide-y divide-border overflow-hidden rounded-[20px] border border-border bg-card">
-                  {ledger.map((l) => (
-                    <li key={l.code} className="flex items-center gap-3 px-5 py-3 text-[14px]">
-                      <Check className="size-4 shrink-0 text-floor" />
-                      <span className="min-w-0 flex-1">{LEDGER_LINE[l.code](l.value)}</span>
-                      <Link to={l.href} className="press shrink-0 rounded-lg px-2 py-1 text-[13px] text-muted-foreground hover:text-foreground">
-                        Change
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              <Button variant="primary" size="lg" className="mt-6 w-full" onClick={finish} data-autofocus>
-                Open the dashboard <ArrowRight />
+          {draft.client && (
+            <TextField
+              label="Workspace MCP server"
+              readOnly
+              copyable
+              value={state.mcpUrl}
+            />
+          )}
+          <Button
+            disabled={!draft.client || busy}
+            onClick={() => (personal ? void save({ invites: [] }) : next())}
+          >
+            {personal ? 'Finish' : 'Continue'}
+          </Button>
+          <Button disabled={busy} variant="ghost" onClick={skipClient}>
+            Not now
+          </Button>
+        </Section>
+      )}
+      {step === 'people' && (
+        <Section
+          title="Invite people"
+          description="They join this workspace and see what its agents do."
+        >
+          <form
+            onSubmit={submit(() => {
+              if (!badInvite) void save({ invites })
+            })}
+          >
+            <Prose>
+              {draft.invites.map((email, i) => (
+                <TextField
+                  key={i}
+                  label={'Email ' + (i + 1)}
+                  type="email"
+                  placeholder="name@company.com"
+                  value={email}
+                  onChange={(e) =>
+                    patch({
+                      invites: draft.invites.map((v, j) =>
+                        i === j ? e.target.value : v,
+                      ),
+                    })
+                  }
+                />
+              ))}
+              {badInvite && (
+                <Text role="alert">Enter a valid email address.</Text>
+              )}
+              <Button
+                type="submit"
+                disabled={badInvite || busy || !invites.length}
+              >
+                Send invitations
               </Button>
-            </div>
+              <Button
+                variant="secondary"
+                type="button"
+                disabled={busy}
+                onClick={() => void save({ invites: [] })}
+              >
+                I’ll do it later
+              </Button>
+            </Prose>
+          </form>
+        </Section>
+      )}
+      {failed && (
+        <Text role="alert" color="error">
+          {SAVE_FAILED}
+        </Text>
+      )}
+      {step === 'done' && (
+        <Section
+          title="Workspace saved"
+          description="Review access or return to your dashboard."
+        >
+          {!!ledger?.length && (
+            <ListGroup>
+              {ledger.map((item) => (
+                <ListGroup.Item key={item.code}>
+                  <Prose>
+                    <Text>{LEDGER_LINE[item.code](item.value)}</Text>
+                    <InlineLink href={reviewLink(item.code)}>Review</InlineLink>
+                  </Prose>
+                </ListGroup.Item>
+              ))}
+            </ListGroup>
           )}
-        </Steps>
-      </div>
-    </Frame>
-  );
-}
-
-/** The existing agent remains attached to this workspace. */
-function AgentCard({ agent }: { agent: NonNullable<SetupState["agent"]> }) {
-  return (
-    <div className="flex items-center gap-4 rounded-[20px] border border-border bg-card p-5">
-      <Orb agent={agent} size={64} />
-      <div className="min-w-0">
-        <div className="truncate text-[17px] font-medium">{agent.name}</div>
-        <div className="text-[14px] text-muted-foreground">Agent</div>
-      </div>
-    </div>
-  );
-}
-
-/** A line to copy, as Podium's CopyBox draws it: the text, and a copy control that turns into a check. */
-function CopyBox({ value }: { value: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <div className="mt-4 flex items-start gap-2 rounded-[14px] border border-border bg-background p-2">
-      <pre className="min-w-0 flex-1 overflow-x-auto whitespace-pre-wrap break-all font-mono text-xs">{value}</pre>
-      <button
-        type="button"
-        aria-label={done ? "Copied" : "Copy"}
-        className="press grid size-6 shrink-0 place-items-center rounded-lg text-muted-foreground hover:text-foreground"
-        onClick={() => {
-          void navigator.clipboard?.writeText(value);
-          setDone(true);
-          setTimeout(() => setDone(false), 1500);
-        }}
-      >
-        {done ? <Check className="size-4 text-floor" /> : <Copy className="size-4" />}
-      </button>
-    </div>
-  );
-}
-
-/** A vendor's mark on a 36px tile: a one-colour mark in the text colour, or the vendor's own tile as it is. */
-function VendorMark({ src, tile }: { src: string; tile?: boolean }) {
-  if (tile) return <img src={src} alt="" width={36} height={36} className="shrink-0 rounded-lg" />;
-  return (
-    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted">
-      <span aria-hidden className="block size-[18px] bg-foreground [mask:var(--mark)_center/contain_no-repeat]" style={{ "--mark": `url("${src}")` } as React.CSSProperties} />
-    </span>
-  );
+          {pending.length > 0 && (
+            <Section title="Products still disconnected">
+              {pending.map((id) => (
+                <InlineLink key={id} href={productPage(slug, id)}>
+                  {nameFor(id)}
+                </InlineLink>
+              ))}
+            </Section>
+          )}
+          <Button onClick={finish}>Open workspace</Button>
+        </Section>
+      )}
+    </>
+  )
 }

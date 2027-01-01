@@ -1,21 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-node ../apollo/prepare.mjs
-out=dist
-mkdir -p "$out"
-cp marks/*.svg account/poggle.png admetos.png src/company.css ../licenses/Bencho-MIT.txt "$out/"
-./node_modules/.bin/esbuild src/company.tsx --bundle --minify --target=safari16,chrome110 --jsx=automatic --keep-names --outfile="$out/company.js" --legal-comments=inline
+node ../apollo/build.mjs company
+assets=../apps/accounts/public
+mkdir -p dist
+cp -R "$assets/assets/company/." dist/
+cp ../licenses/{Apollo-Apache-2.0,Bencho-MIT}.txt dist/
 if [ "${1:-}" = "preview" ]; then
   mkdir -p preview
-  cp dist/*.svg dist/{company.js,company.css,poggle.png,admetos.png,Bencho-MIT.txt} preview/
-  cp ../apps/accounts/public/assets/apollo.css preview/
-  cp -R ../apps/accounts/public/assets/fonts preview/
-  cp example/index.html preview/
+  cp -R "$assets/assets/company/." preview/
+  cp ../licenses/{Apollo-Apache-2.0,Bencho-MIT}.txt preview/
+  cp -R "$assets/fonts" "$assets/sounds" preview/
+  cp example/index.html admetos.png preview/
   ./node_modules/.bin/esbuild example/company.ts --bundle --minify --outfile=preview/example.js
-fi
-if [ "${1:-}" = "accounts" ]; then
-  dest=../apps/accounts/public/assets/company
-  mkdir -p "$dest"
-  cp dist/*.svg dist/{company.js,company.css,poggle.png,admetos.png,Bencho-MIT.txt} "$dest/"
 fi
