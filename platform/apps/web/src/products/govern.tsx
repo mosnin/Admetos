@@ -34,7 +34,7 @@ export default function Govern() {
     </dl>
     <div className="product-hand">
       <SetupLink className="orbit-button" query={"?" + new URLSearchParams({view:"tools",app:tool.id,tool:tool.name})}>Inspect tool<ArrowRight size={15}/></SetupLink>
-      <a className="site-link" href={access} referrerPolicy="no-referrer">Manage access<ArrowUpRight size={15}/></a>
+      <a className="site-link" href={access} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Manage access<ArrowUpRight size={15}/></a>
     </div>
     <small>Catalog only. Your installed apps and current permissions determine what you can run.</small>
   </section>;

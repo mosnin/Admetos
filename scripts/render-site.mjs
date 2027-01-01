@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, AudioLines, Box,
+  ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, AudioLines, Box,
   Check, ChevronRight, Clipboard, CreditCard, FileSearch, Folder, MessagesSquare, Wallet,
   Link2, LockKeyhole, Mail, Menu, Monitor,
   Moon, Rss, Search, ShieldCheck, Sun, X,
@@ -237,7 +237,8 @@ write("/products/", "Products", productDescription, `<div class="site-measure">
   </section>
   <section class="directory catalog-independent" aria-label="Individual products" data-collection>
     <h2>Individual products</h2>
-    <p class="catalog-hint">Choose an action to try here. A draft stays in this tab until you copy it or save it. Sign in to start a draft with a private Drive destination.</p>
+    <div class="catalog-first"><p class="catalog-hint">Try an action here or in the Products tab of offline Connect. Copy or save your text before leaving. To save privately in Drive, start from Apps in your workspace.</p>
+      <a class="orbit-button" data-variant="outline" download="admetos-connect.html" href="/connect/admetos-connect.html">${icon(ArrowDownToLine,16)}Use offline</a></div>
     ${productList(products)}
   </section>
   <section class="action-band">
@@ -329,7 +330,7 @@ const guides = [
         "Confirm the issuer, callback and workspace in Accounts before approving. For a standard connection, ask the assistant to run admetos_search without filters and list only visible apps. It should leave records unopened. Compare the reply with Current access. If a client claims it needs your password or an access key in chat, stop.",
         "Check authorizations", accounts + "/connect"],
       ["offline", "Can I prepare a package offline?",
-        "Save Connect to a trusted device, open the HTML file in a browser and enter the workspace slug. Check the setup files and skill text, then download the ZIP. Installation and authorization still require the live services. Keep packages containing workspace details private.",
+        "Save Connect to a trusted device and open the HTML file in a browser. Use Products for a local draft. Use Connect with your workspace slug to prepare a package. Check the setup files and skill text, then download the ZIP. Installation and authorization still require the live services. Keep packages containing workspace details private.",
         "Save offline Connect", "/connect/admetos-connect.html"],
     ],
   },

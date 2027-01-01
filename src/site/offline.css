@@ -1,10 +1,64 @@
 .local-top { border-bottom: 1px solid var(--orbit-line); }
-.local-top > div, main, footer { width: min(1060px,100% - 40px); margin-inline: auto; }
+.local-top > div, main, body > footer { width: min(1060px,100% - 40px); margin-inline: auto; }
 .local-top > div { display: flex; gap: 10px; align-items: center; padding-block: 18px; }
 .local-top strong { font-size: 20px; letter-spacing: -.04em; font-weight: 600; }
 .local-top span { font-size: 12px; color: var(--orbit-secondary); background: var(--orbit-soft); border-radius: 20px; padding: 4px 10px; }
-.local-top button { margin-left: auto; }
+.local-top .orbit-segments { margin-left: auto; }
+.local-top .orbit-segments button { padding-inline: 17px; }
 main { padding-block: clamp(32px,5vw,64px) 0; }
-footer { padding: 24px 0 40px; border-top: 1px solid var(--orbit-line); font-size: 13px; color: var(--orbit-secondary); line-height: 1.56; }
-footer summary { margin-top: 12px; color: var(--orbit-ink); cursor: pointer; }
-footer pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+body > footer { padding: 24px 0 40px; border-top: 1px solid var(--orbit-line); font-size: 13px; color: var(--orbit-secondary); line-height: 1.56; }
+body > footer summary { margin-top: 12px; color: var(--orbit-ink); cursor: pointer; }
+body > footer pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.local-products {
+  display: grid; grid-template-columns: minmax(260px,.47fr) minmax(0,1fr); column-gap: clamp(24px,6vw,72px);
+  align-items: start; padding-bottom: 50px;
+}
+.local-intro { grid-column: 1/-1; margin-bottom: clamp(24px,4vw,40px); }
+.local-intro h1 { font-size: clamp(33px,4vw,47px); letter-spacing: -.052em; line-height: 1.06; font-weight: 570; }
+.local-intro p { max-width: 60ch; font-size: 16px; line-height: 1.5; color: var(--orbit-secondary); margin-top: 12px; }
+.local-choice { display: none; }
+.local-picker { display: grid; gap: 4px; position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow-y: auto; padding: 5px; }
+.local-picker label { position: relative; display: block; margin-bottom: 10px; }
+.local-picker label > svg { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--orbit-secondary); }
+.local-picker input { display: block; width: 100%; border-radius: 999px; padding-left: 42px; }
+.local-picker > button {
+  display: flex; align-items: center; gap: 12px; text-align: left; padding: 10px 12px; border-radius: 18px;
+}
+.local-picker > button:hover { background: var(--orbit-hover); }
+.local-picker > button[aria-pressed=true] { background: var(--orbit-tint); color: var(--orbit-accent); }
+.local-picker > button > svg { color: var(--orbit-tertiary); margin-left: auto; }
+.local-picker > button > span strong { display: block; font-size: 15px; font-weight: 550; letter-spacing: -.02em; }
+.local-picker small, .local-identity small, .local-picker p, .local-direct p {
+  display: block; font-size: 13px; color: var(--orbit-secondary); margin-top: 2px; line-height: 1.45;
+}
+.local-identity { display: flex; align-items: center; gap: 12px; margin: 5px 0 18px; }
+.local-identity strong { font-size: 23px; font-weight: 550; letter-spacing: -.036em; }
+.local-identity small { margin-left: auto; text-align: right; max-width: 45%; }
+.local-identity small svg { margin-left: 3px; }
+.local-direct { margin-top: 34px; scroll-margin-top: 24px; }
+.local-direct h3 { margin-bottom: 16px; font-size: 21px; }
+.local-products .site-link {
+  color: var(--orbit-ink); font-size: 14px; font-weight: 540; display: inline-flex;
+  gap: .5em; align-items: center; text-decoration: none; min-height: 40px;
+}
+.local-products .site-link:hover { color: var(--orbit-accent); }
+.local-products .asp-pic img[alt="Sample artwork"] { filter: blur(16px); scale: 1.18; }
+@media (max-width: 800px) {
+  .local-products { display: block; max-width: 630px; margin-inline: auto; }
+  .local-picker, .local-top > div > span { display: none; }
+  .local-choice { display: block; margin-bottom: 22px; }
+  .local-choice label { font-size: 14px; font-weight: 520; }
+  .local-choice .orbit-field { display: block; width: 100%; max-width: 100%; padding-right: 24px; margin-top: 7px; font-size: 16px; }
+  .local-products .orbit-field { font-size: 16px; }
+}
+@media (max-width: 540px) {
+  .local-top > div { gap: 7px; padding-block: 12px; }
+  .local-top strong { font-size: 17px; }
+  .local-top img { width: 33px; height: 33px; }
+  .local-top .orbit-segments button { padding-inline: 11px; font-size: 13px; }
+  .local-direct .orbit-segments button { padding-inline: 8px; min-width: 0; font-size: 12px; }
+}
+@media (max-width: 385px) {
+  .local-top strong { display: none; }
+  .local-top .orbit-segments { margin-inline: auto; }
+}

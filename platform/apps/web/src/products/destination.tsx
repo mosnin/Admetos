@@ -5,6 +5,7 @@ export type SetupLinkProps = { query: string; className: string; children: React
 type Destination = {
   access: string;
   workspace: boolean;
+  localArtwork?: string;
   SetupLink: ComponentType<SetupLinkProps>;
   Save?: ComponentType<Draft>;
 };

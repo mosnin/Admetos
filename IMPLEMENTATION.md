@@ -2,13 +2,13 @@
 
 **Goal** – A workspace member can find the right app, install an assistant, authorize one task, see what it can do, complete the work and withdraw access. An administrator can review both the app and the client before either receives permissions.
 
-**Release state** – The public site, workspace and service interfaces are implemented in this branch. The downloadable Connect app builds packages locally. Production sign-in, live workloads and external plugin availability require the release owners below. Keep new platform work paused until a first customer can complete the whole journey.
+**Release state** – The public site, workspace and service interfaces are implemented in this branch. The downloadable Connect app runs twelve product actions and builds packages locally. Production sign-in, live workloads and external plugin availability require the release owners below. Keep new platform work paused until a first customer can complete the whole journey.
 
 **Release decision** – Hold customer traffic until the first restricted workspace passes the [launch steps](#launch-in-this-order). Keep engineering focused on blockers to that journey. A GitHub push, generated ZIP or local walkthrough is not evidence of a production grant.
 
 | Available from this release | Requires an operator or product owner |
 | --- | --- |
-| Open offline Connect, inspect skills and build a client package. Browse the decision map in the offline toolkit. | Verify the client’s real OAuth callback and proof support, admit the client and confirm a scoped read and revocation. |
+| Open offline Connect, try a product action, inspect skills and build a client package. Browse the decision map in the offline toolkit. | Verify the client’s real OAuth callback and proof support, admit the client and confirm a scoped read and revocation. |
 | Serve the static site, search the product directory and prepare a text draft locally. | Publish the site on its approved domain and release the workspace, identity, policy and data services together. |
 | Exercise the shared product views, account forms and file review with local sample data. | Confirm a private save, deliberate share and withdrawal with authorized users in the target tenant. |
 
@@ -47,7 +47,7 @@ Research runs through the assistant. Some actions use the authoritative Accounts
 
 ## What the twelve product actions do
 
-Find the action in `/products/` or in Apps. On the public site choose **Save text** before leaving. A public draft is never passed through sign-in. In Apps, a signed-in user with Drive can choose **Save to Drive**, review the workspace and file contents, and confirm a new private file. An existing team workspace uses **Only me**. A personal account uses its own Drive. The receipt opens the saved file. Sharing is a second, explicit action.
+Find the action in `/products/`, in Apps or in the **Products** tab of offline Connect. Offline users can switch between products and client setup without losing a draft. Setup links from a product open a fresh copy with just the guide, task or tool selection. Copy the result or choose **Save text** before closing or reloading the tab. A public draft is never passed through sign-in. In Apps, a signed-in user with Drive can choose **Save to Drive**, review the workspace and file contents, and confirm a new private file. An existing team workspace uses **Only me**. A personal account uses its own Drive. The receipt opens the saved file. Sharing is a second, explicit action.
 
 | Product | Start here | Result |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ These actions run in Admetos. They do not change records in the independent prod
 ## Local evidence and limits
 
 - The root build from a clean tracked tree emitted 38 site routes plus two self-contained HTML downloads. Browser checks covered desktop, mobile, dark appearance, login handoffs and offline use. The five direct settings files saved from Connect matched their counterparts in the complete kit byte for byte.
-- The public and workspace views use the same action components. Nine downloaded drafts matched the text shown before the corresponding private Drive saves in the local workspace. The other three selections opened the intended tool, task and app guide. A file receipt opened the saved file and the private list. Search by action worked from the directory and the workspace command menu.
+- The public, offline and workspace views use the same action components. All twelve opened in offline Connect. Nine text downloads matched the public files and the corresponding Drive review in the local workspace byte for byte. Switching products kept the in-memory draft. No HTTP requests occurred during the offline draft and package walkthroughs. The other three selections opened the intended tool, task and app guide. A file receipt opened the saved file and the private list. Search by action worked from the directory and the workspace command menu.
 - Seven client packages and the complete kit were generated locally for a sample workspace. The standard Drive and Collab selection included seven shared skills and both guides. A guarded Gemini package exposed the single ticket skill and the four guarded tools in its configuration.
 - All 13 application Workers packaged through local Wrangler dry runs. The workspace, Accounts, Candor, gateway and embedded results view were checked through their existing builds and local surfaces. Browser walkthroughs of protected views used sample data. No real customer grants, messages, billable operations, production records or external reviews were created.
 - Older checks that assert the removed visual design are outside this implementation pass. The old tuning panel is absent from the product. Remaining reference values live with historical fixtures. This handoff makes no claim of a new full-suite run, a production load result or external certification.

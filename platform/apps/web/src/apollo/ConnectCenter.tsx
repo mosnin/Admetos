@@ -263,7 +263,7 @@ export function ConnectCenter({ workspace, client, entry, app, task, tool, provi
         <Verify key={JSON.stringify([host.id, slug, profile, product, target])} issuer={target.issuer} profile={profile} slug={slug}/>
         {!offline && target.issuer === accountOrigin && target.base.replace(/\/$/, "") + "/" === gateway && <details className="connect-settings">
           <summary><PackageOpen size={16}/>Offline setup and verification<ChevronDown size={14}/></summary>
-          <p>Save this setup page to build client packages and plan tasks offline. Open the downloaded file in a browser. Sign-in and authorization still require a connection.</p>
+          <p>Open the downloaded file in a browser to build packages, plan tasks or use the twelve product actions offline. Sign-in and authorization still require a connection.</p>
           <a className="orbit-link" download="admetos-connect.html" referrerPolicy="no-referrer"
             href={(workspace ? "https://admetos.org" : "") + "/connect/admetos-connect.html"}>
             <ArrowDownToLine size={15}/>Save Connect for offline use

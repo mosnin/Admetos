@@ -22,13 +22,13 @@ Open the local preview at `/connect/` or open `dist/connect/admetos-connect.html
 | `/products/` | Explore eight built-in services or search twelve product actions. Try “record a decision” or “rehearse a demo”. |
 | `/connect/?view=tasks` | Choose a cross-app task. Review the steps, required apps and any cost, then add its guides to a client. |
 | `/connect/?view=tools` | Filter 125 catalog entries by app, service and effect. Prepare a restricted read list for review in Accounts. |
-| `dist/connect/admetos-connect.html` | Build a client ZIP or the complete kit, inspect its files and use the installation checklist offline. |
+| `dist/connect/admetos-connect.html` | Use **Products** to work on any of the twelve actions offline. Use **Connect** to inspect and download a client or the complete kit. |
 | `dist/connect/admetos-toolkit.html` | Operator tools for local package comparison, receipt review and the searchable decision map. Keep verification material private. |
 | `app.admetos.org/apps` | Prepare a draft, review the account and text, then save a private file in Drive. Follow the receipt to share it separately. |
 | `app.admetos.org/mcp` | Use the workspace from the authenticated session and review the installed apps. |
 | `accounts.admetos.org/connect` | Choose a workspace, see current authorizations and remove a client. |
 
-The last three destinations require deployed services. A public draft stays in the current tab until you copy it or save a text file. Signing in opens a separate workspace. A package contains configuration and instructions. It cannot sign you in, register a provider or approve a tool. A client upload is separate from publishing to a vendor marketplace.
+The last three destinations require deployed services. Public and offline drafts stay in the current tab. Save the text before closing or reloading. You can switch between offline products and Connect without losing a draft. Signing in opens a separate workspace. A package contains configuration and instructions. It cannot sign you in, register a provider or approve a tool. A client upload is separate from publishing to a vendor marketplace.
 
 ## Ship the product
 

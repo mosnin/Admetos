@@ -133,7 +133,8 @@ body { min-width: 280px; }
 .directory-item p { font-size: 15px; margin-top: 6px; }
 .directory-item h3 { font-size: 22px; }
 .item-category { color: var(--orbit-secondary); font-size: 14px; }
-.catalog-independent .catalog-hint { max-width: 70ch; margin: -6px 0 25px; color: var(--orbit-secondary); font-size: 15px; }
+.catalog-first { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin: -6px 0 25px; gap: 18px; }
+.catalog-independent .catalog-hint { max-width: 70ch; margin: 0; color: var(--orbit-secondary); font-size: 15px; }
 .permission-panel {
   margin-block: var(--block); background: var(--orbit-canvas); border: 1px solid var(--orbit-line);
   border-radius: 32px; display: grid; grid-template-columns: 1fr 1fr; overflow: hidden;

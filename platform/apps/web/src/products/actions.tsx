@@ -92,7 +92,7 @@ export function Operate() {
 }
 
 export function Company() {
-  const { workspace } = useDestination();
+  const { workspace, localArtwork } = useDestination();
   const [decision, write] = useState("");
   const [why, explain] = useState("");
   const [owner, assign] = useState("");
@@ -101,7 +101,7 @@ export function Company() {
     "", "Follow-up owner",owner.trim() || "Unassigned",
   ].join("\n");
   return <section className="decision-room">
-    {!workspace && <div className="decision-cover"><img src="/editorial/scene-2.jpg" alt=""/><span>Company OS</span></div>}
+    {!workspace && !localArtwork && <div className="decision-cover"><img src="/editorial/scene-2.jpg" alt=""/><span>Company OS</span></div>}
     <div className="product-form">
       <h2>Record a decision</h2>
       <LabelInput label="What did the team decide?" value={decision} maxLength={200} autoComplete="off" onChange={write}/>
