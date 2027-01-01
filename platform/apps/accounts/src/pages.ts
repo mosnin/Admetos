@@ -35,7 +35,7 @@ export const ACCOUNT_HEAD = `<meta name="color-scheme" content="light dark">
 <link rel="icon" href="/brand-mark-96.png">
 <link rel="stylesheet" href="/assets/orbit/accounts/globals.css">
 <link rel="stylesheet" href="/assets/orbit/accounts/app.css">
-<script type="module" src="/assets/orbit/accounts/app.js"></script>`;
+<script type="module" blocking="render" src="/assets/orbit/accounts/app.js"></script>`;
 const AUTH_ASSET_SOURCES = ASSET_SOURCES + "; connect-src 'self'";
 const AUTH_CSP = `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
 const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>`;

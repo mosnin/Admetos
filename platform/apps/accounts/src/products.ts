@@ -87,8 +87,13 @@ export async function productPage({ db, space, owner, person, manager, picker, h
   const options = { owner, current:"products", org:space.slug, orgName:space.name, ...(person ? {person} : {}) };
   if (id) {
     const product = catalog.find(p => p.id === id);
-    if (!product) return shell("Products",emptyState("Product not found",primaryLink("All products",back)),{ ...options, status:404 });
     const install = active.get(id);
+    // Private installations are managed in their workspace. They have no
+    // public product page or implied first-party status.
+    if (!product && install) return new Response(null, {
+      status:302, headers: { Location:manage, "Cache-Control":"private, no-store" },
+    });
+    if (!product) return shell("Products",emptyState("Product not found",primaryLink("All products",back)),{ ...options, status:404 });
     const scalar = id === "scalar" ? await scalarLinks(db,space,!!install) : undefined;
     const research = id === orbit.id ? await orbitLinks(db, space.id, !!install) : undefined;
     const context = id === "poggle" && hasPoggle ? base + "/poggle?org=" + org + "&view=context" : "";

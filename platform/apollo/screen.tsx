@@ -1,5 +1,6 @@
 import { type ReactNode, useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
 import { useTheme } from 'next-themes'
 import { Button, ProgressiveBlur } from '@orbit/core'
 import {
@@ -51,11 +52,13 @@ export function Standalone({
 }
 
 export function mount(node: Element, content: ReactNode) {
-  createRoot(node).render(
-    <OrbitThemeProvider>
-      {content}
-      <ProgressiveBlur />
-    </OrbitThemeProvider>,
+  flushSync(() =>
+    createRoot(node).render(
+      <OrbitThemeProvider>
+        {content}
+        <ProgressiveBlur />
+      </OrbitThemeProvider>,
+    ),
   )
 }
 

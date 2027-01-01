@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
 import {
   Button,
   Field,
@@ -335,9 +336,12 @@ function Page() {
   )
 }
 
-createRoot(root).render(
-  <OrbitThemeProvider>
-    <AppShell>{kind === 'home' ? <HomePage /> : <Page />}</AppShell>
-    <ProgressiveBlur />
-  </OrbitThemeProvider>,
+// Commit before the browser releases the initial paint of the fallback document.
+flushSync(() =>
+  createRoot(root).render(
+    <OrbitThemeProvider>
+      <AppShell>{kind === 'home' ? <HomePage /> : <Page />}</AppShell>
+      <ProgressiveBlur />
+    </OrbitThemeProvider>,
+  ),
 )
