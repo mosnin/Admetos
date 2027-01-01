@@ -58,22 +58,11 @@ for file in sorted((R / "content/published").glob("*.json")):
     item = json.loads(file.read_text())
     publications[item["url"].split("/")[1]].append(item)
 
-def svg(path, size=17):
-    return f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>'
-
-arrow = svg("M4 12h16m-6-6 6 6-6 6")
-external = svg("M5 19 19 5M6 5h13v13")
-down = svg("m7 10 5 5 5-5", 14)
-search = svg("M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0")
-copy = svg("M9 4h10a1 1 0 0 1 1 1v10M4 9a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z")
-check = svg("M5 12l4 4L19 6")
-close = svg("M5 5l14 14M5 19 19 5")
-folder = svg("M3 5h7l2 2h9v12H3zM3 11h18")
-brand = '<a class="wordmark" href="/" aria-label="Admetos home"><img src="/admetos-mark-96.png" width="30" height="30" alt="">Admetos</a>'
+brand = '<a class="wordmark" href="/" aria-label="Admetos home">Admetos</a>'
 
 def mark(key, size=40):
-    if key == "chippi":
-        return f'<span class="chip-mark" aria-hidden="true">{svg("M12 3A9 9 0 1 0 21 12Q15 12 15 6Q12 6 12 3ZM8 9h.1M11 15h.1M16 17h.1",size//2)}</span>'
+    if key not in marks:
+        return ""
     fill, ink, path = marks[key]
     return f'<svg class="product-mark" width="{size}" height="{size}" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="{fill}"/><path transform="translate(8 8)" fill="{ink}" fill-rule="evenodd" d="{path}"/></svg>'
 
@@ -81,12 +70,11 @@ def link(label, url, cls=""):
     return f'<a class="{cls}" href="{esc(url)}">{esc(label)}</a>'
 
 def button(label, url, secondary=False):
-    icon = external if url.startswith(("https://","mailto:")) else arrow
-    return f'<a href="{esc(url)}" class="action{" quiet" if secondary else ""}">{esc(label)}{icon}</a>'
+    return f'<a href="{esc(url)}" class="action{" quiet" if secondary else ""}">{esc(label)}</a>'
 
 def row(title, url, detail="", icon=""):
     lead = f'<small>{esc(detail)}</small>' if detail else ""
-    return f'<a class="line" href="{esc(url)}">{icon}<span><strong>{esc(title)}</strong>{lead}</span>{external if url.startswith(("https://","mailto:")) else arrow}</a>'
+    return f'<a class="line" href="{esc(url)}">{icon}<span><strong>{esc(title)}</strong>{lead}</span></a>'
 
 areas = [
     ("Accounts","/product/accounts/"),("Files","/dashboard/files"),("Workspaces","/product/organizations/"),("Agents","/product/agents/"),
@@ -102,27 +90,17 @@ def navigation(path):
     def navitem(label,url):
         current = ' aria-current="page"' if path.startswith(url) else ''
         return f'<a href="{url}"{current}>{label}</a>'
-    return f'''<a class="skip" href="#main">Skip to content</a>
-<header class="mast"><div class="wrap mast-inner">
-  {brand}
-  <nav aria-label="Main">{''.join(navitem(*item) for item in top)}
-    <details class="flyout"><summary>Platform{down}</summary>
-      <div class="flyout-panel">{''.join(link(*a) for a in areas)}{link("Security","/security/")}</div>
-    </details><a href="/about/">Company</a>
-  </nav>
-  <div class="mast-actions"><a class="signin" href="{dashboard}">Sign in</a><a class="action" href="{site}/signup">Get started{arrow}</a>
-    <details class="phone-nav"><summary aria-label="Menu">{svg("M3 8h18M3 16h18",21)}</summary>
-      <nav aria-label="Mobile">{''.join(navitem(*a) for a in top+areas[:2]+[("Company","/about/"),("Help",help_center),("Sign in",dashboard)])}</nav>
-    </details>
-  </div>
-</div></header>'''
+    return f'''<a class="sr-only focus:not-sr-only" href="#main">Skip to content</a>
+<header class="mast">
+  <nav aria-label="Main">{brand}{''.join(navitem(*item) for item in top)}{navitem("Company","/about/")}</nav>
+  <div class="mast-actions"><a href="{dashboard}">Sign in</a><a href="{site}/signup">Get started</a></div>
+</header>'''
 
 footer = f'''<footer class="footer"><div class="wrap">
   <div class="footer-main"><div>{brand}<p>Software for people and agents.</p></div>
     {''.join('<div><h2>'+n+'</h2>'+''.join(link(*v) for v in items)+'</div>' for n,items in foot_groups)}
   </div>
   <div class="footer-bottom"><span>© Admetos</span>{link("Terms","/legal/terms/")}{link("Privacy","/legal/privacy/")}{link("Cookies","/legal/cookies/")}
-    <button type="button" hidden data-theme-switch aria-label="Switch color theme">{svg("M20 15A9 9 0 1 1 9 4a8 8 0 0 0 11 11")}<span>Theme</span></button>
   </div>
 </div></footer>'''
 
@@ -153,7 +131,7 @@ def write(path, title, description, content, *, canonical=None, page="story"):
   <link rel="alternate" type="application/rss+xml" title="Admetos updates" href="/feed.xml">
   <script src="/appearance.js"></script>
   <link rel="stylesheet" href="/src/site.css">
-  <script type="module" src="/src/site.ts"></script>
+  <script type="module" src="/src/site.tsx"></script>
 </head>
 <body data-page="{page}">
 {navigation(path)}
@@ -181,26 +159,11 @@ def catalog_link(p):
 
 def product_card(p):
     return f'''<a class="product-link" data-product="{p['id']}" href="{product_href(p)}">
-      {mark(p['id'],42)}<span><strong>{esc(p['name'])}</strong><small>{esc(p['tagline'])}</small></span>{arrow}
+      {mark(p['id'],42)}<span><strong>{esc(p['name'])}</strong><small>{esc(p['tagline'])}</small></span>
     </a>'''
 
 def group_title(title, desc, action=""):
     return f'<header class="section-heading"><div><h2>{esc(title)}</h2><p>{esc(desc)}</p></div>{action}</header>'
-
-def field(kind, label=""):
-    return f'<div class="field" data-particles="{esc(kind)}" aria-hidden="true"><div class="field-fallback"><div></div></div><div class="field-art"></div></div>'
-
-def product_stage():
-    # A non-interactive crop of the signed-in directory. The link opens Accounts.
-    return f'''<div class="orbit-stage" aria-hidden="true" inert>
-    <div class="stage-panel">
-      <div class="stage-top"><img width="21" height="21" alt="" src="/admetos-mark-96.png">Admetos<span>Workspace</span></div>
-      <div class="stage-body"><div class="stage-title">Connected products</div>
-      <div class="stage-app">{mark("stored",36)}<div><b>Stored</b><span>Shared memory</span></div><span class="state">{check}Connected</span></div>
-      <div class="stage-app">{mark("scalar",36)}<div><b>Scalar</b><span>Sales desk</span></div><span class="state">{check}Connected</span></div>
-      <div class="stage-app">{mark("govern",36)}<div><b>Govern</b><span>Agent permissions</span></div><span class="state">{check}Connected</span></div>
-      </div>
-    </div></div>'''
 
 def connector():
     # Only the two products with a published connection address get copy actions.
@@ -218,7 +181,7 @@ def connector():
             lines.append(f'''<div class="client-example" data-client="{client}">
               <p class="static-client">{name}</p>
               <div class="command"><pre><code>{esc(cmd)}</code></pre>
-              <button type="button" hidden data-copy aria-label="Copy {name} configuration for {esc(product['name'])}">{copy}</button></div>
+              <button type="button" hidden data-copy aria-label="Copy {name} configuration for {esc(product['name'])}">Copy</button></div>
             </div>''')
         items.append(f'''<div class="endpoint" data-endpoint="{key}">
             <div class="endpoint-title">{mark(key,29)}<b>{esc(product['name'])}</b>
@@ -244,21 +207,13 @@ hero = f'''<section class="wrap opening">
     <p>Connect your products, choose what agents can do and review their work from one Admetos account.</p>
     <div class="actions">{button("Open workspace",dashboard)}{button("Browse products","/products/",True)}</div>
   </div>
-  <div class="sculpture">{field("admetos")}
-    <div class="shape-control" hidden role="group" aria-label="Change the artwork">
-      <button aria-label="Admetos sphere" data-form="admetos" aria-pressed="true">{svg("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 2v20M2 12h20")}</button>
-      <button aria-label="Orbital rings" data-form="rings" aria-pressed="false">{svg("M4 19C-1 13 16-1 20 5S9 24 4 19ZM4 5C10 0 25 14 20 19S-1 10 4 5Z")}</button>
-      <button aria-label="Woven field" data-form="wave" aria-pressed="false">{svg("M2 8c5-10 15 10 20 0M2 13c5-10 15 10 20 0M2 18c5-10 15 10 20 0")}</button>
-    </div>
-  </div>
 </section>'''
 featured = ("companyos","stored","govern","scalar","operate","symbolic")
 shelf = f'''<section class="wrap shelf">
-  <div class="shelf-head"><h2>Featured products</h2><a href="/products/">All products{arrow}</a></div>
+  <div class="shelf-head"><h2>Featured products</h2><a href="/products/">All products</a></div>
   <div class="shelf-rail">{''.join(f'<a href="{product_href(by_id[k])}">{mark(k,44)}{esc(by_id[k]["name"])}</a>' for k in featured)}</div>
 </section>'''
 overview = f'''<section class="wrap overview">
-  {product_stage()}
   <div><span class="eyebrow">Your account</span><h2>Know who has access.</h2>
     <p>Open a workspace to see its products, people and active agents. Review the permissions a product requests before connecting it.</p>
     <div class="lines">
@@ -282,7 +237,7 @@ tray = ''.join(f'<a href="#{n.lower()}" data-filter="{n.lower()}" aria-current="
 directory = f'''<div class="wrap directory" id="all">
   {intro("Product directory","Find your tools.","Choose a product to see what it does, visit its site or check access in your workspace.",button("Open Files","/dashboard/files",True))}
   <div class="directory-tools"><nav class="control-tray" aria-label="Category">{tray}</nav>
-  <label class="lookup" hidden>{search}<input type="search" placeholder="Search products" aria-label="Search products"></label></div>
+  <label class="lookup" hidden><input type="search" placeholder="Search products" aria-label="Search products"></label></div>
   <p role="status" class="results" hidden></p>{''.join(product_groups)}
   <div hidden class="no-results"><h2>No products match.</h2><button class="action quiet" type="button" data-reset>Clear filters</button></div>
 </div>'''
@@ -303,10 +258,10 @@ for p in products:
           <div class="actions">{links}</div>
           {'<p class="hint">Availability depends on your workspace and product registration.</p>' if url else ''}
         </div>
-        <div class="product-art">{field(key)}</div>
+
       </section>
       <section class="profile-note"><h2>How {esc(name)} fits in</h2><div><p>{esc(p["description"])}</p>
-        <ul>{''.join(f'<li>{check}{esc(item)}</li>' for item in p["capabilities"])}</ul></div>
+        <ul>{''.join(f'<li>{esc(item)}</li>' for item in p["capabilities"])}</ul></div>
       </section>
       <section class="related"><h2>More {cat.lower()}</h2><div class="catalog-grid">{''.join(map(product_card,related))}</div></section></div>'''
     write(product_href(p),name,p["tagline"],body,page="product")
@@ -314,7 +269,7 @@ for p in products:
 # The public app explains actions. A grant is issued only on the authenticated page.
 agent_hero = f'''<section class="wrap split">
   {intro("Agents","Give an agent its own access.","Choose the workspace and the permissions your client needs. Keep your personal sign-in separate.",button("Set up an AI client",site+"/mcp-keys")+button("Review agents",dashboard+"/agents",True))}
-  <div class="visual">{field("rings")}</div></section>'''
+  </section>'''
 steps = f'''<section class="wrap guide-steps">
   {group_title("From sign-in to the first action","The workspace owner or administrator manages which products and agents can connect.")}
   {row("01   Choose the workspace",dashboard+"/workspaces","Start with your own space or select the team that owns the work.")}
@@ -399,12 +354,12 @@ for path,(title,desc,cta,href,items) in landings.items():
     body = f'''<div class="wrap landing"><div>
       {intro(label,title,desc,button(cta,href))}
       <div class="lines">{''.join(row(n,u,d) for n,d,u in items)}</div>
-    </div><div class="landing-side">{product_stage() if path in ("product/accounts","solutions/teams","product/app-store") else field({"product/agents":"rings","product/events":"wave","product/organizations":"companyos","product/sdk":"rings","security":"govern","solutions/agents":"rings","solutions/builders":"wave"}.get(path,"admetos"))}</div></div>'''
+    </div></div>'''
     write("/"+path+"/",label,desc,body,page="platform")
 
 research_body = f'''<section class="wrap split">
   {intro("Admetos research","How agents carry work forward.","We study what happens between a goal and the next decision. Which context should an agent retain? Who can authorize an action? How does the next run know where to start?")}
-  <div class="visual">{field("wave")}</div>
+
 </section>
 <section class="wrap research-list">{group_title("Research systems","Two related areas of work, from a single run to coordination over time.")}
 {''.join(row(s["name"],"/research/"+s["slug"]+"/",s["role"]) for s in systems)}</section>
@@ -413,7 +368,7 @@ for s in systems:
     other = next(item for item in systems if item!=s)
     body = f'''<article class="wrap research-paper"><a class="back" href="/research/">← Research</a>
       {intro(s["role"],s["name"],s["description"])}
-      <div class="research-focus"><div class="visual">{field("rings" if s["slug"]=="hades" else "wave")}</div>
+      <div class="research-focus">
         <div><h2>Areas of inquiry</h2><ol>{''.join(f"<li>{esc(item)}</li>" for item in s["capabilities"])}</ol>
           {button("Contact the team","/contact/?topic=research",True)}</div>
       </div>
@@ -421,7 +376,7 @@ for s in systems:
     write("/research/"+s["slug"]+"/",s["name"],s["description"],body,page="research")
 company = f'''<section class="wrap split">
   {intro("About Admetos","Software for people and their agents.","We build products for the work people do with AI. Each product has its own purpose, customers and domain. One account connects them.",button("Explore the products","/products/"))}
-  <div class="visual">{field("admetos")}</div>
+
 </section>
 <section class="wrap profile-note">
   <h2>What we build</h2><div>
@@ -457,7 +412,7 @@ contact = f'''<div class="wrap contact">
     <label>Name<input maxlength="90" required autocomplete="name" name="name" placeholder="Your name"></label>
     <label>Company <small>(optional)</small><input maxlength="100" autocomplete="organization" name="company"></label>
     <label>Message<textarea maxlength="1200" rows="5" required name="message"></textarea></label>
-    <button type="submit" class="action">Open email app {external}</button>
+    <button type="submit" class="action">Open email app</button>
     <p role="status"></p>
   </form></div>'''
 write("/contact/","Contact","Contact the Admetos team or get help with your workspace.",contact,page="contact")

@@ -15,45 +15,35 @@
   <link rel="alternate" type="application/rss+xml" title="Admetos updates" href="/feed.xml">
   <script src="/appearance.js"></script>
   <link rel="stylesheet" href="/src/site.css">
-  <script type="module" src="/src/site.ts"></script>
+  <script type="module" src="/src/site.tsx"></script>
 </head>
 <body data-page="developers">
-<a class="skip" href="#main">Skip to content</a>
-<header class="mast"><div class="wrap mast-inner">
-  <a class="wordmark" href="/" aria-label="Admetos home"><img src="/admetos-mark-96.png" width="30" height="30" alt="">Admetos</a>
-  <nav aria-label="Main"><a href="/products/">Products</a><a href="/dashboard/files">Files</a><a href="/agents/">Agents</a><a href="/developers/" aria-current="page">Developers</a><a href="/research/">Research</a>
-    <details class="flyout"><summary>Platform<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m7 10 5 5 5-5"/></svg></summary>
-      <div class="flyout-panel"><a class="" href="/product/accounts/">Accounts</a><a class="" href="/dashboard/files">Files</a><a class="" href="/product/organizations/">Workspaces</a><a class="" href="/product/agents/">Agents</a><a class="" href="/product/events/">Events</a><a class="" href="/product/sdk/">SDK</a><a class="" href="/product/app-store/">App directory</a><a class="" href="/security/">Security</a></div>
-    </details><a href="/about/">Company</a>
-  </nav>
-  <div class="mast-actions"><a class="signin" href="https://admetos.si/dashboard">Sign in</a><a class="action" href="https://admetos.si/signup">Get started<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
-    <details class="phone-nav"><summary aria-label="Menu"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h18M3 16h18"/></svg></summary>
-      <nav aria-label="Mobile"><a href="/products/">Products</a><a href="/dashboard/files">Files</a><a href="/agents/">Agents</a><a href="/developers/" aria-current="page">Developers</a><a href="/research/">Research</a><a href="/product/accounts/">Accounts</a><a href="/dashboard/files">Files</a><a href="/about/">Company</a><a href="https://help.admetos.si">Help</a><a href="https://admetos.si/dashboard">Sign in</a></nav>
-    </details>
-  </div>
-</div></header>
+<a class="sr-only focus:not-sr-only" href="#main">Skip to content</a>
+<header class="mast">
+  <nav aria-label="Main"><a class="wordmark" href="/" aria-label="Admetos home">Admetos</a><a href="/products/">Products</a><a href="/dashboard/files">Files</a><a href="/agents/">Agents</a><a href="/developers/" aria-current="page">Developers</a><a href="/research/">Research</a><a href="/about/">Company</a></nav>
+  <div class="mast-actions"><a href="https://admetos.si/dashboard">Sign in</a><a href="https://admetos.si/signup">Get started</a></div>
+</header>
 <main id="main"><div class="wrap">
   <header class="page-lede"><span class="eyebrow">Developers</span>
     <h1>Build for Admetos.</h1><p class="lead">Connect your app to a workspace. Sign people in, request access to the right data and respond to product events.</p>
-    <div class="actions"><a href="https://docs.admetos.si/docs/getting-started/quickstart" class="action">Open the quickstart<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a><a href="https://github.com/mosnin/Admetos/tree/054d46e11c87e6b9096340d85021cccb2251edf5/platform/packages/sdk" class="action quiet">View the SDK<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a></div></header>
+    <div class="actions"><a href="https://docs.admetos.si/docs/getting-started/quickstart" class="action">Open the quickstart</a><a href="https://github.com/mosnin/Admetos/tree/054d46e11c87e6b9096340d85021cccb2251edf5/platform/packages/sdk" class="action quiet">View the SDK</a></div></header>
   <section class="dev-grid"><div><h2>Start with a task</h2>
-    <a class="line" href="/product/app-store/"><span><strong>Learn the application model</strong><small>See how an app describes its access and event subscriptions.</small></span><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
-    <a class="line" href="/product/accounts/"><span><strong>Use Sign in with Admetos</strong><small>Return people to the right product and workspace.</small></span><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
-    <a class="line" href="/agents/"><span><strong>Connect an agent</strong><small>Choose a client and a product.</small></span><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
-    <a class="line" href="/.well-known/admetos-app.json"><span><strong>Read the application manifest</strong><small>See the scopes and redirects for the Admetos dashboard.</small></span><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
+    <a class="line" href="/product/app-store/"><span><strong>Learn the application model</strong><small>See how an app describes its access and event subscriptions.</small></span></a>
+    <a class="line" href="/product/accounts/"><span><strong>Use Sign in with Admetos</strong><small>Return people to the right product and workspace.</small></span></a>
+    <a class="line" href="/agents/"><span><strong>Connect an agent</strong><small>Choose a client and a product.</small></span></a>
+    <a class="line" href="/.well-known/admetos-app.json"><span><strong>Read the application manifest</strong><small>See the scopes and redirects for the Admetos dashboard.</small></span></a>
   </div><div class="developer-block"><span class="eyebrow">SDK guides</span>
     <h2>Read workspace data</h2><p>Start with the first read. Keep access tokens on the server and request only the permissions your app uses.</p>
-    <a class="line" href="https://github.com/mosnin/Admetos/blob/054d46e11c87e6b9096340d85021cccb2251edf5/platform/docs/sdk/v1/first-read.md"><span><strong>First read</strong><small>Use the current workspace.</small></span><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
-    <a class="line" href="https://github.com/mosnin/Admetos/tree/054d46e11c87e6b9096340d85021cccb2251edf5/platform/packages/sdk"><span><strong>TypeScript</strong><small>Open the SDK package.</small></span><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
-    <a class="line" href="https://github.com/mosnin/Admetos/tree/054d46e11c87e6b9096340d85021cccb2251edf5/platform/rust/sdk"><span><strong>Rust</strong><small>Open the native crate and examples.</small></span><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+    <a class="line" href="https://github.com/mosnin/Admetos/blob/054d46e11c87e6b9096340d85021cccb2251edf5/platform/docs/sdk/v1/first-read.md"><span><strong>First read</strong><small>Use the current workspace.</small></span></a>
+    <a class="line" href="https://github.com/mosnin/Admetos/tree/054d46e11c87e6b9096340d85021cccb2251edf5/platform/packages/sdk"><span><strong>TypeScript</strong><small>Open the SDK package.</small></span></a>
+    <a class="line" href="https://github.com/mosnin/Admetos/tree/054d46e11c87e6b9096340d85021cccb2251edf5/platform/rust/sdk"><span><strong>Rust</strong><small>Open the native crate and examples.</small></span></a>
   </div></section>
-</div><section class="wrap endcap"><div><h2>Ready to join the directory?</h2><p>Introduce your product and the permissions it needs.</p></div><a href="/contact/?topic=application" class="action">Contact Admetos<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a></section></main>
+</div><section class="wrap endcap"><div><h2>Ready to join the directory?</h2><p>Introduce your product and the permissions it needs.</p></div><a href="/contact/?topic=application" class="action">Contact Admetos</a></section></main>
 <footer class="footer"><div class="wrap">
-  <div class="footer-main"><div><a class="wordmark" href="/" aria-label="Admetos home"><img src="/admetos-mark-96.png" width="30" height="30" alt="">Admetos</a><p>Software for people and agents.</p></div>
+  <div class="footer-main"><div><a class="wordmark" href="/" aria-label="Admetos home">Admetos</a><p>Software for people and agents.</p></div>
     <div><h2>Platform</h2><a class="" href="/product/accounts/">Accounts</a><a class="" href="/dashboard/files">Files</a><a class="" href="/product/organizations/">Workspaces</a><a class="" href="/product/agents/">Agents</a><a class="" href="/product/events/">Events</a><a class="" href="/product/sdk/">SDK</a><a class="" href="/product/app-store/">App directory</a></div><div><h2>Solutions</h2><a class="" href="/solutions/teams/">Teams</a><a class="" href="/solutions/builders/">Builders</a><a class="" href="/solutions/agents/">Agent operators</a><a class="" href="/products/">Products</a><a class="" href="/agents/">Connect an agent</a></div><div><h2>Resources</h2><a class="" href="https://docs.admetos.si">Documentation</a><a class="" href="https://help.admetos.si">Help center</a><a class="" href="/learn/">Learn</a><a class="" href="/changelog/">Changelog</a><a class="" href="/security/">Security</a><a class="" href="/legal/">Legal</a></div><div><h2>Company</h2><a class="" href="/about/">About Admetos</a><a class="" href="/research/">Research</a><a class="" href="/news/">News</a><a class="" href="/careers/">Careers</a><a class="" href="/investors/">Investors</a><a class="" href="/contact/">Contact</a></div>
   </div>
   <div class="footer-bottom"><span>© Admetos</span><a class="" href="/legal/terms/">Terms</a><a class="" href="/legal/privacy/">Privacy</a><a class="" href="/legal/cookies/">Cookies</a>
-    <button type="button" hidden data-theme-switch aria-label="Switch color theme"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15A9 9 0 1 1 9 4a8 8 0 0 0 11 11"/></svg><span>Theme</span></button>
   </div>
 </div></footer>
 </body></html>
