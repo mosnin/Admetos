@@ -161,7 +161,7 @@ body { min-width: 280px; }
 .research-links figure, .wide-picture, .product-focus figure, .research-index figure {
   overflow: hidden; border-radius: clamp(18px,2vw,32px); isolation: isolate; background: var(--orbit-soft);
 }
-.research-links img, .wide-picture img, .product-focus img:not(.product-mark img), .research-index img {
+.research-links img, .wide-picture img, .product-focus figure img, .research-index img {
   display: block; width: 100%; aspect-ratio: 16/10; object-fit: cover; transition: transform .32s var(--orbit-ease-out-quart);
 }
 .research-links a:hover img { transform: scale(1.025); }

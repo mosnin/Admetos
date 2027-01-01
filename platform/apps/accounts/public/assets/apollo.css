@@ -173,6 +173,16 @@
 }
 .orbit-field:focus-visible { border-color: var(--orbit-ring); outline-width: 1px; outline-offset: 0; }
 .orbit-field::placeholder { color: var(--orbit-tertiary); }
+[data-orbit-bencho=liq-toggle] .liq-well {
+  width: 62px; height: 36px; display: flex; justify-content: center; align-items: center;
+  --fill-slab: var(--orbit-contrast);
+}
+[data-orbit-bencho=liq-toggle] .liq-sw {
+  flex: none; scale: .66; box-shadow: inset 0 0 0 1px var(--orbit-edge);
+}
+[data-orbit-bencho=liq-toggle] .liq-sw:not([aria-checked=true]) {
+  background-color: var(--orbit-edge);
+}
 :where([data-orbit-bencho="label-input"]) { width: 100% !important; }
 :where([data-orbit-bencho="label-input"]) .lbi-field { min-width: 0; }
 :where([data-orbit-bencho="label-input"]) .lbi-label { white-space: pre; }

@@ -100,7 +100,7 @@ function LabelInput({ label, corner = 16, value, onChange, ...field }: Field) {
         className="lbi-box" ref={box}
         style={{ width: "100%", height: H, borderRadius: r, "--lbi-x": `${lx}px` } as React.CSSProperties}
       >
-        <svg className="lbi-ring" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+        <svg className="lbi-ring" preserveAspectRatio="none" width="100%" height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
           <path d={right} />
           <path d={left} />
           <path className="lbi-gap" d={gapL} pathLength={1} />

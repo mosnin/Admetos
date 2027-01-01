@@ -273,10 +273,10 @@ for (const p of products) {
   const brandInfo = ecosystem.brands.find(b => b.name === p.name);
   const [headline, copy] = productFocus[p.slug];
   const related = connections[p.slug].map(slug => products.find(item => item.slug === slug));
-  write("/products/" + p.slug + "/", p.name, p.description, `<div class="site-measure">
+  write("/products/" + p.slug + "/", p.name, p.description, `<div class="site-measure" data-brand="${p.slug}">
     <a class="breadcrumb" href="/products/">${icon(ArrowLeft,15)}All products</a>
     <article class="product-focus">
-      <div>
+      <div class="product-intro">
         <div class="product-label">${productMark(p)}<div><strong>${e(p.name)}</strong><span>${e(p.category)}</span></div></div>
         <h1>${e(p.tagline)}</h1>
         <p>${e(p.description)}</p>
@@ -284,16 +284,19 @@ for (const p of products) {
           ${brandInfo ? textLink("View in workspace", web + "/apps?app=" + brandInfo.id, ArrowUpRight) : ""}
           ${brandInfo?.signIn ? textLink("Sign in", new URL(brandInfo.signIn, p.url).href, ArrowUpRight) : ""}</div>
       </div>
-      <figure><img src="/editorial/${p.visual}.jpg" width="1536" height="1024" fetchpriority="high" alt=""></figure>
+      <div class="product-room" data-product-room="${p.slug}">
+        <figure><img src="/editorial/${p.visual}.jpg" width="1536" height="1024" loading="lazy" alt=""></figure>
+      </div>
     </article>
     <section class="use-product">
       <div><h2>${e(headline)}</h2><p>${e(copy)}</p></div>
       <ul>${p.capabilities.map(item => `<li>${icon(Check,16)}${e(item)}</li>`).join("")}</ul>
     </section>
-    ${brandInfo?.mcp ? `<section class="own-server">
+    ${brandInfo?.mcp ? `<section class="own-server" id="direct">
       <div>${icon(Link2)}<h3>Direct ${e(p.name)} connection</h3></div>
       <p>Use this product’s own MCP server in a compatible client. Its permissions are managed separately.</p>
       <div class="public-copy"><code>${e(brandInfo.mcp)}</code><button type="button" data-copy class="orbit-button" data-size="sm" data-variant="secondary">${icon(Clipboard,14)}Copy</button></div>
+      ${p.slug === "company-os" ? '<div data-direct-setup></div>' : ""}
     </section>` : ""}
     <section class="directory related-products">
       <h2>Works on related tasks</h2>${productList(related)}

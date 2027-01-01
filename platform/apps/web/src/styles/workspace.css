@@ -186,16 +186,6 @@
   gap: clamp(3px,1.5vw,9px); padding: 8px 14px;
 }
 .workspace-dock [data-orbit-bencho=dock] .gdock-item { min-height: 42px; }
-.setup-form [data-orbit-bencho=liq-toggle] .liq-well {
-  width: 62px; height: 36px; display: flex; justify-content: center; align-items: center;
-  --fill-slab: var(--orbit-contrast);
-}
-.setup-form [data-orbit-bencho=liq-toggle] .liq-sw {
-  flex: none; scale: .66; box-shadow: inset 0 0 0 1px var(--orbit-edge);
-}
-.setup-form [data-orbit-bencho=liq-toggle] .liq-sw:not([aria-checked=true]) {
-  background-color: var(--orbit-edge);
-}
 .workspace-search [role=option] > svg { flex: none; }
 .workspace-search [role=option] > span { font-weight: 510; color: var(--orbit-ink); }
 .workspace-search [role=option] small { display: block; margin-top: 3px; font-size: 12px; font-weight: 425; color: var(--orbit-secondary); }

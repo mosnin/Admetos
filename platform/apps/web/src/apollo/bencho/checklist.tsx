@@ -10,6 +10,7 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // Orbit adaptation. Personal verification notes exist only while this selection is open.
+import "./checklist.css";
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 
@@ -58,7 +59,7 @@ function useSpring(target: number, tune = 50, instant = false) {
   }, [target, tune, instant]);
   return at;
 }
-function Row({ label, on, toggle }: { label: string; on: boolean; toggle: () => void }) {
+export function ChecklistItem({ label, on, toggle }: { label: string; on: boolean; toggle: () => void }) {
   const still = useReducedMotion();
   const t = useSpring(on ? 1 : 0, 50, !!still);
   const held = clamp(t, 0, 1);
@@ -84,7 +85,7 @@ export default function OrbitChecklist({ labels }: { labels: string[] }) {
   }
   return <section className="connect-checklist" aria-label="My installation checks">
     <div><strong>My checks</strong><small aria-live="polite">{checked.length} of {labels.length} marked</small></div>
-    {labels.map((label, i) => <Row key={label} label={label} on={checked.includes(i)} toggle={() => toggle(i)}/>)}
+    {labels.map((label, i) => <ChecklistItem key={label} label={label} on={checked.includes(i)} toggle={() => toggle(i)}/>)}
     <small>Only in this tab. Confirm live access in Accounts.</small>
   </section>;
 }

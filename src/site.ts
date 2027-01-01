@@ -118,3 +118,10 @@ if (help) {
   applyHelp();
   revealHelp();
 }
+const room = document.querySelector<HTMLElement>("[data-product-room]");
+if (room) void import("./products/mount").then(page => page.mount(room)).catch(() => {
+  // Keep the published introduction, destination links and connection details.
+  const note = document.createElement("p");
+  note.textContent = "The local tools couldn’t open. Use the product link above or reload to try again.";
+  room.append(note);
+});
