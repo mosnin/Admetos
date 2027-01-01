@@ -16,6 +16,8 @@ Two addresses, one token: `/<slug>` lists nine tools that work with every produc
 - `src/policy.ts`: the policy decision point port, its Govern adapter and an in-memory one for tests, what a call does from the manifest, and the decision cache (ADR 0025).
 - `src/index.ts`: composition root.
 
+For a fixed set of tools, use the [single-product listing](../../docs/specs/mcp-gateway.md#request-one-products-definitions). A Fabric1 client can request three guide tools in one call. The gateway still checks every action against the caller's current authority.
+
 ## Configuration
 
 | Name | Kind | What |

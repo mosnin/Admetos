@@ -335,7 +335,7 @@
 }
 .ac[data-layout="auth"] .ac-app-mark[data-app="operate"] { --hue: 95; }
 .ac[data-layout="auth"] .ac-app-mark[data-app="podium"] { --hue: 211; }
-.ac[data-layout="auth"] .ac-app-mark[data-app="pipes"] { --hue: 172; }
+.ac[data-layout="auth"] .ac-app-mark[data-app="pipes"] { background: #111; color: #fff; }
 .ac[data-layout="auth"] .ac-app-mark[data-app="stored"] { --hue: 30; }
 .ac[data-layout="auth"] .ac-app-mark[data-app="cadre"] { --hue: 330; }
 .ac[data-layout="auth"] .ac-app-mark[data-app="scalar"] { --hue: 250; }

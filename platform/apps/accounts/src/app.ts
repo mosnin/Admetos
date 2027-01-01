@@ -997,7 +997,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const meta = clientAppMetadata(r.metadata);
       return meta ? [r.name ?? meta.appId, meta.appId] : [];
     });
-    return ["Admetos", ...ART_APPS, ...apps];
+    // Keep the original product name reserved even before this issuer registers Fabric1.
+    return ["Admetos", "Pipes", ...ART_APPS, ...apps];
   }
 
   app.post("/consent", async (c) => {

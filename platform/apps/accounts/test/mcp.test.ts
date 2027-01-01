@@ -167,7 +167,7 @@ describe("MCP client registration", () => {
       const html = await step.res.text();
       return { heading: /<h2>([^<]*)<\/h2>/.exec(html)?.[1], ringed: html.includes("data-on"), returnsTo: html.includes("Returns to 127.0.0.1") };
     };
-    for (const name of ["Operate", "OPERATE", "Operate MCP", "\uff2f\uff50\uff45\uff52\uff41\uff54\uff45", "op-er-ate", "Admetos", "notes", "Stored memory"]) {
+    for (const name of ["Pipes", "Fabric1", "Fabric1 MCP", "Operate", "OPERATE", "Operate MCP", "\uff2f\uff50\uff45\uff52\uff41\uff54\uff45", "op-er-ate", "Admetos", "notes", "Stored memory"]) {
       expect(await consentFor(name), name).toEqual({ heading: "MCP client", ringed: false, returnsTo: true });
     }
     expect(await consentFor("Claude")).toEqual({ heading: "Claude", ringed: false, returnsTo: true });

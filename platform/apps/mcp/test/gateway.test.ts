@@ -583,6 +583,52 @@ describe("any AI connects once (ADR 0058)", () => {
   });
 });
 
+describe("single-product discovery", () => {
+  const key = "com.admetos/tool-filter";
+  const select = (app: string, names: string[]) => ({ _meta: { [key]: { app, names } } });
+
+  it("contacts one app, retains scope checks and leaves the full listing intact", async () => {
+    const token = await personToken();
+    const { json } = await w.rpc(token, "tools/list", select("operate", ["create_task", "charge_wallet", "absent"]));
+    expect(json.result).toEqual({ tools: [expect.objectContaining({ name: "operate_create_task" })], _meta: { [key]: { app: "operate" } } });
+    expect(w.exchanges.map((item) => item.appId)).toEqual(["operate"]);
+    expect(w.logs.filter((item) => item.event === "mcp.app_unavailable")).toHaveLength(0);
+    const next = await w.rpc(token, "tools/list", select("operate", ["read_settings"]));
+    expect(toolNames(next.json)).toEqual(["operate_read_settings"]);
+    const full = await w.rpc(token, "tools/list", { _meta: { "example.com/other": true } });
+    expect(toolNames(full.json)).toContain("stored_search");
+    expect(toolNames(full.json)).toContain("operate_open_ticket");
+    expect(toolNames(full.json)).not.toContain("operate_charge_wallet");
+    expect(await w.tool(token, "admetos_call", { name: "operate_charge_wallet", arguments: {} })).toMatchObject({ isError: true });
+  });
+
+  it("cannot expose an uninstalled product, a product closed to agents or a hidden scope", async () => {
+    const token = await agentToken();
+    for (const [app, name] of [["uninstalled", "search"], ["stored", "search"], ["operate", "charge_wallet"]] as const) {
+      const { json } = await w.rpc(token, "tools/list", select(app, [name]));
+      expect(json.result).toEqual({ tools: [], _meta: { [key]: { app } } });
+    }
+    const visible = await w.rpc(token, "tools/list", select("operate", ["read_settings", "create_task"]));
+    expect(toolNames(visible.json)).toEqual(["operate_create_task", "operate_read_settings"]);
+    expect(w.exchanges.every((item) => item.appId === "operate")).toBe(true);
+  });
+
+  it("rejects malformed projections, paging and the compact endpoint before any downstream exchange", async () => {
+    const token = await personToken();
+    const valid = { app: "operate", names: ["create_task"] };
+    for (const filter of [null, [], "operate", {}, { ...valid, other: 1 }, { ...valid, app: "op_erate" },
+      ...[[], ["a", "a"], [1], [""], ["bad.name"], ["x".repeat(58)], Array.from({ length: TOOLS_PAGE_SIZE + 1 }, (_, i) => "t" + i)]
+        .map(names => ({ ...valid, names }))]) {
+      const { json } = await w.rpc(token, "tools/list", { _meta: { [key]: filter } });
+      expect(json.error?.code).toBe(-32602);
+    }
+    const params = select(valid.app, valid.names);
+    expect((await w.rpc(token, "tools/list", { ...params, cursor: "0" })).json.error?.code).toBe(-32602);
+    expect((await w.rpc(token, "tools/list", params, "acme")).json.error?.code).toBe(-32602);
+    expect(w.exchanges).toHaveLength(0);
+  });
+});
+
 describe("federation", () => {
   it("merges and namespaces the tools of every reachable app", async () => {
     const { json } = await w.rpc(await personToken(), "tools/list");
@@ -926,6 +972,22 @@ describe("paging a large workspace", () => {
       resolve: async () => [PUBLIC_ADDRESS],
     });
     const token = await personToken();
+    // A bounded selection reaches past the first page and cannot change
+    // the result of a later unfiltered request made with the same token.
+    const names = many.slice(-TOOLS_PAGE_SIZE).map((t) => t.name);
+    const projected = await big.fetch(
+      new Request(`${ORIGIN}/acme/all`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          jsonrpc: "2.0", id: "subset", method: "tools/list",
+          params: { _meta: { "com.admetos/tool-filter": { app: "big", names: [...names].reverse() } } }
+        }),
+      }),
+    );
+    const subset = await projected.json() as { result: { tools: { name: string }[]; nextCursor?: string } };
+    expect(subset.result.nextCursor).toBeUndefined();
+    expect(subset.result.tools.map((t) => t.name)).toEqual(names.map((name) => "big_" + name));
     const seen: string[] = [];
     let cursor: string | undefined;
     for (let i = 0; i < 10; i++) {
