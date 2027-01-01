@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArrowUpRight, CreditCard } from "lucide-react";
+import { ArrowUpRight, ChevronRight, CreditCard, ReceiptText } from "lucide-react";
 import OrbitBudgetDonut, { type Charge } from "../apollo/bencho/budget-donut";
 import { SegmentedControl } from "../apollo/components/SegmentedControl";
 import type { Wallet } from "../client/types";
@@ -116,6 +116,8 @@ function WalletView() {
                       {b.limitMicros > 0 && <progress aria-label={b.scope} value={Math.min(b.usedMicros, b.limitMicros)} max={b.limitMicros}/>}
                       {b.usedMicros >= b.limitMicros && <span>{b.usedMicros > b.limitMicros ? cash(b.usedMicros - b.limitMicros) + " over limit" : "At limit"}</span>}
                     </div>) : <p>No budget limits in this wallet view.</p>}
+                  <Link to="/mcp?view=tasks&task=payment-review" className="desk-item"><ReceiptText/>
+                    <span>Check a payment against budgets<small>Plan a review without moving money</small></span><ChevronRight/></Link>
                   {setup.services?.wallet && <a className="desk-item" href={manage}><span>Review wallet in Accounts</span><ArrowUpRight/></a>}
                 </section>
               </div>

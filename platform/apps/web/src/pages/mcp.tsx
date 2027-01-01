@@ -45,7 +45,7 @@ export function McpPage() {
             Confirm the workspace in Accounts before installing an assistant.
           </Empty>
           : <ConnectCenter workspace={ws} client={client} entry={params.get("view")} app={params.get("app")}
-              tool={params.get("tool")} initialProfile={params.get("profile")} initialGuides={params.getAll("guide")}
+              tool={params.get("tool")} provider={params.get("provider")} initialProfile={params.get("profile")} initialGuides={params.getAll("guide")}
               installed={setup.products} task={params.get("task")} target={target} key={ws.id + params.toString()}/>}
       </div>
     </div>

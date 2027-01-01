@@ -178,7 +178,8 @@
 .tool-search svg { position: absolute; top: 50%; left: 14px; transform: translateY(-50%); color: var(--orbit-secondary); }
 .tool-search input { width: 100%; padding-left: 42px; }
 .tool-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.tool-filters select { flex: 1; }
+.tool-filters select { flex: 1; min-width: 0; }
+.tool-filters select.provider-filter { flex-basis: 100%; max-width: 100%; }
 .tool-count, .tool-row > div, .plan-chosen li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tool-count { margin: 20px 0 6px; min-height: 32px; font-size: 13px; color: var(--orbit-secondary); }
 .tool-count button { font-size: 13px; }
@@ -228,7 +229,7 @@
   .connect-access.condensed { padding-inline: 0; }
   .connect-art { height: 120px; }
   .connect-explainer { margin-top: 24px; }
-  .tool-plan { order: -1; margin: 0 0 28px; padding: 18px; }
+  .tool-plan { margin: 28px 0 0; padding: 18px; }
   .tool-filters label { min-width: 100%; }
   .tool-filters select { max-width: 49%; }
 }
@@ -335,7 +336,9 @@
 .tool-plan .plan-chosen li + li { border-top: 1px solid var(--orbit-line); }
 .tool-plan .plan-chosen li > span { min-width: 0; }
 .tool-plan .plan-chosen li > button { flex: none; }
-.connect-center .tool-jump { display: none; }
+.connect-center :is(.tool-jump,.tool-back) { display: none; }
+.tool-directory { scroll-margin-top: calc(var(--tools-top,0px) + 16px); }
+.tool-directory:focus:not(:focus-visible) { outline: 0; }
 @container connect (min-width: 726px) {
   .connect-center .tool-plan {
     position: sticky; max-height: calc(100dvh - var(--connect-offset,98px) - 40px); overflow: auto; scrollbar-width: thin;
@@ -343,6 +346,8 @@
 }
 @container connect (max-width: 725px) {
   .tool-modes label { min-width: auto; }
+  .connect-center .tool-plan { scroll-margin-top: calc(var(--tools-top,0px) + 16px); }
+  .connect-center .tool-plan .tool-back { display: inline-flex; justify-self: start; }
   .tool-row summary { font-size: 14px; }
   .tool-row > div:last-child { align-items: center; }
   .tool-directory .tool-count:has(.tool-jump) {

@@ -257,3 +257,15 @@ button.activity-row:hover { background: var(--orbit-hover); }
 @media (max-width: 430px) {
   .wallet-filters .orbit-segments button { font-size: 12px; padding-inline: 9px; }
 }
+.direct-connection .server-address, .direct-connection .server-command {
+  background: var(--orbit-soft); padding: 14px; margin: 0 var(--gutter) 18px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px; border-radius: 14px;
+}
+.direct-connection .server-address code { font-size: 13px; margin-right: auto; }
+.direct-connection .orbit-segments { margin: 0 var(--gutter) 12px; flex-wrap: wrap; }
+.direct-connection .server-command { flex-direction: column; align-items: start; }
+.direct-connection .server-command span, .provider-tools p { font-size: 13px; color: var(--orbit-secondary); }
+.direct-connection .server-command pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; font-size: 13px; }
+.provider-tools { display: grid; gap: 8px; padding: 18px; border-radius: 16px; background: var(--orbit-soft); }
+.provider-tools h3 { font-size: 15px; font-weight: 560; }
+.provider-tools .orbit-link { justify-self: start; font-size: 14px; }

@@ -32,6 +32,7 @@ export function HomePage() {
   const first = person.name.trim().split(/\s+/)[0];
   const installed = setup.products;
   const ready = setup.done || !manager;
+  const suggestions = manager && !installed.length ? (setup.available ?? []).slice(0, 4) : [];
   return <>
     <PageHead title="Home" actions={
       <Link className="orbit-button" data-size="sm" data-variant="outline" to="/apps"><LayoutGrid/>Apps</Link>
@@ -72,8 +73,13 @@ export function HomePage() {
         <div className="desk-sections">
           <Activity/>
           <section className="desk-surface">
-            <header><h2>Installed apps</h2><Link to="/apps">All apps<ChevronRight size={15}/></Link></header>
-            {installed.length ? installed.slice(0,6).map(id =>
+            <header><h2>{suggestions.length ? "Add your first app" : "Installed apps"}</h2><Link to="/apps">All apps<ChevronRight size={15}/></Link></header>
+            {suggestions.length ? <>
+              <p>Review what each app can access before you install it in {workspace.name}.</p>
+              {suggestions.map(app => <Link className="desk-item" key={app.id} to={"/apps?app=" + encodeURIComponent(app.id)}>
+                <BrandLogo brand={app.id} size={29}/><span>{app.name}</span><ChevronRight size={15}/>
+              </Link>)}
+            </> : installed.length ? installed.slice(0,6).map(id =>
               <Link className="desk-item" key={id} to={"/apps?app=" + encodeURIComponent(id)}>
                 <BrandLogo brand={id} size={29}/><span>{appName(id)}</span><ChevronRight size={15}/>
               </Link>)

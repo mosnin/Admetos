@@ -2,7 +2,9 @@
 // Connecting and managing happen on Accounts (ADR 0035 decision 7: the secret-collecting flow is the
 // issuer's), so every change here is a link there; this screen is the overview, one table and a sheet.
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
+import { ArrowRight } from "lucide-react";
+import labels from "../../../../packages/site-kit/tool-labels.json" with { type: "json" };
 import { ClientError } from "../client/port";
 import type { Connection, SlackChannelsPage } from "../client/types";
 import { Orb } from "../components/agent";
@@ -132,6 +134,20 @@ function Grantees({ c }: { c: Connection }) {
   );
 }
 
+const availableTools = Object.keys(labels).filter(name => name.startsWith("connections_"));
+function ProviderTools({ connection }: { connection: Connection }) {
+  const provider = connection.toolkit.toLowerCase().replace(/[-_ ]/g, "");
+  const count = availableTools.filter(name => name.startsWith("connections_" + provider + "_")).length;
+  if (!count) return null;
+  return <div className="provider-tools">
+    <h3>Assistant tools</h3>
+    <p>Review what each action does. Access also depends on the installation, this connection’s grants and your assistant permissions.</p>
+    <Link to={"/mcp?view=tools&app=connections&provider=" + encodeURIComponent(provider)} className="orbit-link">
+      View {count} {connection.label} {count === 1 ? "tool" : "tools"}<ArrowRight size={15}/>
+    </Link>
+  </div>;
+}
+
 function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; manage: string }) {
   const [params, setParams] = useSearchParams();
   const [owner, setOwner] = useState<"any" | Connection["owner"]>("any");
@@ -140,6 +156,7 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
   const focus = params.get("connection");
   const open = focus ? (list.find((c) => c.id === focus) ?? null) : null;
   const show = (c: Connection) => setParams({ connection: c.id });
+  const manageOne = (c: Connection) => /^con_[0-9a-z]{26}$/.test(c.id) ? manage + "/" + c.id : manage;
   const columns: Column<Connection>[] = [
     {
       key: "tool",
@@ -170,7 +187,7 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
           label={`Actions for ${c.label}`}
           items={[
             { label: "Details", onSelect: () => show(c) },
-            { label: c.status === "failed" ? "Reconnect in Accounts" : c.status === "pending" ? "Finish in Accounts" : "Manage in Accounts", href: manage },
+            { label: c.status === "failed" ? "Reconnect in Accounts" : c.status === "pending" ? "Finish in Accounts" : "Manage in Accounts", href: manageOne(c) },
             { label: "Copy connection id", onSelect: () => void navigator.clipboard?.writeText(c.id) },
           ]}
         />
@@ -208,7 +225,7 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
         title={open ? `${open.label}${open.account ? `, ${open.account}` : ""}` : "Connection"}
         footer={
           open ? (
-            <a href={manage} className="orbit-button">
+            <a href={manageOne(open)} className="orbit-button">
               {open.status === "failed" ? "Reconnect in Accounts" : open.status === "pending" ? "Finish in Accounts" : "Manage in Accounts"}
             </a>
           ) : null
@@ -251,6 +268,7 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
             ) : (
               <EmptyNote>No one may use it yet. Grant it to an agent in Accounts.</EmptyNote>
             )}
+            <ProviderTools connection={open}/>
             {open.toolkit === "slack" && open.owner === "me" && open.status === "active" ? <SlackChannels key={open.id} id={open.id} /> : null}
           </>
         ) : null}

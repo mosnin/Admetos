@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowUpRight, ChevronDown, ClipboardList, Search, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, ChevronDown, ClipboardList, Search, X } from "lucide-react";
 import labels from "../../../../packages/site-kit/tool-labels.json" with { type: "json" };
 import { ContextMeter } from "./bencho/context-meter";
 import inventory from "../../../../integrations/mcp/inventory.json" with { type: "json" };
@@ -17,6 +17,11 @@ const eligible = (t: Tool, who: Target) => t.effect === "read" && t.readList &&
   t.audiences.includes(who) && t.scopes.length > 0 && t.scopes.every(isMcpReadScope);
 const titles = new Map(Object.entries(labels));
 const title = (t: Tool) => titles.get(t.name) ?? t.name;
+const providers = new Map<string, string>();
+for (const t of inventory.tools) {
+  const id = /^connections_([a-z0-9]+)_/.exec(t.name)?.[1];
+  if (id && t.id === "connections") providers.set(id, title(t).split(" · ")[0] || id);
+}
 const field = (t: Tool) => [t.app, title(t), t.name, t.name.replaceAll("_", " "), t.effect, ...t.scopes].join(" ").toLowerCase();
 const effects: Record<string, string> = {
   read: "Reads", write: "Changes", external: "External actions", destructive: "Destructive actions",
@@ -34,15 +39,18 @@ function makeList(rows: Tool[], who: Target) {
   }
 }
 
-export default function ToolPicker({ slug, role, initialApp, issuer, installed, initialTool }: { initialTool?: string | null; installed?: string[]; slug: string; issuer: string; initialApp?: string | null; role?: Exclude<Target, "agent"> }) {
+export default function ToolPicker({ slug, role, initialApp, issuer, installed, initialTool, provider }: { provider?: string | null; initialTool?: string | null; installed?: string[]; slug: string; issuer: string; initialApp?: string | null; role?: Exclude<Target, "agent"> }) {
   const [who, target] = useState<Target>(role || "member");
   const [selected, choose] = useState<string[]>([]);
-  const [query, setQuery] = useState(() => inventory.tools.find(t => t.name === initialTool && (!initialApp || t.id === initialApp))?.name ?? "");
+  const exact = inventory.tools.find(t => t.name === initialTool && (!initialApp || t.id === initialApp));
+  const [query, setQuery] = useState(exact ? title(exact) : "");
+  const [service, changeProvider] = useState(!exact && initialApp === "connections" && provider && providers.has(provider) ? provider : "");
   const [app, setApp] = useState<string>(() => products.find(([id]) => id === initialApp)?.[0] || "");
   const [effect, setEffect] = useState("");
   const [onlyReads, toggleReads] = useState(false);
   const [onlyInstalled, restrict] = useState(false);
   const plan = useRef<HTMLElement>(null);
+  const directory = useRef<HTMLElement>(null);
   const hasApp = (t: Tool) => !installed || installed.includes(t.id);
   const [workflow, pick] = useState("");
   const [limit, more] = useState(16);
@@ -59,10 +67,11 @@ export default function ToolPicker({ slug, role, initialApp, issuer, installed, 
   const words = query.trim().toLowerCase().split(/\s+/);
   const visible = inventory.tools.filter(t =>
     (!app || t.id === app) && (!effect || t.effect === effect) &&
+    (!service || t.name.startsWith("connections_" + service + "_")) &&
     (!onlyInstalled || hasApp(t)) && (!onlyReads || (eligible(t, who) && hasApp(t))) &&
-    (query && query === initialTool ? t.name === initialTool : words.every(w => field(t).includes(w))));
+    (exact && query === title(exact) ? t.name === initialTool : words.every(w => field(t).includes(w))));
   function clearFilters() {
-    setQuery(""); setEffect(""); setApp(""); restrict(false); toggleReads(false); more(16);
+    setQuery(""); setEffect(""); setApp(""); changeProvider(""); restrict(false); toggleReads(false); more(16);
   }
   function remove(name: string) {
     choose(old => old.filter(item => item !== name));
@@ -71,12 +80,12 @@ export default function ToolPicker({ slug, role, initialApp, issuer, installed, 
     if (!task || !verifiedTask) return;
     choose(old => [...new Set([...old, ...task.steps.map(step => step.name)])]);
   }
-  function review() {
-    plan.current?.focus({ preventScroll: true });
-    plan.current?.scrollIntoView({ block: "start" });
+  function jump(to: HTMLElement | null) {
+    to?.focus({ preventScroll: true });
+    to?.scrollIntoView({ block: "start" });
   }
   return <div className="connect-columns connect-picker">
-    <section className="tool-directory">
+    <section className="tool-directory" ref={directory} tabIndex={-1} aria-label="Tool directory">
       <h2>Tool directory</h2>
       <p>Browse the {inventory.tools.length} built-in tools. Your signed-in assistant sees only what the workspace installs and permits.</p>
       <div className="tool-search">
@@ -85,7 +94,7 @@ export default function ToolPicker({ slug, role, initialApp, issuer, installed, 
           onChange={e => setQuery(e.target.value)} placeholder="Search tasks, apps or tool names"/>
       </div>
       <div className="tool-filters">
-        <select value={app} className="orbit-field" aria-label="App" onChange={e => setApp(e.target.value)}>
+        <select value={app} className="orbit-field" aria-label="App" onChange={e => { setApp(e.target.value); changeProvider(""); }}>
           <option value="">Every app</option>
           {products.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
@@ -93,6 +102,11 @@ export default function ToolPicker({ slug, role, initialApp, issuer, installed, 
           <option value="">Every action</option>
           {Object.entries(effects).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
+        {app === "connections" && <select className="orbit-field provider-filter" value={service}
+          aria-label="Service" onChange={e => changeProvider(e.target.value)}>
+          <option value="">Every service</option>
+          {Array.from(providers, ([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>}
         <div className="tool-modes">
         {installed && <label><input type="checkbox" checked={onlyInstalled}
           onChange={e => restrict(e.target.checked)}/>Installed apps</label>}
@@ -102,9 +116,9 @@ export default function ToolPicker({ slug, role, initialApp, issuer, installed, 
       </div>
       <div className="tool-count"><span role="status">{visible.length} {visible.length === 1 ? "tool" : "tools"}</span>
         {(query || app || effect || onlyReads || onlyInstalled) && <button className="orbit-link" type="button" onClick={clearFilters}>Clear filters</button>}
-      {rows.length > 0 && <button type="button" className="orbit-button tool-jump" data-size="sm" onClick={review}>
-        <ClipboardList size={16}/>Review ({rows.length})
-      </button>}
+      <button type="button" className="orbit-button tool-jump" data-size="sm" onClick={() => jump(plan.current)}>
+        <ClipboardList size={16}/>{rows.length ? "Review (" + rows.length + ")" : "Read list"}
+      </button>
       </div>
       {visible.slice(0, limit).map(t => {
         const allowed = eligible(t, who) && hasApp(t);
@@ -142,6 +156,9 @@ export default function ToolPicker({ slug, role, initialApp, issuer, installed, 
         onClick={() => more(limit + 24)}>Show more tools</button>}
     </section>
     <section className="connect-aside tool-plan" ref={plan} tabIndex={-1} aria-label="Read list">
+      <button className="orbit-link tool-back" type="button" onClick={() => jump(directory.current)}>
+        <ArrowUp size={15}/>Back to tools
+      </button>
       <h3><ClipboardList size={19}/> Prepare a read list</h3>
       <p>Choose a caller first. Switching clears your selections.</p>
       <label>Who will use it?
