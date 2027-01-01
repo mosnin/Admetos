@@ -7,7 +7,8 @@ import { lazy, Suspense, useEffect, useEffectEvent, useState, useRef } from "rea
 import { useShell } from "../shell";
 import { useSearchParams, useLocation, useNavigate } from "react-router";
 import { useFilesTab, ClosedWorkspace, WorkspaceMismatch } from "./files/workspaces";
-import { PageHead, type MenuItem } from "../components/data";
+import { Loading } from "../../.apollo/build/controls";
+import { type MenuItem } from "../components/data";
 import { ResourceScope, useResource } from "../lib/data";
 import { PreviewSession } from "./files/guide";
 import { mayAllowEditLinks } from "./files/actions/people";
@@ -79,7 +80,7 @@ export function DrivePage() {
   const status = useFilesTab(viewer);
   // Keep the browser, menus and draft dialogs mounted for one identity.
   // A click during session startup must never land in a temporary account.
-  if(!viewer)return <div className="panel-scroll files-panel"><PageHead title="Files" crumb="Files" sub="Opening your workspace…"/><div className="files-access-blocked" role="status"><div className="files-form-stack"><p>Checking your Admetos account…</p><a className="files-link" href={"/files?"+query.toString()}>Reload Files</a></div></div></div>;
+  if(!viewer)return <Loading label="Opening Files…"/>;
   if (status) return <ClosedWorkspace ended={status==="ended"} viewer={viewer}/>;
   if (requested!==null && requested!==viewer.workspace.id) {
     return <WorkspaceMismatch viewer={viewer} requested={requested} resume={"/files?"+query.toString()+location.hash}/>;

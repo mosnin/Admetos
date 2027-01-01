@@ -15,18 +15,6 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  background: #fff;
-  padding: 16px;
-}
-.files-vector-stage:focus-visible {
-  outline: 2px solid var(--file-brand);
-  outline-offset: -3px;
-}
-.files-vector-stage[data-background="dark"] {
-  background: #1c2030;
-}
-.files-vector-stage[data-background="check"] {
-  background: repeating-conic-gradient(#e1e3e9 0% 25%, #fff 0% 50%) 50% / 24px 24px;
 }
 .files-vector-stage img {
   margin: auto;

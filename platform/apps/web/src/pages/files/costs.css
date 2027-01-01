@@ -1,17 +1,7 @@
 .files-statement {
   display: grid;
   gap: 12px;
-  font-size: 13px;
-  line-height: 1.55;
   min-width: 0;
-}
-.files-statement h3 {
-  font-size: 15px;
-  font-weight: 550;
-}
-.files-statement p,
-.files-capacity small {
-  color: var(--file-muted);
 }
 .files-statement dl,
 .files-capacity {
@@ -22,61 +12,23 @@
 .files-capacity button,
 .files-statement dl div {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  text-align: left;
-  border: var(--file-hair);
-  border-radius: 12px;
-  padding: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.files-capacity button[aria-pressed="true"] {
-  background: var(--file-tint);
-  border-color: var(--file-brand);
-  color: var(--file-brand);
-}
-.files-capacity button:hover:enabled {
-  box-shadow: inset 0 0 0 1px var(--file-brand);
-}
-.files-capacity b,
-.files-statement dd {
-  font-size: 18px;
-  font-weight: 550;
-  line-height: 1.35;
-}
-.files-capacity span,
-.files-statement dt {
-  font-size: 12px;
 }
 .files-charge-table {
   overflow: auto;
   max-height: 36dvh;
-  border-radius: 12px;
-  border: var(--file-hair);
 }
 .files-charge-table table {
   width: 100%;
-  font-variant-numeric: tabular-nums;
-  text-align: left;
   white-space: nowrap;
-}
-.files-charge-table :is(th, td) {
-  padding: 8px 12px;
 }
 .files-charge-table thead th {
   position: sticky;
   top: 0;
-  background: var(--file-paper);
-  font-weight: 520;
-}
-.files-charge-table tbody th {
-  font-weight: 500;
 }
 .files-charge-table tbody span {
   display: none;
 }
 .files-charge-table tbody :is(td, th) {
-  border-top: var(--file-hair);
   vertical-align: top;
 }
 .files-charge-table summary {
@@ -88,20 +40,12 @@
   overflow-wrap: anywhere;
   min-width: 135px;
   max-width: 236px;
-  font-size: 12px;
 }
 .files-charge-table code {
   user-select: all;
 }
 .files-charge-table details p {
   margin-block: 4px;
-}
-.files-charge-table details > summary:focus-visible {
-  outline: 2px solid var(--file-brand);
-  outline-offset: 2px;
-}
-.files-charge-table [data-state="refused"] {
-  color: var(--destructive);
 }
 .files-cost-pages,
 .files-billing-links {
@@ -121,15 +65,7 @@
   }
   .files-statement dl div,
   .files-capacity button {
-    flex-direction: row;
-    justify-content: space-between;
     align-items: center;
-    gap: 8px;
-    padding: 9px;
-  }
-  .files-capacity b,
-  .files-statement dd {
-    font-size: 15px;
   }
   .files-capacity small {
     display: none;
@@ -151,33 +87,23 @@
     display: grid;
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
     gap: 4px 8px;
-    padding: 10px 12px 4px;
-  }
-  .files-charge-table tr + tr {
-    border-top: var(--file-hair);
   }
   .files-charge-table tbody :is(th, td) {
     white-space: normal;
     overflow-wrap: anywhere;
-    border: 0;
-    padding: 0;
   }
   .files-charge-table tbody span {
-    font-size: 11px;
-    color: var(--file-muted);
     display: block;
   }
   .files-charge-table td:last-child {
     grid-column: 1/-1;
   }
   .files-charge-table summary {
-    padding-block: 8px;
     min-height: 38px;
   }
   .files-charge-table details > div {
     min-width: 0;
     max-width: 100%;
-    padding-bottom: 6px;
   }
 }
 @media (max-width: 359px) {
@@ -194,15 +120,6 @@
 }
 
 .files-storage-trend {
-  --chart-background:var(--background);
-  --chart-foreground:var(--foreground);
-  --chart-foreground-muted:var(--muted-foreground);
-  --chart-grid:var(--border);
-  --chart-label:var(--muted-foreground);
-  --chart-crosshair:var(--border-strong);
-  --chart-tooltip-background:var(--card);
-  --chart-tooltip-foreground:var(--foreground);
-  --chart-tooltip-muted:var(--muted-foreground);
   min-width:0;
 }
-.files-storage-trend h3 { font-size:.875rem; font-weight:var(--workspace-medium); margin-bottom:.5rem; }
+.files-storage-trend h3 { margin-bottom:.5rem; }

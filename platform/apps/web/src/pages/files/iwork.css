@@ -1,13 +1,8 @@
 .files-iwork > .files-reader-tools {
-  text-align: center;
   gap: 4px 12px;
-}
-.files-iwork > .files-reader-tools strong {
-  color: var(--foreground);
 }
 .files-iwork-image {
   display: flex;
-  padding: clamp(8px, 2.5vw, 24px);
 }
 .files-iwork-image img {
   flex: none;

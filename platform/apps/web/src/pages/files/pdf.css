@@ -1,70 +1,43 @@
 .pdf-layout {display:flex; min-width:0; min-height:0; flex:1;position:relative}
-.pdf-surface {margin:auto; position:relative; flex:none; background:white;}
-.pdf-surface[data-loaded=false] {opacity:0}
+.pdf-surface {margin:auto; position:relative; flex:none;}
 .pdf-surface > canvas {display:block; width:100%;height:100%}
 .pdf-layer,.pdf-letters {position:absolute; inset:0;}
 .pdf-letters {
  --min-font-size:1;
- --text-scale-factor:calc(var(--total-scale-factor)*var(--min-font-size));
- text-align:initial;
  overflow:clip;
- line-height:1;
- letter-spacing:normal;
- word-spacing:normal;
- text-size-adjust:none;
  transform-origin:0 0;
- color-scheme:only light;
 }
-.pdf-letters :is(span,br) {color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0 0;user-select:text}
+.pdf-letters :is(span,br) {position:absolute;white-space:pre;cursor:text;transform-origin:0 0;user-select:text}
 .pdf-letters :not(.markedContent) {
- font-size:calc(var(--text-scale-factor)*var(--font-height,0px));
  transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(calc(1 / var(--min-font-size)))
 }
-.pdf-letters ::selection {background:rgb(115 176 255 / .45)}
-.pdf-match {background:#ffdb4080}
-.pdf-page {display:flex; gap:6px; align-items:center; font-variant-numeric:tabular-nums;white-space:nowrap}
-.pdf-page input {color:var(--foreground);border:var(--file-hair);background:var(--section);border-radius:8px; text-align:center; padding:5px; width:52px}
-.pdf-unlock {max-width:360px; margin:clamp(16px,10%,100px) auto; background:var(--file-paper); padding:26px; border-radius:18px; display:grid; gap:14px}
-.pdf-unlock p {color:var(--file-muted)}
-.pdf-rail {flex:none;width:250px;background:var(--file-paper);border-right:var(--file-hair);overflow:auto;overscroll-behavior:contain;}
+.pdf-page {display:flex; gap:6px; align-items:center;white-space:nowrap}
+.pdf-unlock {max-width:360px; margin:clamp(16px,10%,100px) auto; display:grid; gap:14px}
+.pdf-rail {flex:none;width:250px;overflow:auto;overscroll-behavior:contain;}
 .pdf-rail[data-mode=pages] {width:174px}
-.pdf-rail > header {position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;padding:6px 8px 6px 16px;background:var(--file-paper)}
-.pdf-rail > header button {display:grid;place-items:center;border-radius:50%;height:36px;width:36px}
-.pdf-rail button:hover {background:var(--section)}
-.pdf-outline,.pdf-find,.pdf-thumbs {display:flex;flex-direction:column;gap:6px; padding:4px 10px 16px;font-size:13px}
-.pdf-rail p {margin:8px;color:var(--file-muted);font-size:12px}
-.pdf-rail :is(.pdf-outline,.pdf-find) > button {padding:10px;text-align:left;overflow-wrap:anywhere;border-radius:10px;}
+.pdf-rail > header {position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center}
+.pdf-rail > header button {display:grid}
+.pdf-outline,.pdf-find,.pdf-thumbs {display:flex;flex-direction:column;gap:6px}
+.pdf-rail p {margin:8px}
+.pdf-rail :is(.pdf-outline,.pdf-find) > button {overflow-wrap:anywhere;}
 .pdf-find b {display:block;margin-bottom:5px;}
-.pdf-find span {color:var(--file-muted);line-height:1.5;}
 .pdf-thumbs {align-items:center}
-.pdf-thumb {display:flex;flex-direction:column;align-items:center;width:100%; padding:10px 0 4px;gap:6px;border-radius:10px; font-size:12px;}
-.pdf-thumb canvas {width:auto;max-width:108px;max-height:144px;box-shadow:0 1px 6px #0001;border:var(--file-hair);background:white}
-.pdf-thumb[aria-current=page] canvas {outline:2px solid var(--file-brand)}
-.pdf-thumb[aria-current=page],.pdf-find button[aria-pressed=true] {color:var(--file-brand);background:var(--file-tint)}
+.pdf-thumb {display:flex;flex-direction:column;align-items:center;width:100%;gap:6px;}
+.pdf-thumb canvas {width:auto;max-width:108px;max-height:144px;box-shadow:0 1px 6px #0001;background:white}
 @media(max-width:680px){
- .pdf-rail {position:absolute;inset:0 auto 0 0;max-width:95%;z-index:5;box-shadow:6px 0 23px #0002}
- .pdf-reader .pdf-tools {gap:2px 6px;padding:5px 6px;max-height:30dvh;overflow:auto;}
- .pdf-tools button {padding-inline:7px}
+ .pdf-rail {position:absolute;inset:0 auto 0 0;max-width:95%;z-index:5}
+ .pdf-reader .pdf-tools {gap:2px 6px;max-height:30dvh;overflow:auto;}
  .pdf-tools > button svg {display:none;}
 }
 
-.pdf-reader[data-presenting=true] {position:fixed;inset:0;z-index:10;display:flex;background:#131418;color:white}
+.pdf-reader[data-presenting=true] {position:fixed;inset:0;z-index:10;display:flex}
 .pdf-reader[data-presenting=true]:fullscreen {width:100%;height:100%}
 .pdf-reader[data-presenting=true] :is(.pdf-tools,.files-marks) {display:none}
-.pdf-reader[data-presenting=true] .files-pdf {padding:0;outline:0}
 .pdf-reader:is([data-presenting=true],[data-slides=true]) .files-pdf {display:flex}
-.pdf-reader[data-presenting=true] .pdf-rail {color:var(--foreground)}
-.pdf-present {position:absolute;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:2;background:#101114cc;color:white;border-radius:30px;display:flex;align-items:center;gap:10px;white-space:nowrap;padding:5px;font-size:13px}
-.pdf-present button {border-radius:20px;min-width:38px;height:34px;padding:0 12px}
-.pdf-present button[aria-label] {font-size:22px}
-.pdf-present button:enabled:hover {background:#ffffff24}
-.pdf-present button:disabled {opacity:.5}
+.pdf-present {position:absolute;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:2;display:flex;align-items:center;gap:10px;white-space:nowrap}
+.pdf-present button {min-width:38px}
 .files-paper-switch > span {padding-inline-end:8px}
-
-/* PDF.js positions text in unrotated page coordinates. Rotate once at
-   the layer origin so selections stay aligned with the rendered paper. */
 .pdf-letters[data-main-rotation="90"] {transform:rotate(90deg) translateY(-100%)}
 .pdf-letters[data-main-rotation="180"] {transform:rotate(180deg) translate(-100%,-100%)}
 .pdf-letters[data-main-rotation="270"] {transform:rotate(270deg) translateX(-100%)}
-.pdf-size { font-size: 12px; line-height:1.4; color:var(--file-muted); background:var(--file-paper); padding:5px 12px; text-align:center; border-bottom:var(--file-hair); }
 @media (max-height:430px) { .pdf-size { display:none; } }

@@ -1,17 +1,7 @@
-/* Keep the title, close control and actions visible while reading a long answer. */
 @media (min-height: 440px) {
-  dialog.admetos-dialog[open] .ui-dlgc__body:has(> .files-inquiry) {
-    display: flex;
-    flex-direction: column;
-    max-height: min(90dvh, 90vh);
-  }
-  dialog.admetos-dialog[open] .ui-dlgc__body:has(> .files-inquiry) > div:not(.files-inquiry) {
-    flex-shrink: 0;
-  }
   .files-inquiry {
     overflow-y: auto;
     min-height: 0;
-    padding: 3px 5px;
     margin: -3px -5px;
     overscroll-behavior: contain;
   }
@@ -23,22 +13,7 @@
   display: grid;
   min-width: 0;
   gap: 12px;
-  font-size: 13.5px;
-  line-height: 1.55;
   overflow-wrap: anywhere;
-}
-.files-inquiry p,
-.files-evidence p,
-.files-evidence small,
-.files-answer-strip p,
-.files-catch-up p,
-.embed-unavailable {
-  color: var(--muted-foreground);
-  font-size: 12.5px;
-}
-.files-inquiry p[role="alert"],
-.files-answer-strip p[role="alert"] {
-  color: var(--destructive);
 }
 .files-evidence-heading,
 .files-evidence-heading > div + div,
@@ -50,27 +25,10 @@
   gap: 8px;
   min-width: 0;
 }
-.files-evidence-heading strong {
-  font-size: 14px;
-  font-weight: 580;
-}
 .files-inquiry-mode {
   display: flex;
   gap: 2px;
-  padding: 3px;
-  background: var(--muted);
-  border-radius: 9px;
   width: fit-content;
-}
-.files-inquiry-mode button {
-  padding: 4px 12px;
-  border-radius: 7px;
-  font-size: 13px;
-  cursor: pointer;
-}
-.files-inquiry-mode button[aria-pressed="true"] {
-  background: var(--background);
-  box-shadow: 0 1px 3px #0002;
 }
 .files-inquiry .embed-chips:empty {
   display: none;
@@ -79,33 +37,17 @@
   max-height: 148px;
   overflow: auto;
 }
-.files-inquiry .embed-chips button {
-  padding: 4px 9px;
-  background: color-mix(in srgb, var(--primary) 7%, transparent);
-  border-radius: 9px;
-  cursor: pointer;
-}
 .files-inquiry .embed-chips button svg {
   flex: none;
 }
 .files-evidence {
   margin-top: 5px;
-  border-top: 1px solid var(--border);
-  padding: 15px 0 0;
 }
 .files-evidence section {
   gap: 6px;
 }
-.files-evidence section b,
 .files-evidence blockquote {
-  font-weight: 500;
-}
-.files-evidence blockquote {
-  border-left: 3px solid color-mix(in srgb, var(--primary) 55%, transparent);
-  padding: 7px 13px;
   margin: 4px 0;
-  background: color-mix(in srgb, var(--muted) 50%, transparent);
-  border-radius: 0 9px 9px 0;
 }
 .files-evidence blockquote small {
   display: block;
@@ -114,58 +56,33 @@
 .files-evidence blockquote span {
   display: block;
   white-space: pre-wrap;
-  font-weight: 400;
 }
 .files-evidence a,
 .files-catch-up a {
   display: inline-flex;
-  gap: 5px;
   align-items: center;
-  font-size: 12px;
-  color: var(--primary);
-  margin-top: 6px;
   max-width: 100%;
-}
-.files-evidence a:hover,
-.files-catch-up a:hover {
-  text-decoration: underline;
 }
 .files-answer-strip,
 .files-catch-up {
   margin: 10px 0 16px;
-  border: 1px solid color-mix(in srgb, var(--primary) 20%, transparent);
-  border-radius: 14px;
-  padding: 12px 16px;
-  font-size: 13.5px;
-  background: color-mix(in srgb, var(--primary) 2.5%, transparent);
 }
 .files-catch-up summary,
 .files-evidence summary {
   cursor: pointer;
-  font-weight: 520;
 }
 .files-catch-up summary span {
-  padding: 2px 7px;
   margin-left: 5px;
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
-  border-radius: 6px;
 }
 .files-catch-up article {
   align-items: baseline;
-  border-top: 1px solid var(--border);
-  padding-top: 7px;
   margin-top: 8px;
 }
 .files-catch-up article > div {
   min-width: 0;
   max-width: 100%;
 }
-.files-catch-up article > div > a {
-  font-size: 14px;
-  font-weight: 520;
-}
 .files-catch-up blockquote {
-  font-size: 13px;
   margin: 5px 0;
 }
 .files-answer-strip .files-evidence {
@@ -177,33 +94,14 @@
   min-width: 0;
   display: grid;
   gap: 6px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 8px 14px 12px;
-}
-.files-visual-check legend {
-  font-size: 13px;
-  font-weight: 560;
-  padding: 0 4px;
 }
 .files-visual-check label {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 36px;
-  cursor: pointer;
   overflow-wrap: anywhere;
 }
 .files-visual-check input {
   flex: none;
-  width: 16px;
-  height: 16px;
-}
-.files-scan-coverage {
-  padding: 8px 12px;
-  border-left: 3px solid var(--primary);
-  background: var(--muted);
-  border-radius: 4px;
 }
 
 .files-change-actions {
@@ -211,8 +109,4 @@
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-}
-.files-catch-up article > .files-change-actions > a {
-  font-size: 13px;
-  font-weight: 500;
 }

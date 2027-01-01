@@ -1,56 +1,15 @@
-.files-dropzone > .files-browser {
-  flex: 1;
-  /* The browser owns the drag gutters. Its children stay inside its
-     content box, aligned with the header, even when the list is dense. */
-  margin-inline: -12px;
-  padding-inline: 12px;
-}
 .files-selection-box {
   pointer-events: none;
   position: fixed;
   z-index: 57;
-  border: 1px solid var(--primary);
-  background: color-mix(in srgb, var(--primary) 9.5%, transparent);
-  border-radius: 3px;
   user-select: none;
 }
 .files-selection-box > span {
   position: absolute;
   right: 2px;
   bottom: 2px;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  padding: 3px 8px;
-  border-radius: 14px;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 .files-selection-box[data-reverse="true"] > span {
   top: 2px;
   bottom: auto;
-}
-.files-browser[data-layout] .files-entries .files-entry[data-box="true"] {
-  background: var(--files-sel);
-  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
-}
-.files-browser[data-layout] .files-entries .files-entry[data-box="false"] {
-  background: var(--file-paper);
-  border-color: var(--border);
-}
-.files-browser[data-layout="grid"] .files-entries .files-entry[data-box="false"] {
-  background: var(--file-shade);
-}
-@media (forced-colors: active) {
-  .files-selection-box {
-    border: 2px dashed Highlight;
-  }
-  .files-browser .files-entries .files-entry[data-box="true"] {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
-  .files-browser .files-entries .files-entry[data-box="false"] {
-    outline: none;
-  }
 }

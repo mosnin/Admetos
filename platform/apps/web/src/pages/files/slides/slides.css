@@ -7,23 +7,17 @@
 .deck-picture,
 .deck-picture label {
   display: flex;
-  flex-direction: column;
   min-width: 0;
-  min-height: 0;
 }
 .deck-editor,
 .deck-main {
   flex: 1;
 }
-.deck-editor {
-  font-size: 13px;
-}
 .deck-tools,
 .deck-foot,
 .deck-line,
 .deck-swatches,
-.deck-properties header,
-.deck-screen nav {
+.deck-properties header {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -36,9 +30,6 @@
   scrollbar-width: thin;
   gap: 3px;
   flex: none;
-  background-color: var(--file-paper);
-  padding: 7px 14px;
-  border-bottom: var(--file-hair);
 }
 .deck-tools > *,
 .deck-line button {
@@ -49,7 +40,6 @@
 }
 .deck-tools > i {
   height: 20px;
-  border-left: var(--file-hair);
   margin: 0 5px;
 }
 .deck-tools > :last-child {
@@ -57,38 +47,11 @@
 }
 .deck-tools > button:not(:last-child),
 .deck-properties button:not([aria-label^="Use"]),
-.deck-tools select,
-.deck-screen button {
-  font-size: 13px;
-  border-radius: 8px;
-  min-height: 32px;
+.deck-tools select {
   min-width: 31px;
-  padding: 6px 9px;
-  line-height: 1.4;
-}
-.deck-tools button:not(:last-child):is(:hover, [aria-pressed="true"]),
-.deck-tools select:hover,
-.deck-properties button:is(:hover, [aria-pressed="true"]) {
-  background-color: color-mix(in srgb, var(--primary) 10%, var(--file-paper));
-  color: var(--primary);
-}
-.deck-tools select,
-.deck-properties select {
-  appearance: auto;
-  background-color: var(--file-paper);
-  color: inherit;
-}
-.deck-tools > button:nth-child(-n + 2) {
-  font-size: 18px;
-  padding-block: 3px;
 }
 .deck-foot {
   justify-content: space-between;
-  font-size: 12px;
-  color: var(--muted-foreground);
-  padding: 8px 18px;
-  border-bottom: 0;
-  border-top: var(--file-hair);
 }
 .deck-workspace,
 .deck-reader-body {
@@ -100,10 +63,7 @@
 .deck-strip {
   flex: none;
   width: 182px;
-  border-inline-end: var(--file-hair);
-  padding: 12px 9px;
   overflow: auto;
-  background: var(--file-paper);
   gap: 14px;
   scrollbar-width: thin;
 }
@@ -154,11 +114,6 @@
 .deck-layer {
   position: absolute;
 }
-/* Changing slides must never animate from the previous layer's geometry. */
-.deck-stage,
-.deck-stage * {
-  transition-property: none;
-}
 @media print {
   .files-print-page .deck-stage {
     print-color-adjust: exact;
@@ -204,9 +159,6 @@
   width: 13px;
   height: 13px;
   cursor: nwse-resize;
-  border-radius: 3px;
-  border: 2px solid #514cc6;
-  background: white;
   touch-action: none;
 }
 .deck-holder {
@@ -215,7 +167,6 @@
   min-width: 0;
   display: grid;
   place-items: center;
-  padding: 24px 26px;
   container-type: size;
 }
 .deck-holder > .deck-stage {
@@ -226,35 +177,16 @@
 }
 .deck-speaker,
 .deck-notes {
-  border-top: var(--file-hair);
-  background: var(--file-paper);
   flex: none;
-  padding: 10px 17px;
   gap: 7px;
-}
-.deck-speaker span {
-  font-size: 12px;
-  color: var(--muted-foreground);
 }
 .deck-speaker textarea,
 .deck-notes {
-  max-height: 18dvh;
-  resize: vertical;
-  min-height: 40px;
-  font: inherit;
   white-space: pre-wrap;
   overflow: auto;
 }
-.deck-speaker textarea:focus-visible {
-  outline: 1px solid var(--primary);
-  outline-offset: 4px;
-  border-radius: 6px;
-}
 .deck-properties {
   width: 266px;
-  background: var(--file-paper);
-  border-inline-start: var(--file-hair);
-  padding: 13px 15px;
   gap: 13px;
   overflow: auto;
   scrollbar-width: thin;
@@ -264,34 +196,16 @@
 }
 .deck-properties header {
   justify-content: space-between;
-  font-weight: 620;
-  font-size: 15px;
-}
-.deck-properties label {
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 510;
 }
 .deck-properties :is(input:not([type="color"]), textarea, select) {
-  border: var(--file-hair);
-  padding: 6px 8px;
-  min-height: 34px;
-  font-weight: 400;
   min-width: 0;
-  border-radius: 7px;
-  resize: vertical;
-  font-size: 13px;
-  width: 100%;
 }
 .deck-line label {
   max-width: 36%;
   display: flex;
-  flex-direction: row;
   align-items: center;
-  gap: 4px;
 }
 .deck-line button {
-  border: var(--file-hair);
   flex: 1;
 }
 .deck-line > select {
@@ -301,27 +215,10 @@
   justify-content: space-between;
   gap: 6px;
 }
-.deck-swatches button,
-.deck-swatches input {
-  border: var(--file-hair);
-  border-radius: 7px;
-  width: 28px;
-  height: 28px;
-  cursor: pointer;
-}
-.deck-swatches button[aria-pressed="true"] {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
 .deck-numbers {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 9px;
-}
-.deck-picture,
-.deck-picture label {
-  gap: 9px;
-  font-size: 14px;
 }
 .deck-picture img {
   max-height: 25dvh;
@@ -331,54 +228,12 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px;
-  padding: 4px;
 }
 .deck-layouts button {
-  font-size: 13px;
-  border-radius: 7px;
   display: grid;
-  gap: 7px;
-  text-align: left;
 }
 .deck-layouts .deck-stage {
-  border: var(--file-hair);
   border-radius: 6px;
-}
-.deck-layouts button:hover .deck-stage {
-  outline: 2px solid var(--primary);
-}
-dialog.deck-screen.ui-dlgc {
-  padding: 0;
-  --projector: var(--color-orbit-950, #090909);
-  background: var(--projector);
-}
-dialog.deck-screen > .ui-dlgc__panel {
-  width: 100vw;
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  background: var(--projector);
-  color: white;
-  box-shadow: none;
-  border-radius: 0;
-}
-dialog.deck-screen > .ui-dlgc__panel > .ui-dlgc__head {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-  overflow: hidden;
-}
-dialog.deck-screen > .ui-dlgc__panel > .ui-dlgc__body {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  padding: 0;
-  color: inherit;
-  background: transparent;
-  overflow: hidden;
 }
 .deck-projector {
   display: grid;
@@ -393,44 +248,15 @@ dialog.deck-screen > .ui-dlgc__panel > .ui-dlgc__body {
 .deck-projector .deck-stage {
   width: min(100cqw, calc(100cqh * 16 / 9));
 }
-.deck-screen nav {
-  padding: 8px;
-  gap: 8px;
-  align-self: center;
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  overflow: auto;
-  max-width: 100%;
-  white-space: nowrap;
-}
-.deck-screen button {
-  background: color-mix(in srgb, white 14%, transparent);
-  color: #fff;
-}
-.deck-screen button:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, white 22%, transparent);
-}
 @media (max-width: 1000px) {
   .deck-strip {
     width: 134px;
-  }
-  .deck-holder {
-    padding: 16px;
   }
   .deck-properties {
     width: 235px;
   }
 }
 @media (max-width: 760px) {
-  .deck-tools,
-  .deck-screen nav {
-    padding: 3px 5px;
-  }
-  .deck-tools button,
-  .deck-tools button:not(:last-child),
-  .deck-screen button {
-    min-height: 39px;
-  }
   .deck-workspace,
   .deck-reader-body {
     flex-direction: column;
@@ -438,9 +264,6 @@ dialog.deck-screen > .ui-dlgc__panel > .ui-dlgc__body {
   .deck-strip {
     flex-direction: row;
     width: 100%;
-    border-inline-end: 0;
-    border-bottom: var(--file-hair);
-    padding: 8px 9px;
     gap: 7px;
   }
   .deck-strip > [role="listitem"] {
@@ -453,10 +276,7 @@ dialog.deck-screen > .ui-dlgc__panel > .ui-dlgc__body {
     min-width: 12px;
   }
   .deck-properties {
-    border-inline-start: none;
-    border-top: var(--file-hair);
     width: 100%;
-    padding: 9px 12px;
     max-height: 34dvh;
     min-height: 90px;
     gap: 8px;
@@ -465,26 +285,11 @@ dialog.deck-screen > .ui-dlgc__panel > .ui-dlgc__body {
   .deck-properties header {
     display: none;
   }
-  .deck-properties textarea {
-    height: 66px;
-  }
   .deck-main {
     min-height: 26dvh;
   }
-  .deck-holder {
-    padding: 5px 12px;
-  }
   .deck-speaker {
-    padding: 5px 12px;
     gap: 2px;
-  }
-  .deck-speaker textarea {
-    min-height: 26px;
-    height: 26px;
-  }
-  .deck-foot {
-    font-size: 11px;
-    padding: 3px 10px;
   }
   .deck-foot span:nth-child(2) {
     display: none;

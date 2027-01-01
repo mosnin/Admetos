@@ -223,7 +223,7 @@ export function Slideshow({ deck, initial, close }: { deck: Deck; initial: numbe
       title="Present slides"
       initialFocus={stage}
       closeButton={false}
-      className="deck-screen"
+      size="lg"
       onOpenChange={(shown) => { if (!shown) exit(); }}
       onKeyDown={(e) => {
         if (e.target instanceof HTMLButtonElement && [" ", "Enter"].includes(e.key)) return;

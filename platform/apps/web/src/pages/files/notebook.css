@@ -5,7 +5,6 @@
 }
 .files-notebook .files-notebook-controls {
   gap: 9px;
-  padding: 7px 14px;
   justify-content: flex-start;
   max-height: 40%;
   overflow: auto;
@@ -13,16 +12,10 @@
 .files-notebook .files-notebook-controls input {
   flex: 0 1 250px;
   min-width: 0;
-  width: auto;
-  height: 34px;
-  font-size: 14px;
 }
 .files-notebook .files-notebook-controls select {
-  min-height: 34px;
-  width: auto;
   min-width: 128px;
   max-width: 100%;
-  font-size: 13px;
 }
 .files-notebook-page {
   margin-left: auto;
@@ -37,39 +30,16 @@
   gap: 16px;
   overflow-wrap: anywhere;
 }
-.files-notebook-note {
-  color: var(--file-muted);
-  font-size: 13px;
-}
-.files-notebook-note strong {
-  font-size: 16px;
-  color: var(--foreground);
-}
 .files-notebook-note p {
   margin: 3px 0 0;
 }
 .files-notebook-cell {
-  background: var(--file-paper);
-  border: var(--file-hair);
-  border-radius: 14px;
   min-width: 0;
   overflow: hidden;
 }
 .files-cell-label {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  color: var(--file-muted);
-  font-size: 12px;
-  padding: 11px 16px;
-  border-bottom: var(--file-hair);
-}
-.files-cell-label strong {
-  color: var(--foreground);
-}
-.files-cell-label .files-link {
-  margin-left: auto;
 }
 .files-cell-notes.files-paper {
   box-shadow: none;
@@ -84,7 +54,6 @@
 }
 .files-cell-source.files-text,
 .files-cell-data pre {
-  font: 13px/1.65 var(--file-code);
   padding: 14px 16px;
   margin: 0;
   max-height: 52vh;
@@ -92,43 +61,22 @@
   overflow: auto;
   overflow-wrap: anywhere;
 }
-.files-notebook-cell[data-type="code"] .files-cell-source {
-  background: var(--file-tint);
-}
-.files-cell-results {
-  padding: 12px 16px;
-  border-top: var(--file-hair);
-  font-size: 13px;
-}
 .files-cell-data {
   display: grid;
   gap: 8px;
   margin: 10px 0 2px;
 }
 .files-cell-data pre {
-  padding: 3px 0;
   min-width: 0;
-}
-.files-cell-data pre[data-error="true"] {
-  padding-inline-start: 10px;
-  border-inline-start: 3px solid var(--destructive);
 }
 .files-cell-data img {
   max-height: min(580px, 60vh);
   object-fit: contain;
   max-width: 100%;
 }
-.files-cell-omitted {
-  color: var(--file-muted);
-}
-.files-notebook :is(.files-cell-source, .files-reader-body):focus-visible {
-  outline: 2px solid var(--file-brand);
-  outline-offset: -3px;
-}
 @container (max-width:600px) {
   .files-notebook .files-notebook-controls {
     gap: 6px;
-    padding: 6px 10px;
   }
   .files-notebook .files-notebook-controls input {
     flex: 1 1 100px;
@@ -137,12 +85,6 @@
     width: calc(100% - 20px);
     margin: 14px auto;
     gap: 12px;
-  }
-  .files-cell-source.files-text,
-  .files-cell-label,
-  .files-cell-results,
-  .files-cell-notes.files-paper {
-    padding: 11px;
   }
   .files-notebook-page {
     gap: 6px;

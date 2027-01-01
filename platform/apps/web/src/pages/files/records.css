@@ -5,10 +5,6 @@
   gap: 10px;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 13px;
-}
-.files-records {
-  padding-block: 5px;
 }
 .files-record-actions,
 .files-record-toggle,
@@ -17,19 +13,9 @@
 .files-record-list footer {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.files-record-toggle,
-.files-record-list header,
-.files-record-list li a {
-  justify-content: space-between;
 }
 .files-record-toggle {
   width: 100%;
-  font-size: 14px;
-  font-weight: 550;
-  text-align: left;
   min-height: 36px;
 }
 .files-record-actions:empty,
@@ -37,116 +23,55 @@
   display: none;
 }
 .files-record-row {
-  border-top: 1px solid var(--border);
-  padding-block: 12px;
   gap: 6px;
-}
-.files-record-row[data-focus="true"] {
-  padding: 10px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--primary) 4.5%, transparent);
-  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
 }
 .files-records p,
 .files-records small,
 .files-record-form small,
 .files-record-list small,
 .files-record-list p {
-  font-size: 12px;
-  color: var(--muted-foreground);
   display: block;
-  line-height: 1.5;
 }
 .files-record-form {
-  font-size: 14px;
   gap: 14px;
 }
 .files-record-form label:not(:has(input[type="checkbox"])) {
   display: grid;
-  gap: 5px;
-  font-weight: 515;
-}
-.files-record-form textarea {
-  padding: 8px;
-  height: auto;
 }
 .files-record-form label:has(input[type="checkbox"]) {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  cursor: pointer;
 }
 .files-record-form input[type="checkbox"] {
   flex: none;
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-  accent-color: var(--primary);
-}
-.files-record-form p {
-  font-size: 13px;
-  color: var(--muted-foreground);
-  line-height: 1.5;
 }
 .files-record-roster {
   max-height: 175px;
   overflow-y: auto;
 }
-.files-record-roster label {
-  padding: 7px 5px;
-  border-radius: 9px;
-}
-.files-record-roster label:hover {
-  background: var(--muted);
-}
-.files-record-roster label:has(input:checked) {
-  background: color-mix(in srgb, var(--primary) 7%, transparent);
-}
 .files-record-row blockquote {
   white-space: pre-wrap;
-  border-left: 2px solid color-mix(in srgb, var(--primary) 45%, transparent);
-  padding-left: 10px;
   margin: 5px 0;
 }
 .files-record-row summary,
 .files-record-form summary {
-  color: var(--primary);
-  font-weight: 520;
   cursor: pointer;
 }
 .files-record-row details p {
   margin-block: 8px;
 }
-.files-records [role="status"] {
-  color: var(--primary);
-}
-.files-record-form [role="alert"],
-.files-records [role="alert"] {
-  color: var(--destructive);
-}
 .files-record-list {
   margin: 12px 0 18px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 15px 16px;
-  font-size: 13px;
 }
 .files-record-list h3 {
-  font-size: 15px;
-  font-weight: 560;
   margin-right: auto;
 }
 .files-record-list select {
   max-width: 190px;
-  font-size: 13px;
 }
 .files-record-list ul,
 .files-record-list p {
   margin-top: 12px;
-}
-.files-record-list li a {
-  padding: 12px 0;
-  border-top: 1px solid var(--border);
 }
 .files-record-list li div {
   min-width: 0;
@@ -158,17 +83,6 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.files-record-list li b {
-  font-size: 14px;
-  font-weight: 535;
-}
-.files-record-list li a:hover b {
-  text-decoration: underline;
-}
-.files-record-list time {
-  font-size: 12px;
-  color: var(--primary);
 }
 .files-record-list footer {
   margin-top: 10px;

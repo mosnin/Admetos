@@ -1,7 +1,3 @@
-.files-top .files-search {
-  position: relative;
-  min-width: 0;
-}
 .files-completion {
   position: absolute;
   z-index: 15;
@@ -9,87 +5,27 @@
   right: 0;
   top: calc(100% + 6px);
   margin: 0;
-  background: var(--file-paper);
-  border: var(--file-hair);
-  border-radius: 16px;
-  box-shadow: 0 8px 22px #0e16311c;
-  list-style: none;
-  padding: 6px;
   max-height: 42dvh;
   overflow: auto;
   scrollbar-width: thin;
 }
 .files-completion [role="option"] {
-  cursor: pointer;
-  border-radius: 11px;
-  font-size: 13px;
   display: flex;
   align-items: center;
-  padding: 10px 13px;
-  gap: 12px;
-  min-height: 42px;
-}
-.files-completion [role="option"]:is(:hover, [aria-selected="true"]) {
-  background-color: var(--file-tint);
 }
 .files-completion [role="option"] > b {
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
-  font-weight: 530;
-  color: var(--foreground);
 }
 .files-completion [role="option"] > :is(span, svg) {
   flex: none;
 }
 .files-correction {
-  font-size: 14px;
   margin: 12px 0 4px;
-  color: var(--file-muted);
-}
-.files-correction button {
-  font-weight: 600;
-}
-@media (prefers-reduced-motion: reduce) {
-  .files-browser,
-  .files-browser * {
-    transition-property: none;
-  }
-}
-.files-match .files-reason {
-  color: var(--file-brand);
-  font-weight: 540;
-}
-.files-match mark {
-  color:var(--foreground);
-  background:color-mix(in srgb,#ffce54 32%,transparent);
-  border-radius:2px;
-  font-weight:600;
-}
-.files-match[data-located=true] .files-reason { display:inline;white-space:normal; }
-.files-match[data-located=true] {
-  white-space:normal;
-  display:-webkit-box;
-  -webkit-line-clamp:2;
-  -webkit-box-orient:vertical;
-  overflow-wrap:anywhere;
-  line-height:1.45;
-  padding-bottom:0;
-}
-.files-name-wrap:has(.files-match[data-located=true]) {padding-block:7px;}
-@media (max-width: 550px) {
-  .files-completion [role="option"] {
-    gap: 6px;
-    padding: 9px;
-  }
-}
-.files-search-sharing {
-  border-block: 1px solid var(--border);
-  padding-block: 10px;
 }
 .files-search-sharing summary {
   cursor: pointer;
-  font-weight: 550;
 }
 .files-search-sharing > div {
   margin-top: 10px;
@@ -100,13 +36,9 @@
 .files-search-sharing > div label {
   min-width: 0;
   display: grid;
-  gap: 6px;
 }
 .files-search-sharing p {
-  font-size: 12px;
-  color: var(--muted-foreground);
   align-self: center;
-  line-height: 1.45;
 }
 
 .files-page .files-trash-search {
@@ -115,8 +47,4 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 14px;
-}
-.files-trash-search .files-link {
-  flex-shrink: 0;
-  min-height: 32px;
 }

@@ -12,7 +12,7 @@ import { chunk } from "./lib/chunk";
 import { useResource } from "./lib/data";
 import { destinationFor, safeReturnPath } from "./lib/links";
 import { InteractionSounds } from "../.apollo/build/controls";
-import { Shell, useShell } from "./shell";
+import { Shell } from "./shell";
 import { OfflineProvider } from "./components/offline-provider";
 import { FileTransferProvider } from "./components/file-transfers";
 import { GroupSkeleton } from "./components/group-list";

@@ -29,8 +29,6 @@ export function SearchDialog({ open, onClose, ...props }: SearchProps) {
       open={open}
       closeButton={false}
       onOpenChange={(show) => { if (!show) onClose(); }}
-      className="admetos-dialog apollo-bare workspace-search"
-      width={560}
     >
       {open && <WorkspaceCommands {...props} onClose={onClose} />}
     </Dialog>

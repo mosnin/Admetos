@@ -1,25 +1,15 @@
 .files-many .files-many-intro {
-  color: var(--foreground);
-  font-size: 14px;
   margin-bottom: 4px;
-}
-.files-many-intro:focus {
-  outline: none;
 }
 .files-many .files-many-input,
 .files-many-settings,
 .files-many-list,
 .files-many-summary {
   display: grid;
-  gap: 10px;
   min-width: 0;
 }
 .files-many-settings {
   gap: 14px;
-}
-.files-many-settings textarea {
-  resize: vertical;
-  min-height: 68px;
 }
 .files-many-count,
 .files-many-name,
@@ -38,34 +28,17 @@
   justify-content: space-between;
   flex-wrap: wrap;
 }
-.files-many-count > strong {
-  font-size: 13px;
-}
 .files-many-list li {
-  border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(170px, 44%);
   gap: 12px;
   align-items: center;
-  padding: 11px 0;
-}
-.files-many-list li:last-of-type {
-  border-bottom: 1px solid var(--border);
 }
 .files-many-list small {
   display: block;
-  color: var(--muted-foreground);
-  font-size: 12px;
 }
 .files-many-list select {
-  min-height: 36px;
-  width: fit-content;
   max-width: 100%;
-  padding: 6px 10px;
-  font-size: 13px;
-}
-.files-many-list li[data-changed="true"] .files-many-rights strong {
-  color: var(--file-brand, var(--primary));
 }
 .files-many-controls {
   justify-content: flex-end;
@@ -73,19 +46,8 @@
 }
 .files-many-controls button {
   display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  cursor: pointer;
-}
-.files-many-controls button:is(:focus-visible, :hover) {
-  background: var(--muted);
 }
 .files-many-summary {
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--muted) 65%, transparent);
   gap: 4px;
 }
 .files-many-summary blockquote {
@@ -101,23 +63,10 @@
   .files-many-controls {
     justify-content: space-between;
   }
-  .files-many-controls button {
-    width: 40px;
-    height: 40px;
-  }
-  .files-many-list select {
-    min-height: 40px;
-  }
   .files-many .files-person-finder > div {
     flex-wrap: wrap;
   }
-  .files-many .files-person-finder > div > input {
-    flex-basis: 100%;
-  }
   .files-many .files-person-finder > div > button {
     max-width: 100%;
-  }
-  .files-many-rights {
-    padding-inline-start: 43px;
   }
 }

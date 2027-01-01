@@ -1,19 +1,13 @@
 .files-proposed-access {
   display: block;
-  font-weight: 560;
   margin-top: 2px;
 }
 .files-permission-tree {
-  font-size: 12px;
-  line-height: 1.5;
   margin-top: 5px;
   overflow-wrap: anywhere;
-  text-align: left;
 }
 .files-permission-tree summary {
   cursor: pointer;
-  color: var(--primary);
-  font-weight: 520;
 }
 .files-permission-tree ul {
   margin-top: 6px;
@@ -22,16 +16,12 @@
 }
 .files-permission-tree li {
   margin: 5px 0;
-  padding: 3px 10px;
-  border-inline-start: 2px solid color-mix(in srgb, var(--primary) 30%, transparent);
 }
 .files-permission-tree li b {
   display: inline;
-  font-weight: 560;
 }
 .files-permission-tree li span {
   display: block;
-  color: var(--muted-foreground);
 }
 .files-permission-tree a span {
   display: inline-flex;
@@ -47,7 +37,6 @@
 }
 .files-person-finder > div > button {
   max-width: 46%;
-  font-size: 13px;
 }
 .files-person-finder ul {
   max-height: 200px;
@@ -57,32 +46,20 @@
 .files-person-finder h4,
 .files-person-finder small {
   display: block;
-  font-size: 12px;
-  color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
 .files-person-finder h4 {
   margin: 12px 6px 4px;
-  font-weight: 530;
 }
 .files-person-finder > small {
   margin-top: 5px;
 }
 .files-person-finder li {
-  border-radius: 12px;
-  padding: 8px;
   display: flex;
   gap: 9px;
   align-items: center;
   cursor: pointer;
   overflow-wrap: anywhere;
-}
-.files-person-finder li:is(:hover, [aria-selected="true"]) {
-  background: color-mix(in srgb, var(--primary) 7%, transparent);
-}
-.files-person-finder strong {
-  font-size: 13px;
-  font-weight: 580;
 }
 
 .files-expiration {
@@ -90,26 +67,16 @@
   width: 100%;
   display: grid;
   gap: 6px;
-  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .files-expiration > label {
   display: grid;
   min-width: 0;
-  gap: 5px;
 }
 .files-expiration input,
 .files-expiration select {
   min-width: 0;
   max-width: 100%;
-  width: 100%;
-}
-.files-expiration button {
-  justify-self: start;
-  font-size: 12px;
-}
-.files-expiration [role="alert"] {
-  color: var(--destructive);
 }
 .files-grant .files-change .files-expiration {
   flex: 2 1 215px;
@@ -117,9 +84,7 @@
 }
 .files-expiry-outcome {
   display: block;
-  font-size: 12px;
   margin-top: 4px;
-  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 @media (max-width: 470px) {
@@ -134,32 +99,6 @@
     flex-basis: 100%;
   }
 }
-
-/* Keep the decision and the file name within reach as sources expand. */
-.admetos-dialog > div:has(> .files-share) {
-  display: flex;
-  flex-direction: column;
-  max-height: 90vh;
-  max-height: min(90dvh, 950px);
-}
-.admetos-dialog > div:has(> .files-share) > :not(.files-share),
 .files-share > * {
   flex: none;
-}
-.admetos-dialog > div > .files-share {
-  min-height: 0;
-  min-width: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scroll-padding-block: 10px;
-  padding: 5px;
-  margin: -5px;
-}
-@media (max-height: 490px) {
-  .admetos-dialog > div:has(> .files-share) > :first-child {
-    margin-bottom: 10px;
-  }
-  .admetos-dialog > div:has(> .files-share) > :last-child {
-    margin-top: 12px;
-  }
 }

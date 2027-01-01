@@ -10,8 +10,8 @@ import { Discussion, PresenceStack } from "../../components/collab";
 import { Menu } from "../../components/data";
 import { Load } from "../../components/load";
 import { Button, IconButton, Modal } from "../../components/ui";
-import { ChevronLeft, ChevronRight, X as Dismiss } from "@orbit/core/icons";
-import { FileArt } from "../../components/file-art";
+import { ChevronLeft, ChevronRight } from "@orbit/core/icons";
+import { WorkspaceButton } from "../../../.apollo/build/controls";
 import { useClient } from "../../lib/data";
 import { useReaderSource } from "./reader-source";
 import { photos, type Reel } from "./photo-model";
@@ -86,7 +86,7 @@ export function Viewer(props: Props) {
   const launch = useRef<HTMLButtonElement>(null);
   const stop = () => {
     present(undefined);
-    requestAnimationFrame(() => (launch.current ?? document.querySelector<HTMLElement>(".files-viewer .files-window-head button"))?.focus());
+    requestAnimationFrame(() => (launch.current ?? document.querySelector<HTMLElement>(".files-viewer .files-head-actions button"))?.focus());
   };
   const [pending, setPending] = useState(false);
   const [version, setVersion] = useState<string | undefined>(props.initialVersion);
@@ -122,7 +122,24 @@ export function Viewer(props: Props) {
     }
   }, [resource.status, resource.error, resource.data, historical, missing, id, client]);
   return (
-    <FilesWindow title={position ? title + ", " + position : title} onClose={() => !pending && onClose()}>
+    <FilesWindow title={title} closeLabel="Close preview" footer={(position || reel) ? <>
+
+            {position && <>
+              <IconButton icon={ChevronLeft} disabled={!previous || pending} label="Previous file" onClick={() => previous && onStep(previous)} />
+              <span className="tabular" aria-live="polite">{position}</span>
+              <IconButton icon={ChevronRight} disabled={!next || pending} label="Next file" onClick={() => next && onStep(next)} />
+            </>}
+            {reel && (
+              <Button variant="secondary" type="button" ref={launch} disabled={pending}
+                aria-label={reel.images.length>1?"Start slideshow":"Expand photo"}
+                title={reel.images.length>1?"Play the photos in this view":"View photo"}
+                onClick={()=>present(reel)}>
+                <SymbolIcon name={reel.images.length>1?"play":"expand"} size={16}/>
+                {reel.images.length>1?"Slideshow":"Expand"}
+              </Button>
+            )}
+
+</> : undefined} onClose={() => !pending && onClose()}>
       <div
         className="files-viewer"
         data-no-copy={denied.includes("copy")}
@@ -145,14 +162,11 @@ export function Viewer(props: Props) {
           }
         }}
       >
-        <header className="files-window-head">
-          <IconButton icon={Dismiss} label="Close preview" onClick={onClose} title="Close (Esc)" disabled={pending} />
-          {!resource.error && resource.data && <FileArt name={title} size={26} />}
-          <h2 title={resource.error ? undefined : title}>{title}</h2>
+        <header className="files-head-actions">
           {resource.data && !resource.error && !missing && (
             <>
               {!resource.data.external && <PresenceStack subject={{ kind: "file", id, title: resource.data.item.name }} />}
-              <div className="files-head-actions">
+              <>
                 {!denied.includes("apps") && !resource.data.external && !historical && props.choose && resource.data.item.versionId && (
                   <Button size="sm" variant="primary" onClick={() => props.choose?.(resource.data!.item)}>
                     Choose file
@@ -197,8 +211,7 @@ export function Viewer(props: Props) {
                     </IconAction>
                   )}
                 {viewer && !resource.data.external && (
-                  <a
-                    className="files-link"
+                  <WorkspaceButton variant="ghost" asChild><a
                     aria-label="Open in new tab"
                     title="Open in new tab"
                     target="_blank"
@@ -206,7 +219,7 @@ export function Viewer(props: Props) {
                     href={linkPath({ id, workspace: viewer.workspace.id, version: version ?? resource.data.item.versionId })}
                   >
                     <JigExternalLink aria-hidden size={17} />
-                  </a>
+                  </a></WorkspaceButton>
                 )}
                 {!resource.data.external && !historical && allowed(resource.data.item,"share") && (
                   <Button size="sm" onClick={() => props.onShare(resource.data!.item)}>
@@ -217,19 +230,18 @@ export function Viewer(props: Props) {
                   <PrintPreview item={resource.data.item} />
                 )}
                 {!protectedFile && (
-                  <a
-                    className="files-link"
+                  <WorkspaceButton variant="secondary" size="sm" asChild><a
                     aria-label={historical ? "Download v" + historical.version : "Download"}
                     download={resource.data.item.name}
                     href={client.driveContentUrl(id, { version: historical?.id ?? resource.data.item.versionId, download: true })}
                   >
                     <span aria-hidden="true">{historical ? "Download v" + historical.version : "Download"}</span>
-                  </a>
+                  </a></WorkspaceButton>
                 )}
                 <Button size="sm" variant={details ? "primary" : "secondary"} aria-pressed={details} onClick={() => setDetails(!details)}>
                   Details
                 </Button>
-              </div>
+              </>
             </>
           )}
         </header>
@@ -265,24 +277,6 @@ export function Viewer(props: Props) {
               />
             )}
           </Load>
-        )}
-        {(position || reel) && (
-          <div className="files-gallery">
-            {position && <>
-              <IconButton icon={ChevronLeft} disabled={!previous || pending} label="Previous file" onClick={() => previous && onStep(previous)} />
-              <span className="tabular" aria-live="polite">{position}</span>
-              <IconButton icon={ChevronRight} disabled={!next || pending} label="Next file" onClick={() => next && onStep(next)} />
-            </>}
-            {reel && (
-              <RowAction type="button" ref={launch} className="files-start-show" disabled={pending}
-                aria-label={reel.images.length>1?"Start slideshow":"Expand photo"}
-                title={reel.images.length>1?"Play the photos in this view":"View photo"}
-                onClick={()=>present(reel)}>
-                <SymbolIcon name={reel.images.length>1?"play":"expand"} size={16}/>
-                {reel.images.length>1?"Slideshow":"Expand"}
-              </RowAction>
-            )}
-          </div>
         )}
       </div>
       {show && <Suspense fallback={<p role="status">Opening photos…</p>}>

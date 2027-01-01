@@ -1,9 +1,6 @@
-import { InlineAction } from "../../components/actions";
-import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
-import { useState } from "react";
+import {useState} from "react";
 import type { FilesAppearance, FilesColumn, FilesSettings } from "@admetos/contracts";
-import { Button, CheckField, Modal, Select } from "../../components/ui";
-import "./appearance.css";
+import {Dialog, Select, WorkspaceButton, Switch} from "../../../.apollo/build/controls";
 
 export const defaultAppearance: FilesAppearance = {
   mixed: false,
@@ -33,91 +30,22 @@ export function position(columns: Choice[], i: number, value: Choice) {
 type Props = { settings: FilesSettings; save: (patch: Partial<FilesSettings>) => void; close: () => void; workspace: string };
 export function AppearanceDialog({ settings, save, close, workspace }: Props) {
   const current = settings.appearance ?? defaultAppearance;
-  const [density, space] = useState(settings.density);
-  const [columns, setColumns] = useState(() => positions(current.columns));
-  const [iconsOnly, icons] = useState(current.iconsOnly);
-  const [mixed, mix] = useState(current.mixed);
-  const apply = () => {
-    save({ density, appearance: { iconsOnly, mixed, columns: columns.filter((key): key is FilesColumn => !!key) } });
+  const [columns,setColumns]=useState(()=>positions(current.columns));
+  const [mixed,mix]=useState(current.mixed);
+  const apply=()=>{
+    save({appearance:{...current,mixed,columns:columns.filter((key):key is FilesColumn=>!!key)}});
     close();
   };
-  const reset = () => {
-    space("comfortable");
-    setColumns(positions(defaultAppearance.columns));
-    icons(false);
-    mix(false);
-  };
-  return (
-    <Modal
-      open
-      title="View options"
-      onClose={close}
-      footer={
-        <>
-          <Button onClick={close}>Cancel</Button>
-          <Button variant="primary" onClick={apply}>
-            Apply
-          </Button>
-        </>
-      }
-    >
-      <div className="files-appearance">
-        <div className="files-options-scope">
-          <span>
-            Only you in <bdi>{workspace}</bdi>
-          </span>
-          <InlineAction className="files-link" onClick={reset}>
-            Reset to defaults
-          </InlineAction>
-        </div>
-        <fieldset>
-          <legend>Spacing</legend>
-          <RadioGroup aria-label="Spacing" className="files-spacing" name="spacing" value={density} onValueChange={v => space(v as typeof density)}>
-            {(["compact", "comfortable", "spacious"] as const).map((key) => (
-              <label key={key} data-spacing={key}>
-                <RadioGroupItem value={key} aria-label={key} />
-                <span aria-hidden>
-                  <i />
-                  <i />
-                  <i />
-                </span>
-                {key[0]!.toUpperCase() + key.slice(1)}
-              </label>
-            ))}
-          </RadioGroup>
-        </fieldset>
-        <fieldset>
-          <legend>List columns</legend>
-          <div className="files-column-choices">
-            {columns.map((value, index) => (
-              <label key={index}>
-                <span>{["First", "Second", "Third"][index]}</span>
-                <Select
-                  aria-label={["First", "Second", "Third"][index] + " column after Name"}
-                  value={value}
-                  onValueChange={(nextValue) => setColumns(position(columns, index, nextValue as Choice))}
-                >
-                  <option value="">None</option>
-                  {Object.entries(labels).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            ))}
-          </div>
-          <p>Name stays first. On narrow screens, the leftmost columns take priority.</p>
-        </fieldset>
-        <div className="files-view-switches">
-          <CheckField checked={!mixed} onChange={(e) => mix(!e.target.checked)} label={<><span>
-              Show folders first<small>Turn off to sort folders and files together.</small>
-            </span></>} />
-          <CheckField checked={!iconsOnly} onChange={(e) => icons(!e.target.checked)} label={<><span>
-              Show content previews<small>Thumbnails, text samples and search excerpts while browsing.</small>
-            </span></>} />
-        </div>
-      </div>
-    </Modal>
-  );
+  return <Dialog open size="sm" title="View options" description={`Choose the columns shown after Name in ${workspace}.`}
+    onOpenChange={open=>{if(!open)close();}}
+    footer={<>
+      <WorkspaceButton variant="ghost" onClick={()=>{mix(false);setColumns(positions(defaultAppearance.columns));}}>Reset</WorkspaceButton>
+      <WorkspaceButton variant="secondary" onClick={close}>Cancel</WorkspaceButton>
+      <WorkspaceButton onClick={apply}>Apply</WorkspaceButton>
+    </>}>
+    {columns.map((value,i)=><Select key={i} value={value} label={["First column","Second column","Third column"][i]}
+      options={[{value:"",label:"None"},...Object.entries(labels).map(([value,label])=>({value,label}))]}
+      onChange={next=>setColumns(position(columns,i,next as Choice))}/>)}
+    <Switch label="Show folders first" checked={!mixed} onChange={event=>mix(!event.target.checked)}/>
+  </Dialog>;
 }

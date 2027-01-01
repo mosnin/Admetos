@@ -1,5 +1,4 @@
-import { RowAction } from "./actions";
-import { ChevronDown, ChevronUp } from "../../.apollo/build/controls";
+import { ChevronDown, ChevronUp, Popover, WorkspaceButton } from "../../.apollo/build/controls";
 import { FileArt, FolderArt } from "./file-art";
 import { createViewChoices, FilesViewChoices } from "./file-preferences";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -494,12 +493,11 @@ function Meter({ row }: { row: Progress }) {
     return () => clearTimeout(timer);
   }, [sending]);
   const through = Math.max(sent, sending?.bytes ?? 0);
-  const speed = sending && expired !== sending.at && performance.now() - sending.at < 15000 ? sending.rate : 0;
+  const speed = sending && expired !== sending.at ? sending.rate : 0;
   const held = displayBytes(sent) + " of " + displayBytes(size) + " confirmed";
   return (
     <>
       <div className="files-transfer-line" title={held}>
-        <span aria-hidden style={{ width: (100 * through) / Math.max(1, size) + "%" }} />
         <progress aria-label={name} aria-valuetext={held} value={sent} max={Math.max(1, size)} />
       </div>
       <small className="files-transfer-speed">
@@ -610,17 +608,8 @@ function Uploads({ queue }: { queue: TransferQueue }) {
   const rows = [...u.rows].sort((a, b) => order[a.state] - order[b.state]);
   return (
     <aside className="files-transfers" aria-label="Uploads">
-      {u.warning && (
-        <div className="files-transfer-heading">
-          <span role="alert">{u.warning}</span>
-          <Button size="sm" onClick={() => queue.clearWarning()}>
-            Dismiss
-          </Button>
-        </div>
-      )}
-      {!!u.rows.length && (
-        <div className="files-transfer-heading">
-          <RowAction type="button" onClick={() => queue.toggle()} aria-expanded={u.open}>
+      <WorkspaceButton type="button" variant="secondary" onClick={() => queue.toggle()} aria-expanded={u.open}>
+          {!u.rows.length ? "Uploads" :
             <span role="status">
               {held === u.rows.length
                 ? held === 1 ? "Safety check needed" : held + " safety checks needed"
@@ -630,16 +619,24 @@ function Uploads({ queue }: { queue: TransferQueue }) {
               {failed > 0 ? " · " + failed + " failed" : ""}
               {held > 0 && held < u.rows.length ? " · " + held + " awaiting a check" : ""}
               {waiting > 0 ? " · Offline" : ""}
-            </span>
-            {u.open ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-          </RowAction>
+            </span>}
+            {u.open ? <ChevronDown/> : <ChevronUp/>}
+          </WorkspaceButton>
+          <Popover open={u.open} focusOnOpen={false} align="end" side="top" title="Uploads" onClose={()=>{if(queue.snapshot().open)queue.toggle();}}>
+      {u.warning && (
+        <div className="files-transfer-heading">
+          <span role="alert">{u.warning}</span>
+          <Button size="sm" onClick={() => queue.clearWarning()}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+
           {done > 0 && (
             <Button size="sm" variant="ghost" onClick={() => queue.clear()}>
               Clear
             </Button>
           )}
-        </div>
-      )}
       {u.open && <BatchActions queue={queue} items={u.rows} />}
       {u.open && !!u.rows.length && (
         <ul>
@@ -717,6 +714,7 @@ function Uploads({ queue }: { queue: TransferQueue }) {
           )}
         </ul>
       )}
+      </Popover>
     </aside>
   );
 }

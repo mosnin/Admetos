@@ -1,106 +1,35 @@
 .files-verify {
   display: grid;
   gap: 15px;
-  font-size: 14px;
   min-width: 0;
-  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .files-verify p {
-  color: var(--muted-foreground);
-  font-size: 13px;
   margin-top: 3px;
-}
-.files-verify strong {
-  font-weight: 550;
-}
-.files-verify section,
-.files-checksum {
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
-}
-.files-verify button {
-  margin-top: 10px;
 }
 .files-progress-choice {
   margin-top: 8px;
-  font-size: 13px;
 }
 .files-progress-choice summary {
-  padding-block: 5px;
-  font-weight: 550;
   cursor: pointer;
-}
-.files-progress-choice summary:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-.files-progress-choice[open],
-div.files-progress-choice {
-  padding: 6px 12px 10px;
-  border-radius: 10px;
-  background: var(--muted);
-}
-.files-progress-choice[open] p,
-div.files-progress-choice p {
-  color: var(--foreground);
 }
 .files-verify code {
   display: block;
   margin-top: 7px;
-  border-radius: 8px;
-  padding: 8px 10px;
-  background: var(--muted);
-  font:
-    12px/1.6 ui-monospace,
-    monospace;
   user-select: all;
-}
-.files-verify [data-outcome] {
-  padding: 9px 12px;
-  border-radius: 9px;
-  background: var(--muted);
-}
-.files-verify [data-outcome="match"] {
-  border-left: 3px solid var(--primary);
-}
-.files-verify [role="alert"] {
-  color: var(--destructive);
 }
 .files-verify progress {
   width: 100%;
   height: 6px;
-  accent-color: var(--primary);
 }
 .files-checksum span {
   display: block;
   margin-top: 6px;
-  font-size: 13px;
 }
 
 .files-verify-left {
   white-space: nowrap;
 }
-.files-verify [tabindex="-1"]:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 3px;
-}
 .files-verify progress {
-  appearance: none;
-  border: 0;
-  border-radius: 4px;
-  background-color: var(--muted);
   overflow: hidden;
-}
-.files-verify progress::-webkit-progress-bar {
-  background-color: var(--muted);
-}
-.files-verify progress::-webkit-progress-value {
-  background-color: var(--primary);
-}
-.files-verify progress::-moz-progress-bar {
-  background-color: var(--primary);
-}
-@media (forced-colors: active) {
-  .files-verify progress { appearance: auto; }
 }

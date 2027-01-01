@@ -1,52 +1,9 @@
 .files-guide {
-  text-align: start;
   display: grid;
   gap: 14px;
-  font-size: 13px;
-  line-height: 1.55;
 }
-.files-guide p,
-.files-type-list summary span,
-.files-type-list dt {
-  color: var(--muted-foreground);
-}
-.files-type-list {
-  max-height: min(370px, 42dvh);
-  overflow: auto;
-  border-block: 1px solid var(--border);
-  overscroll-behavior: contain;
-}
-.files-type-list details + details {
-  border-top: 1px solid var(--border);
-}
-.files-type-list summary,
 .files-issues summary {
-  padding: 10px 1px;
   cursor: pointer;
-  outline-offset: -2px;
-}
-.files-type-list summary strong {
-  display: inline-block;
-  min-width: 150px;
-  font-weight: 550;
-}
-.files-type-list summary span {
-  font-size: 12px;
-}
-.files-type-list details[open] summary strong {
-  color: var(--primary);
-}
-.files-type-list dl {
-  display: grid;
-  grid-template-columns: 68px minmax(0, 1fr);
-  gap: 6px;
-  padding: 0 20px 14px;
-}
-.files-type-list p {
-  padding: 12px 0;
-}
-.files-issues summary {
-  font-weight: 550;
 }
 .files-issues ul {
   margin: 8px 0;
@@ -61,23 +18,5 @@
 .files-before-upload {
   display: grid;
   gap: 5px;
-  border-left: 2px solid var(--border);
-  padding-left: 12px;
   overflow-wrap: anywhere;
-}
-.files-before-upload small {
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-@media (max-width: 540px) {
-  .files-type-list summary span {
-    display: block;
-    margin-left: 16px;
-  }
-  .files-type-list dl {
-    padding-inline: 16px 8px;
-  }
-  .files-type-list {
-    max-height: 36dvh;
-  }
 }

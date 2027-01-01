@@ -1,8 +1,4 @@
 .file-digest {
-  border-radius: 16px;
-  border: 1px solid var(--border);
-  font-size: 13px;
-  padding: 14px 16px;
   margin: 10px 12px 16px;
 }
 .file-digest header,
@@ -13,42 +9,16 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.file-digest strong {
-  font-size: 15px;
-  font-weight: 570;
-}
-.file-digest header span,
-.file-digest footer a {
-  color: var(--primary);
-  font-weight: 520;
-}
 .file-digest ul {
   margin: 10px 0 12px;
 }
-.file-digest li {
-  border-top: 1px solid var(--border);
-}
 .file-digest li a {
   display: block;
-  padding: 9px 0;
   overflow-wrap: anywhere;
-}
-.file-digest li a:hover b,
-.file-digest footer a:hover {
-  text-decoration: underline;
 }
 .file-digest li b,
 .file-digest li span {
   display: block;
-}
-.file-digest li b {
-  font-weight: 530;
-}
-.file-digest li span,
-.file-digest p {
-  color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 1.5;
 }
 .file-digest p {
   margin: 5px 0 0;
@@ -56,39 +26,21 @@
 .file-digest-options {
   display: grid;
   gap: 16px;
-  font-size: 14px;
 }
 .file-digest-options fieldset {
-  border-top: 1px solid var(--border);
-  padding: 10px 0 0;
   display: grid;
   gap: 10px;
-}
-.file-digest-options p {
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--muted-foreground);
 }
 .file-digest-options label:has(input) {
   display: flex;
   align-items: center;
-  gap: 9px;
-  cursor: pointer;
-}
-.file-digest-options input {
-  accent-color: var(--primary);
-  width: 16px;
-  height: 16px;
 }
 .file-digest-options label:has(select) {
   display: grid;
-  gap: 6px;
   min-width: 0;
 }
 .file-digest-options select {
-  width: 100%;
   max-width: 100%;
-  font-size: 14px;
   text-overflow: ellipsis;
 }
 .file-digest-pair {
@@ -97,24 +49,11 @@
   gap: 14px;
   min-width: 0;
 }
-.file-digest-options [role="alert"],
-.file-digest [role="alert"] {
-  color: var(--destructive);
-}
-.files-device-alerts {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px 14px;
-}
 .files-device-alerts summary {
   cursor: pointer;
-  font-weight: 530;
 }
 .files-device-alerts > div {
   display: grid;
   gap: 10px;
   margin-top: 10px;
-}
-.files-device-alerts fieldset {
-  padding-top: 10px;
 }

@@ -1,13 +1,7 @@
 .files-delivery summary {
-  font-size: 13px;
-  color: var(--primary);
   cursor: pointer;
-  font-weight: 510;
 }
 .files-delivery .files-rules {
-  padding: 13px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
   margin-top: 10px;
 }
 .files-rules,
@@ -15,68 +9,34 @@
 .files-rules > label:not(.files-review-tools),
 .files-rules article {
   display: grid;
-  gap: 13px;
   min-width: 0;
-  font-size: 13px;
-  line-height: 1.55;
   overflow-wrap: anywhere;
-}
-.files-rules p,
-.files-rules small {
-  color: var(--muted-foreground);
-  font-size: 12.5px;
-}
-.files-rules p[role="alert"] {
-  color: var(--destructive);
-}
-.files-rules p[role="status"] {
-  color: var(--foreground);
 }
 .files-rule-actions {
   grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: 8px;
 }
-.files-rules > label:not(.files-review-tools),
-.files-rules article {
-  gap: 4px;
-}
 .files-rule-actions legend {
   margin-bottom: 9px;
-  font-weight: 550;
-}
-.files-rules article {
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
 }
 .files-rule-actions label {
   display: flex;
-  gap: 9px;
   align-items: center;
-  cursor: pointer;
-}
-.files-rules input[type="checkbox"] {
-  accent-color: var(--primary);
 }
 .files-restricted {
   display: flex;
   align-items: baseline;
   gap: 8px;
   overflow-wrap: anywhere;
-  font-size: 12px;
 }
 .files-protected {
-  padding: 18px;
   overflow: auto;
   width: 100%;
   height: 100%;
-  line-height: 1.55;
-  font-size: 13px;
 }
 .files-protected pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  padding: 18px 0;
 }
 .files-protected img {
   max-height: 300px;
@@ -92,32 +52,13 @@
   display: none;
 }
 @media print {
-  body[data-files-print="active"] > *:not(.files-print-page),
-  .files-viewer[data-no-print="true"],
-  body:has(.files-viewer[data-no-print="true"]) > * {
-    display: none !important;
-  }
-  html:has(body[data-files-print="active"]),
-  body[data-files-print="active"] {
-    height: auto !important;
-    overflow: visible !important;
-    background: white !important;
-  }
   .files-print-page {
-    display: block !important;
     position: static;
-    background: white;
-    color: #111;
-    font: 11pt/1.55 system-ui;
   }
   .files-print-page h1 {
-    font-size: 13pt;
-    border-bottom: 1px solid #777;
     margin: 0 0 18pt;
-    padding-bottom: 9pt;
   }
   .files-print-page pre {
-    font: 10pt/1.5 monospace;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

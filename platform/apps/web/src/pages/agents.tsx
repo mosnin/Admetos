@@ -16,7 +16,6 @@ import { useClient, useOnline, useRefresh, useResource } from "../lib/data";
 import { appName, money, relative, stamp } from "../lib/format";
 import { useShell } from "../shell";
 import { EmptyNote } from "../components/page";
-import { GroupRow } from "../components/group-list";
 import { Sheet } from "../components/sheet";
 
 type Tab = "all" | AgentState;

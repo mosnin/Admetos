@@ -1,3 +1,4 @@
+import { SectionTitle } from "./page";
 import { RowAction } from "./actions";
 // Product-specific data views use the same Apollo controls as the Files workspace.
 import { DropdownMenu, type DropdownMenuItem } from "../../.apollo/build/controls";
@@ -7,32 +8,14 @@ import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck as CheckCircle, Clo
 import { PageHeader } from "./page";
 import { Badge, Button, InputField, cx, inputCls, useCrumb } from "./ui";
 
-/**
- * A section of a page: Podium's Panel (a soft frame with a quiet label, holding a card), with a count line beside
- * the label and the actions at its right end. `flush` gives the card's body to a table or a list, edge to edge.
- */
-export function Section({ title, meta, actions, children, flush, className = "", id }: { title: ReactNode; meta?: ReactNode; actions?: ReactNode; children: ReactNode; flush?: boolean; className?: string; id?: string }) {
-  const h = useId();
-  return (
-    <section className={cx("rounded-[20px] border border-border bg-subtle p-1.5", className)} aria-labelledby={h} id={id}>
-      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 pt-1 pb-1.5">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h2 id={h} className="min-w-0 truncate text-[14px] font-normal text-muted-foreground">
-            {title}
-          </h2>
-          {meta ? <span className="tabular min-w-0 truncate text-[13px] text-faint max-sm:hidden">{meta}</span> : null}
-        </div>
-        {actions ? <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div> : null}
-      </div>
-      <div className={cx("overflow-hidden rounded-[14px] bg-card shadow-[0_0_0_0.5px_rgb(0_0_0/0.06),0_1px_2px_rgb(0_0_0/0.04)] dark:shadow-[inset_0_0_0_1px_var(--border)]", !flush && "px-5 py-4")}>{children}</div>
-    </section>
-  );
+export function Section({ title, meta, actions, children, id }: { title: ReactNode; meta?: ReactNode; actions?: ReactNode; children: ReactNode; flush?: boolean; className?: string; id?: string }) {
+  const heading = useId();
+  return <section id={id} aria-labelledby={heading}>
+    <div id={heading}><SectionTitle action={<>{meta}{actions}</>}>{title}</SectionTitle></div>
+    {children}
+  </section>;
 }
 
-/**
- * A page's header: Podium's 52px view header, drawn above the card's scroll (components/page.tsx). `back` is the
- * way up, shown before the title; `sub` is one quiet line beside it; the actions sit at the right end.
- */
 export function PageHead({ title, sub, actions, crumb, back }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; crumb?: string; back?: ReactNode }) {
   useCrumb(crumb ?? (typeof title === "string" ? title : null));
   return (

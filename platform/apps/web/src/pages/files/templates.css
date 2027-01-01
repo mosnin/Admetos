@@ -1,20 +1,5 @@
 .files-templates {
-  font-size: 14px;
-  line-height: 1.5;
   overflow-wrap: anywhere;
-}
-.files-templates h3,
-.files-templates strong {
-  font-weight: 575;
-  font-size: 15px;
-}
-.files-templates p,
-.files-templates small {
-  color: var(--muted-foreground);
-  font-size: 13px;
-}
-.files-templates [role="alert"] {
-  color: var(--destructive);
 }
 .files-template-grid {
   display: grid;
@@ -24,30 +9,7 @@
 .files-template-grid button,
 .files-template-provider {
   display: grid;
-  border-radius: 14px;
-  padding: 18px;
-  text-align: left;
-  background: color-mix(in srgb, var(--muted) 55%, transparent);
-  gap: 4px;
   min-width: 0;
-}
-.files-template-grid button {
-  cursor: pointer;
-  align-content: start;
-}
-.files-template-grid button:hover,
-.files-template-grid button:focus-visible {
-  background: color-mix(in srgb, var(--primary) 8%, transparent);
-}
-.files-template-grid svg {
-  margin-bottom: 10px;
-  color: var(--primary);
-}
-.files-template-grid button[data-sheet="true"] svg {
-  color: #118264;
-}
-.dark .files-template-grid button[data-sheet="true"] svg {
-  color: #64dbb9;
 }
 .files-template-provider {
   grid-template-columns: auto minmax(0, 1fr);

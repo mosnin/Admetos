@@ -10,16 +10,11 @@
 .files-zip-name > :is(button, span) {
   display: flex;
   align-items: center;
-  gap: 8px;
   min-width: 0;
 }
 .files-zip-bar,
 .files-zip-info {
-  background: var(--file-paper);
-  padding: 9px 14px;
   flex-wrap: wrap;
-  font-size: 12px;
-  border-bottom: var(--file-hair);
 }
 .files-zip-bar {
   flex: none;
@@ -30,42 +25,24 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   min-width: 96px;
-  font-weight: 560;
-  font-size: 13px;
 }
 .files-zip-search,
 .files-zip-bar select {
   min-width: 0;
-  border: var(--file-hair);
-  border-radius: 10px;
-  padding: 6px 9px;
-  min-height: 32px;
-  background: var(--file-paper);
 }
 .files-zip-bar select {
   max-width: 140px;
 }
 .files-zip-search {
-  color: var(--file-muted);
   max-width: 230px;
 }
 .files-zip-search :is(input, input:focus-visible) {
   flex: 1;
   min-width: 0;
   max-width: 160px;
-  color: var(--foreground);
-  outline: none;
-  background: transparent;
-}
-.files-zip-search:focus-within {
-  outline: 2px solid var(--file-brand);
-  outline-offset: 1px;
 }
 .files-zip-info {
-  padding-block: 6px;
   justify-content: space-between;
-  color: var(--file-muted);
-  font-size: 12px;
   min-height: 32px;
 }
 .files-zip-actions {
@@ -83,30 +60,16 @@
   gap: 12px;
 }
 .files-zip-name > input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--file-brand);
-  cursor: pointer;
   flex: none;
 }
 .files-zip-name > :is(button, span) {
   flex: 1;
-  min-height: 32px;
-  justify-content: flex-start;
-  line-height: 1.4;
-  text-align: start;
 }
 .files-zip-name bdi {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.files-zip-name button:hover bdi,
-.files-zip-name button:focus-visible bdi {
-  color: var(--file-brand);
-  text-decoration: underline;
-}
 .files-zip-name > :is(button, span) > svg {
-  color: var(--file-brand);
   flex: none;
 }
 .files-zip-name .files-grid-format {
@@ -118,9 +81,6 @@
 }
 .files-zip-name .files-grid-format > svg {
   display: block;
-}
-.files-zip .files-archive li:has(input:checked) {
-  background: var(--file-tint);
 }
 .files-zip-content {
   min-width: 0;
@@ -141,13 +101,9 @@
   height: 100%;
   min-height: 0;
   object-fit: contain;
-  background: #13141c;
 }
 .files-zip-media audio {
   width: min(550px, 92%);
-}
-.files-zip-image {
-  padding: 12px;
 }
 .files-zip-image img {
   max-width: none;
@@ -162,7 +118,6 @@
   .files-zip .files-archive li {
     flex-wrap: wrap;
     gap: 4px 9px;
-    padding: 8px 12px;
   }
   .files-zip .files-archive li .files-zip-name {
     flex: 1 0 100%;
@@ -173,7 +128,6 @@
   }
   .files-zip-bar,
   .files-zip-info {
-    padding: 6px 9px;
     gap: 5px;
   }
   .files-zip-search {
@@ -181,15 +135,8 @@
     flex: 1 0 52%;
     max-width: none;
   }
-  .files-zip-bar select {
-    order: 5;
-  }
   .files-zip-bar strong {
     min-width: min(116px, 55%);
-  }
-  .files-zip-bar button,
-  .files-zip .files-archive button {
-    padding-inline: 7px;
   }
   .files-zip-bar .files-zip-actions {
     margin-left: auto;
@@ -197,56 +144,24 @@
   .files-zip-bar:has(input) strong {
     min-width: 46%;
   }
-  .files-zip-bar .files-zip-actions:has([aria-label="Next entry"]) {
-    margin-left: 0;
-  }
 }
 @container zip (max-width:450px) {
   .files-zip-bar:not(:has(input)) strong {
     min-width: 52%;
-  }
-  .files-zip-name > input {
-    width: 18px;
-    height: 18px;
-  }
-  .files-zip .files-archive li button {
-    min-height: 34px;
-  }
-  .files-zip .files-archive .files-zip-name button {
-    padding-inline: 0;
   }
 }
 
 .files-member-copy {
   display: grid;
   gap: 14px;
-  font-size: 14px;
-  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .files-member-copy > * {min-width: 0}
-.files-member-copy label {display: grid;gap: 6px;font-weight: 550}
-.files-member-copy input {min-width: 0;width: 100%;font-weight: 400}
-.files-member-estimate {
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: var(--section);
-  font-size: 13px;
-}
+.files-member-copy label {display: grid}
+.files-member-copy input {min-width: 0}
 .files-member-estimate p {margin-top: 5px}
 .files-member-copy progress {
-  appearance:none;
   width:100%;
   height:6px;
-  background:var(--muted);
-  border:0;
-  border-radius:6px;
   overflow:hidden;
 }
-.files-member-copy progress::-webkit-progress-bar {background:var(--muted)}
-.files-member-copy progress::-webkit-progress-value {background:var(--primary)}
-.files-member-copy progress::-moz-progress-bar {background:var(--primary)}
-@media (forced-colors: active) {
-  .files-member-copy progress {appearance:auto}
-}
-.files-member-copy [role=alert] {color:var(--destructive)}

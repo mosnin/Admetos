@@ -1,7 +1,9 @@
 import { useState, type SyntheticEvent } from "react";
 import { ContextMenu, DataTable, Dialog, Folder, TextField, WorkspaceButton, fileGlyph, type DataColumn } from "../../../.apollo/build/controls";
 import type { DriveItem } from "../../client/types";
-import { relative } from "../../lib/format";
+import { appName, relative } from "../../lib/format";
+import { access } from "./list-columns";
+import { labels } from "./appearance";
 import { displayBytes, format } from "./formats";
 import { NEW_FOLDER, validName } from "./actions/naming";
 import { commands } from "./file-menu";
@@ -14,14 +16,6 @@ import { SelectionReview } from "./selection-review";
 export type { Action, View } from "./browser/model";
 export { Tile } from "./browser/tile";
 export { Options, Filter } from "./browser/filters";
-
-const columns: DataColumn[] = [
-  {key:"name", type:"title", label:"Name"},
-  {key:"type", label:"Type"},
-  {key:"by", label:"Added by"},
-  {key:"updated", label:"Modified"},
-  {key:"size", label:"Size", type:"number", format:displayBytes},
-];
 
 function NameDialog({item, busy, onName}: { item:DriveItem; busy:boolean; onName:BrowserProps["onName"] }) {
   const [name, type] = useState(item.name);
@@ -50,6 +44,15 @@ function NameDialog({item, busy, onName}: { item:DriveItem; busy:boolean; onName
 export function Browser(props: BrowserProps) {
   const state = useBrowser(props);
   const {selection, listing:{shown}, trash, actions, picker} = state;
+  const {ctx}=state.listing;
+  const columns:DataColumn[]=[
+    {key:"name",type:"title",label:"Name"},
+    ...ctx.columns.map((key):DataColumn=>({
+      key, label:key==="context"? (ctx.locations?"Location":ctx.products?"Product":"Added by")
+        : key==="date"?ctx.time:labels[key],
+      ...(key==="size"?{type:"number",format:displayBytes}:{}),
+    }))
+  ];
   const {review, clear, pick, chosen} = selection;
   const {announcement, selectionTools} = useSelectionFeedback(chosen.length);
   const byId = new Map(shown.map((item) => [item.id, item]));
@@ -94,13 +97,18 @@ export function Browser(props: BrowserProps) {
             if (trash) actions.inspectHere(entry);
             else actions.open(entry);
           }}>
-          <DataTable key={props.scopeLabel} editable={false}
+          <DataTable key={JSON.stringify([props.scopeLabel,ctx.columns,shown.map(item=>item.id)])} editable={false}
             title={props.scopeLabel} columns={columns}
             rows={shown.map((item) => ({
               id:item.id, name:item.name,
               logo:<span data-item={item.id}>{item.kind === "folder" ? <Folder size={16}/> : fileGlyph(item.name)}</span>,
-              type:format(item).label, by:item.by.self ? "Me" : item.by.name ?? "—",
-              updated:relative(item.trashedAt ?? item.updatedAt), size:item.sizeBytes ?? "—",
+              type:format(item).label,
+              context:ctx.locations ? item.restrictedParent?"Shared item":(item.parentName ?? state.org.rootName(item))
+                :ctx.products ? appName(item.app) : item.by.self?"Me":item.by.name??"—",
+              space:item.restrictedParent?"Shared item":state.org.rootName(item),
+              rights:access(item), opened:item.openedAt?relative(item.openedAt):"—",
+              date:relative(trash ? item.trashedAt ?? item.updatedAt : ctx.time==="Last opened" ? item.openedAt ?? item.updatedAt : item.updatedAt),
+              size:item.sizeBytes ?? "—",
             }))}
             onSelectionChange={(ids) => {
               const selected = new Set(picker.singlePick ? ids.slice(-1) : ids);

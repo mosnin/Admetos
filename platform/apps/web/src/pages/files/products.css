@@ -1,21 +1,14 @@
-.product-review{display:grid;min-width:0;gap:16px;font-size:13px;overflow-wrap:anywhere;line-height:1.5}
-.product-review strong,.product-review h3{color:var(--foreground);font-size:14px;font-weight:560}
-.product-review p,.product-review small,.product-from span{color:var(--muted-foreground);font-size:12.5px}
-.product-review p[role=alert]{color:var(--destructive)}
+.product-review{display:grid;min-width:0;gap:16px;overflow-wrap:anywhere}
 .product-review small{display:block}
 .product-from,.product-object,.product-person{display:flex;align-items:center;gap:12px;min-width:0}
 .product-from>div,.product-person>div:first-child{flex:1;min-width:0}
-.product-from span{max-width:42%;text-align:right}
-.product-person select{width:128px}
-.product-person button{padding:8px}
-.product-add{cursor:pointer;text-align:left;margin-top:-6px;border-radius:10px;padding:9px 12px;color:var(--primary);background:color-mix(in srgb, var(--primary) 5.5%, transparent)}
-.product-add:hover,.product-add:focus-visible{background:color-mix(in srgb, var(--primary) 12%, transparent)}
-.product-object{padding:16px;border-radius:14px;background:color-mix(in srgb, var(--muted) 55%, transparent);color:var(--primary)}
+.product-from span{max-width:42%}
+.product-add{cursor:pointer;margin-top:-6px}
 .product-review progress{width:100%}
 @media(max-width:520px){
  .product-person,.product-from{flex-wrap:wrap;gap:6px}
  .product-person>div:first-child{flex-basis:100%}
- .product-from span{max-width:none;width:100%;text-align:left}
+ .product-from span{max-width:none;width:100%}
  .product-person select{flex:1}
 }
 
@@ -23,20 +16,14 @@
   display:flex;
   align-items:center;
   flex-wrap:wrap;
-  padding:9px 14px;
   gap:8px;
-  background:color-mix(in srgb,var(--file-brand) 5%,var(--file-paper));
-  border-bottom:var(--file-hair);
-  font-size:12px;
 }
-.files-tool-access > div { display:flex; align-items:baseline; gap:3px 8px; flex:1 1 265px; flex-wrap:wrap; min-width:0; color:var(--file-muted); }
-.files-tool-access strong { color:var(--foreground); font-weight:560; font-size:13px; overflow-wrap:anywhere; }
-.files-tool-access > .files-glyph { margin-left:auto; }
+.files-tool-access > div { display:flex; align-items:baseline; gap:3px 8px; flex:1 1 265px; flex-wrap:wrap; min-width:0; }
+.files-tool-access strong { overflow-wrap:anywhere; }
 .files-tool-access > button { flex:none; }
 @media(max-width:600px) {
-  .files-tool-access { padding:7px 10px; gap:6px; }
-  .files-tool-access > div { flex-basis:100%; padding-right:25px; }
-  .files-tool-access > button { font-size:12px; padding-inline:9px; }
+  .files-tool-access { gap:6px; }
+  .files-tool-access > div { flex-basis:100%; }
   .files-tool-access { position:relative; }
-  .files-tool-access > .files-glyph { position:absolute; inset:5px 5px auto auto; font-size:16px; }
+  .files-tool-access > .files-glyph { position:absolute; inset:5px 5px auto auto; }
 }

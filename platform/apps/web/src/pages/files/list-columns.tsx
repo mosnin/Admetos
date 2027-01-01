@@ -52,7 +52,7 @@ export function ColumnTitles({
     );
   });
 }
-function access(d: DriveItem) {
+export function access(d: DriveItem) {
   if (d.commentOnly) return "Commenter";
   if (d.readOnly) return "Viewer";
   if (d.libraryRole) return d.libraryRole[0]!.toUpperCase() + d.libraryRole.slice(1);

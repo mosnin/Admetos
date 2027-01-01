@@ -114,7 +114,7 @@ export function useBrowser(props: BrowserProps) {
     products: view === "apps",
     time: trash ? "Trashed" : view === "recent" && sort === "default" && !columns.includes("opened") ? "Last opened" : "Modified",
   };
-  const separate = !mixed && layout === "grid" && view !== "search";
+  const separate = !mixed && view !== "search";
   const foldersInView = all.filter((item) => item.kind === "folder");
   const fileRows = all.filter((item) => item.kind !== "folder");
   const shown = separate ? [...foldersInView, ...fileRows] : all;

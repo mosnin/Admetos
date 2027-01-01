@@ -1,29 +1,14 @@
 .files-assignment-list {
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  padding: 14px 18px;
   margin: 16px 0;
-  font-size: 13px;
 }
-.files-assignment-list :is(header, footer, li),
-.files-assignment-list header div,
-.files-thread-task {
+.files-assignment-list :is(header, footer, li), .files-assignment-list header div, .files-thread-task {
   display: flex;
   gap: 12px;
   align-items: center;
   justify-content: space-between;
 }
-.files-assignment-list :is(header, footer),
-.files-thread-task {
+.files-assignment-list :is(header, footer), .files-thread-task {
   flex-wrap: wrap;
-}
-.files-assignment-list h3 {
-  font-weight: 570;
-  font-size: 15px;
-}
-.files-assignment-list li {
-  border-top: 1px solid var(--border);
-  padding: 12px 0;
 }
 .files-assignment-list :is(b, span, small) {
   display: block;
@@ -35,26 +20,11 @@
   min-width: 0;
   flex: 1;
 }
-.files-assignment-list b {
-  font-weight: 560;
-  font-size: 14px;
-}
-.files-assignment-list li a:hover b {
-  text-decoration: underline;
-}
-.files-assignment-list p,
-.files-assignment-list small,
-.files-thread-task {
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--muted-foreground);
-}
 .files-assignment-list ul,
 .files-assignment-list p {
   margin-top: 10px;
 }
 .files-assignment-list select {
-  font-size: 13px;
   max-width: 225px;
 }
 .files-assignment-list footer {
@@ -65,12 +35,7 @@
 .files-assignment-list footer:empty {
   display: none;
 }
-.files-assignment-list :is(header, footer, p) :is(button, a) {
-  font-weight: 530;
-  color: var(--primary);
-}
 .files-thread-task {
-  padding-left: 28px;
   margin: 4px 0;
   justify-content: start;
   gap: 4px;
@@ -81,22 +46,8 @@
 .files-task-form,
 .files-task-form label {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  font-size: 14px;
-}
-.files-task-form label {
-  gap: 6px;
-}
-.files-assignment-list time[data-late="true"],
-.files-thread-task span[data-late="true"],
-.files-task-form [role="alert"] {
-  color: var(--destructive);
 }
 @media (max-width: 620px) {
-  .files-assignment-list {
-    padding: 10px 12px;
-  }
   .files-assignment-list header div {
     width: 100%;
   }

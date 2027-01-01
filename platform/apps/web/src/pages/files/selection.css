@@ -1,61 +1,22 @@
 .files-select-review {
   display: grid;
-  gap: 12px;
-  font-size: 13px;
-  line-height: 1.48;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
-}
-.files-select-review h3 {
-  font-size: 17px;
-  font-weight: 550;
-  letter-spacing: -0.025em;
 }
 .files-select-scope {
-  color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
 .files-select-pager,
 .files-select-title,
 .files-select-actions {
   display: flex;
-  gap: 10px;
-  justify-content: space-between;
   align-items: center;
-  flex-wrap: wrap;
 }
 .files-select-list {
-  max-height: clamp(126px, 38dvh, 365px);
   overflow: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--border);
-  border-radius: 14px;
 }
 .files-select-list label {
   display: grid;
-  grid-template-columns: 18px 20px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  min-height: 46px;
-  cursor: pointer;
-}
-.files-select-list label + label {
-  border-top: 1px solid var(--border);
-}
-.files-select-list label:is(:hover, :focus-within) {
-  background: var(--muted);
-}
-.files-select-list input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--primary);
-}
-.files-select-list label:has(input:not(:checked)) strong {
-  text-decoration: line-through;
-}
-.files-select-list label > svg {
-  color: var(--muted-foreground);
 }
 .files-select-list strong,
 .files-select-list small {
@@ -64,59 +25,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.files-select-list strong {
-  font-weight: 520;
-}
-.files-select-review small {
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-.files-select-review [role="alert"] {
-  color: var(--destructive);
-}
 .files-select-review progress {
   display: block;
-  width: 100%;
-  accent-color: var(--primary);
 }
 .files-select-pager select {
   min-width: 0;
-  cursor: pointer;
-  color: inherit;
-  font: inherit;
-  background: var(--card);
-  border-radius: 6px;
-  padding: 5px;
-}
-.files-select-actions button[aria-pressed="true"] {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
 }
 @media (max-width: 450px) {
-  .files-select-review {
-    font-size: 12px;
-    gap: 10px;
-  }
-  .files-select-review h3 {
-    font-size: 15px;
-  }
-  .files-select-list label {
-    gap: 6px;
-    padding-inline: 7px;
-    grid-template-columns: 16px minmax(0, 1fr) auto;
-  }
   .files-select-list label > svg {
     display: none;
-  }
-  .files-select-pager {
-    gap: 4px;
-  }
-  .files-select-pager button {
-    padding-inline: 8px;
   }
   .files-select-pager select {
     flex: 1;
     max-width: 115px;
-    font-size: 11px;
   }
 }

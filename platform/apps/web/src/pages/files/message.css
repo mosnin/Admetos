@@ -5,42 +5,16 @@
   justify-content: flex-start;
   gap: 8px;
 }
-.files-message-bar button[aria-pressed="true"] {
-  color: var(--file-brand);
-  background: var(--file-tint);
-}
 .files-message-bar [data-open-find] {
   margin-inline-start: auto;
 }
-.files-message-view > .files-reader-body {
-  padding: 18px clamp(10px, 3cqw, 32px);
-  background: var(--file-shade);
-}
-.files-message-view > .files-reader-body:focus-visible {
-  outline: 2px solid var(--file-brand);
-  outline-offset: -3px;
-}
 .files-mail-paper {
-  background: var(--file-paper);
   max-width: 780px;
-  color: var(--foreground);
   margin: auto;
-  border: var(--file-hair);
-  border-radius: 16px;
-  padding: clamp(16px, 4.5cqw, 46px);
   overflow-wrap: anywhere;
-  line-height: 1.55;
-  font-size: 13px;
 }
 .files-mail-paper h3 {
-  font-weight: 600;
-  font-size: clamp(18px, 3cqw, 24px);
-  letter-spacing: -0.02em;
   margin-bottom: 18px;
-}
-.files-mail-paper :is(summary, time, footer p, small, article > p, .files-message-to, .files-message-meta span, dt) {
-  font-size: 12px;
-  color: var(--file-muted);
 }
 .files-message-meta,
 .files-mail-paper footer li {
@@ -50,18 +24,11 @@
   flex-wrap: wrap;
   gap: 6px 14px;
 }
-.files-message-meta bdi {
-  font-weight: 550;
-}
 .files-mail-paper details {
   margin-top: 6px;
 }
 .files-mail-paper summary {
-  color: var(--file-brand);
   cursor: pointer;
-}
-.files-mail-paper dl {
-  padding-block: 6px;
 }
 .files-mail-paper dl div {
   display: grid;
@@ -71,51 +38,28 @@
 .files-message-security {
   display: flex;
   gap: 7px;
-  padding: 10px 12px;
-  background: var(--file-shade);
-  border-radius: 10px;
   margin: 16px 0 20px;
 }
 .files-message-security svg {
   flex: none;
-  margin-top: 2px;
 }
 .files-message-body {
   white-space: pre-wrap;
   unicode-bidi: plaintext;
-  font-size: 14px;
-  line-height: 1.7;
-}
-.files-message-body mark {
-  color: #2c2311;
-  background: #ffe88b;
 }
 .files-mail-paper footer {
   margin-top: 26px;
-  padding-top: 16px;
-  border-top: var(--file-hair);
 }
 .files-mail-paper footer h4 {
-  font-weight: 550;
   margin-bottom: 4px;
 }
 .files-mail-paper footer ul {
   margin: 10px 0;
 }
 .files-mail-paper footer li {
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--file-shade);
   margin-top: 5px;
 }
 @container message (max-width:390px) {
-  .files-message-view > .files-reader-body {
-    padding: 0;
-  }
-  .files-mail-paper {
-    border: 0;
-    border-radius: 0;
-  }
   .files-message-meta {
     flex-direction: column;
   }

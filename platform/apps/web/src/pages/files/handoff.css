@@ -4,58 +4,25 @@
 .handoff-scope > div {
   display: grid;
   min-width: 0;
-  gap: 10px;
-  font-size: 13.5px;
-  line-height: 1.55;
   overflow-wrap: anywhere;
 }
-.files-handoff p,
-.handoff-scope span {
-  color: var(--muted-foreground);
-  font-size: 12.5px;
-}
-.files-handoff p[role="alert"] {
-  color: var(--destructive);
-}
-.files-handoff label,
-.handoff-scope > div {
-  gap: 4px;
-}
 .handoff-scope {
-  border-radius: 13px;
-  padding: 14px 16px;
-  background: color-mix(in srgb, var(--muted) 60%, transparent);
   gap: 7px;
 }
 .files-handoff label.handoff-check {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  cursor: pointer;
-}
-.handoff-check input {
-  margin-top: 4px;
-  accent-color: var(--primary);
-  flex-shrink: 0;
 }
 .handoff-list article {
   display: flex;
   gap: 10px;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--border);
-  padding: 7px 0 12px;
   flex-wrap: wrap;
 }
 .files-handoff a {
-  color: var(--primary);
-  font-weight: 530;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-.files-handoff a:hover {
-  text-decoration: underline;
 }
 .handoff-list .files-review-tools {
   justify-content: flex-start;

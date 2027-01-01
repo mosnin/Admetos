@@ -5,42 +5,13 @@
 .files-role-matrix {
   overflow: auto;
   max-width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 12px;
 }
 .files-role-matrix table {
   width: 100%;
-  font-size: 12px;
-  border-spacing: 0;
-}
-.files-role-matrix :is(th, td) {
-  text-align: center;
-  padding: 6px 9px;
-  color: var(--muted-foreground);
-}
-.files-role-matrix th {
-  font-weight: 550;
 }
 .files-role-matrix th:first-child {
   position: sticky;
   left: 0;
-  text-align: left;
-  background: var(--card);
-  color: var(--foreground);
-  padding-left: 13px;
-}
-.files-role-matrix tr[data-selected="true"],
-.files-role-matrix tr[data-selected="true"] th {
-  background: color-mix(in srgb, var(--primary) 11%, var(--card));
-}
-.files-role-matrix tr:not(:last-child) :is(td, th),
-.files-role-matrix thead th {
-  border-bottom: 1px solid var(--border);
-}
-.files-role-matrix td[data-yes="true"] {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--primary);
 }
 .files-role-members {
   display: grid;
@@ -65,27 +36,14 @@
   flex: 1 0 min(150px, 100%);
 }
 .files-form-stack.files-role-panel .files-role-members select {
-  width: 170px;
   max-width: 100%;
-}
-.files-role-members span {
-  font-size: 12px;
 }
 .files-role-change {
   min-width: 0;
-  background: color-mix(in srgb, var(--primary) 5.5%, transparent);
-  border-radius: 11px;
-  padding: 14px;
   display: grid;
   gap: 7px;
 }
-.files-role-change li {
-  font-size: 12px;
-}
 @media (max-width: 480px) {
-  .files-form-stack.files-role-panel .files-role-members select {
-    width: 100%;
-  }
   .files-role-members {
     max-height: 29dvh;
   }
@@ -105,24 +63,6 @@
     display: block;
   }
   .files-role-matrix dl:before {
-    content: "Each role includes the ones above it.";
     display: block;
-    padding: 10px 12px;
-    font-size: 12px;
-    color: var(--muted-foreground);
-  }
-  .files-role-matrix dl div {
-    padding: 8px 12px;
-    border-top: 1px solid var(--border);
-  }
-  .files-role-matrix dl div[data-selected="true"] {
-    background: color-mix(in srgb, var(--primary) 10%, transparent);
-  }
-  .files-role-matrix dt {
-    font-weight: 550;
-  }
-  .files-role-matrix dd {
-    font-size: 12px;
-    color: var(--muted-foreground);
   }
 }

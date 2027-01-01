@@ -6,27 +6,12 @@
 .files-copy-account span,
 .files-copy-review {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
 }
 .files-copy-account :is(input, select, progress) {
-  width: 100%;
   min-width: 0;
-}
-.files-copy-account input[readonly] {
-  font-family: var(--font-mono, monospace);
-  font-size: 13px;
-}
-.files-copy-account small,
-.files-copy-account dt {
-  color: var(--muted-foreground);
-  font-size: 13px;
 }
 .files-copy-account summary {
   cursor: pointer;
-  color: var(--primary);
-  font-size: 14px;
-  padding-block: 6px;
 }
 .files-copy-identity,
 .files-copy-sheet,
@@ -37,19 +22,7 @@
   align-items: center;
   gap: 12px;
 }
-.files-copy-identity > svg,
-.files-copy-sheet > svg {
-  color: var(--primary);
-}
-.files-copy-sheet {
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 14px;
-}
 .files-copy-review {
-  background: color-mix(in srgb, var(--primary) 5%, transparent);
-  padding: 16px;
-  border-radius: 16px;
   gap: 12px;
 }
 .files-copy-review dl {
@@ -58,13 +31,7 @@
   gap: 8px 14px;
   align-items: baseline;
 }
-.files-copy-review dd {
-  font-weight: 550;
-  text-align: end;
-}
 .files-copy-pending {
-  padding-block: 12px;
-  border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
   justify-content: space-between;
 }

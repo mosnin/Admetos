@@ -2,31 +2,14 @@
 .files-budget-edit {
   display: grid;
   gap: 14px;
-  line-height: 1.5;
-  font-size: 13px;
   overflow-wrap: anywhere;
   min-width: 0;
-}
-.files-budget-list p,
-.files-budget-totals dt {
-  color: var(--muted-foreground);
-  font-size: 12px;
 }
 .files-budget-totals,
 .files-budget-values {
   display: grid;
   gap: 14px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.files-budget-totals {
-  padding: 14px;
-  background: var(--muted);
-  border-radius: 14px;
-}
-.files-budget-totals dd {
-  font-size: 17px;
-  font-weight: 550;
-  letter-spacing: -0.025em;
 }
 .files-budget-actions {
   display: flex;
@@ -42,72 +25,26 @@
   grid-template-columns: minmax(0, 1fr) 112px 96px;
   gap: 10px;
   align-items: center;
-  border-top: 1px solid var(--border);
-  padding: 12px 0;
-}
-.files-budget-list li button {
-  justify-self: end;
 }
 .files-budget-list progress {
   margin-top: 7px;
   width: 100%;
   height: 6px;
-  border-radius: 6px;
   overflow: hidden;
   display: block;
-  accent-color: var(--primary);
-}
-.files-budget-list progress::-webkit-progress-bar {
-  background: var(--muted);
-}
-.files-budget-list progress::-webkit-progress-value {
-  background: var(--primary);
-}
-.files-budget-list li[data-status="warning"] progress::-webkit-progress-value {
-  background: #ce8210;
-}
-.files-budget-list li[data-status="full"] progress::-webkit-progress-value {
-  background: var(--destructive);
-}
-.files-budget-list h3,
-.files-budget-cap,
-.files-budget-edit h3 {
-  font-weight: 550;
-}
-.files-budget-cap p {
-  font-weight: 400;
-}
-.files-budget-edit h3 {
-  font-size: 17px;
 }
 .files-budget-list h3 b,
 .files-budget-badge,
 .files-allowance[data-status="warning"],
 .files-allowance[data-status="full"] {
-  color: var(--foreground);
-  font-size: 11px;
-  background: color-mix(in srgb, #d77e13 23%, transparent);
-  padding: 3px 8px;
-  border-radius: 10px;
-  font-weight: 550;
   margin-left: 6px;
 }
 .files-budget-values input {
   min-width: 0;
 }
-.files-allowance {
-  font-variant-numeric: tabular-nums;
-}
 @media (max-width: 600px) {
   .files-budget-totals {
-    padding: 12px;
     gap: 8px;
-  }
-  .files-budget-totals dt {
-    font-size: 11px;
-  }
-  .files-budget-totals dd {
-    font-size: 14px;
   }
   .files-budget-list li {
     grid-template-columns: 1fr auto;

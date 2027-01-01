@@ -1,12 +1,6 @@
 .files-timed-comments {
-  background: var(--file-paper);
   flex: none;
   min-width: 0;
-  border-top: var(--file-hair);
-}
-.files-timed-comments .files-moments {
-  border-top: 0;
-  padding: 4px 12px 10px;
 }
 .files-time-ruler {
   height: 38px;
@@ -15,65 +9,32 @@
 }
 .files-time-ruler > div {
   height: 4px;
-  border-radius: 12px;
   overflow: hidden;
   position: absolute;
   left: 0;
   right: 0;
   top: 50%;
   transform: translateY(-50%);
-  background: color-mix(in srgb, var(--file-brand) 13%, var(--file-paper));
 }
 .files-time-ruler > div > span {
   display: block;
   height: 100%;
-  background: var(--file-brand);
 }
 .files-time-ruler button {
   position: absolute;
   top: 50%;
-  transform: translate(-50%, -50%);
   display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
   touch-action: manipulation;
-  background: transparent;
-  cursor: pointer;
 }
 .files-time-ruler button > span {
-  padding: 0 4px;
   display: grid;
-  place-items: center;
   min-width: 20px;
-  height: 20px;
-  border-radius: 14px;
-  background: var(--file-brand);
-  box-shadow: 0 0 0 2px var(--file-paper);
-  color: #fff;
-  font-weight: 650;
-  font-size: 11px;
-  line-height: 1;
 }
 .files-time-ruler button > span:empty {
   min-width: 12px;
-  height: 12px;
-}
-.files-time-ruler button:hover > span,
-.files-time-ruler button:focus-visible > span,
-.files-time-ruler button[aria-pressed="true"] > span {
-  outline: 2px solid var(--file-brand);
-  outline-offset: 2px;
 }
 @media (pointer: coarse) {
   .files-time-ruler {
     height: 44px;
-  }
-  .files-time-ruler button {
-    height: 44px;
-  }
-  .files-timed-comments .files-moments button {
-    min-height: 40px;
   }
 }

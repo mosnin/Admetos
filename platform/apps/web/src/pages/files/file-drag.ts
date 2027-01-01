@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, type DragEvent } from "react";
 import type { DriveItem, DrivePlace } from "../../client/types";
 import type { Commands } from "./actions/use-commands";
 import { allowed } from "./team-rights";
-import "./file-drag.css";
 
 const dragType = "application/x-admetos-files";
 type Destination = DrivePlace & { name: string; parents?: string[]; limited?: boolean };

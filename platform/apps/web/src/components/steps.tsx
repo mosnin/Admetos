@@ -1,92 +1,83 @@
-import { RowAction } from "./actions";
-import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { type ReactNode, useEffect, useRef } from "react";
-import { motionTransition } from "../../.apollo/build/controls";
-import { cx } from "./ui";
+import { Badge, WorkspaceButton } from "../../.apollo/build/controls";
 
-export function Steps({ step, direction = 1, children, className }: { step: string; direction?: 1 | -1; children: ReactNode; className?: string }) {
-  const reduce = useReducedMotion();
-  const enter = motionTransition("enter", reduce);
-  const exit = motionTransition("exit", reduce);
+export function Steps({
+  step,
+  children,
+}: {
+  step: string;
+  direction?: 1 | -1;
+  children: ReactNode;
+  className?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
-  // Hand focus to the step that just arrived, so the keyboard follows the screen.
   useEffect(() => {
-    const id = setTimeout(() => ref.current?.querySelector<HTMLElement>("[data-autofocus], input:not([type=hidden]), textarea, select")?.focus({ preventScroll: true }), 60);
-    return () => clearTimeout(id);
+    ref.current
+      ?.querySelector<HTMLElement>(
+        "[data-autofocus],input:not([type=hidden]),textarea,select",
+      )
+      ?.focus({ preventScroll: true });
   }, [step]);
   return (
-    <div className={cx("relative", className)}>
-      <AnimatePresence mode="popLayout" initial={false} custom={direction}>
-        <motion.div
-          key={step}
-          ref={ref}
-          custom={direction}
-          variants={{
-            enter: (d: number) => ({ opacity: 0, x: reduce ? 0 : d * 12 }),
-            center: { opacity: 1, x: 0, transition: enter },
-            exit: (d: number) => ({ opacity: 0, x: reduce ? 0 : -d * 8, transition: exit }),
-          }}
-          initial="enter"
-          animate="center"
-          exit="exit"
-        >
-          <Leaving>{children}</Leaving>
-        </motion.div>
-      </AnimatePresence>
-    </div>
-  );
-}
-
-/** A slim segmented bar: where you are in a flow, without numbers to read. */
-export function StepProgress({ at, of, className }: { at: number; of: number; className?: string }) {
-  return (
-    <div className={cx("flex gap-1.5", className)} role="progressbar" aria-valuemin={1} aria-valuemax={of} aria-valuenow={at + 1} aria-label={`Step ${at + 1} of ${of}`}>
-      {Array.from({ length: of }, (_, i) => (
-        <span key={i} className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
-          <span className="block h-full rounded-full bg-foreground transition-transform duration-(--orbit-duration-base) ease-(--orbit-ease-decelerate)" style={{ transform: `scaleX(${i <= at ? 1 : 0})`, transformOrigin: "left" }} />
-        </span>
-      ))}
-    </div>
-  );
-}
-
-/** The heading block every step starts with. */
-export function StepHead({ title, children }: { title: ReactNode; children?: ReactNode }) {
-  return (
-    <div className="mb-7">
-      <h1 className="text-[26px] font-medium leading-tight tracking-[-0.025em]">{title}</h1>
-      {children && <p className="mt-1.5 text-[15px] text-muted-foreground">{children}</p>}
-    </div>
-  );
-}
-
-/** A large tappable choice, for questions with a handful of answers. */
-export function Choice({ selected, onClick, title, children, icon }: { selected?: boolean; onClick: () => void; title: ReactNode; children?: ReactNode; icon?: ReactNode }) {
-  return (
-    <RowAction
-      type="button"
-      onClick={onClick}
-      aria-pressed={selected}
-      className={cx(
-        "press flex w-full items-center gap-3.5 rounded-[14px] border px-4 py-3.5 text-left transition-colors duration-(--orbit-duration-fast)",
-        selected ? "border-foreground bg-subtle" : "border-border bg-card hover:bg-subtle",
-      )}
-    >
-      {icon}
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-medium">{title}</span>
-        {children && <span className="mt-0.5 block text-[13px] text-muted-foreground">{children}</span>}
-      </span>
-    </RowAction>
-  );
-}
-
-/** A step on its way out can't be clicked, typed into or read out: only the arriving step is live. */
-function Leaving({ children }: { children: ReactNode }) {
-  const present = useIsPresent();
-  return (
-    <div inert={!present} aria-hidden={!present || undefined}>
+    <div key={step} ref={ref}>
       {children}
     </div>
+  );
+}
+
+export function StepProgress({
+  at,
+  of,
+}: {
+  at: number;
+  of: number;
+  className?: string;
+}) {
+  return (
+    <Badge>
+      Step {at + 1} of {of}
+    </Badge>
+  );
+}
+
+export function StepHead({
+  title,
+  children,
+}: {
+  title: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <header>
+      <h1 className="ui-as-page-title">{title}</h1>
+      {children && <p className="ui-as-page-sub">{children}</p>}
+    </header>
+  );
+}
+
+export function Choice({
+  selected,
+  onClick,
+  title,
+  children,
+  icon,
+}: {
+  selected?: boolean;
+  onClick: () => void;
+  title: ReactNode;
+  children?: ReactNode;
+  icon?: ReactNode;
+}) {
+  return (
+    <WorkspaceButton
+      type="button"
+      icon={icon}
+      variant={selected ? "primary" : "secondary"}
+      onClick={onClick}
+      aria-pressed={selected}
+    >
+      {title}
+      {children}
+    </WorkspaceButton>
   );
 }

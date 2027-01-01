@@ -5,16 +5,9 @@
   align-items: center;
   flex-wrap: wrap;
   min-width: 0;
-  font-size: 12px;
 }
 .files-position-copy input {
   flex: 1 1 10rem;
   min-width: 0;
   max-width: 100%;
-  font-size: max(1em, 16px);
-  border: var(--file-hair);
-  border-radius: 9px;
-  padding: 6px 10px;
-  background: var(--section);
-  color: var(--foreground);
 }

@@ -1,6 +1,5 @@
 // Admetos binds product data, permissions and validation to Apollo Design controls.
 import { type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes, useEffect } from "react";
-import { twMerge } from "tailwind-merge";
 import * as Apollo from "../../.apollo/build/controls";
 import type { ClientError } from "../client/port";
 import { useShell } from "../lib/shell-context";
@@ -12,7 +11,7 @@ export function cx(...xs: (string | false | null | undefined | 0)[]) {
 
 export function Avatar({ actor, size = 32, online }: { actor: { type: "user" | "agent"; id?: string; name: string; orb?: number }; size?: number; online?: boolean }) {
   return <Apollo.Avatar name={actor.name} seed={actor.id} kind={actor.type === "agent" ? "agent" : "person"}
-    size={size >= 40 ? 40 : size >= 32 ? 32 : size >= 24 ? 24 : 20} style={{width:size,height:size}}
+    size={size >= 40 ? 40 : size >= 32 ? 32 : size >= 24 ? 24 : 20}
     status={online === undefined ? undefined : online ? "online" : "away"} />;
 }
 
@@ -25,33 +24,25 @@ type Size = "sm" | "md" | "lg" | "icon";
 /** A Button's classes, for a link that must look like one (an <a> to Accounts, a router <Link>). */
 const tone = {primary:"default",secondary:"secondary",danger:"destructive",success:"default",accent:"default",ghost:"ghost"} as const;
 const dimension = {sm:"sm",md:"default",lg:"lg",icon:"icon"} as const;
-const shape = (variant: Variant, size: Size) => cx(
-  "apollo-action", "apollo-"+variant, "apollo-size-"+size,
-  size === "icon" && "size-9 p-0",
-);
-
-// Anchor actions use the exact same classes as Apollo buttons without nesting interactive elements.
-export function buttonCls(variant: Variant = "secondary", size: Size = "md", className?: string) {
-  return twMerge(Apollo.buttonVariants({variant:tone[variant],size:dimension[size]}),shape(variant,size),"rounded-full",className);
+export function buttonCls(variant: Variant = "secondary", size: Size = "md", _className?: string) {
+  return Apollo.buttonVariants({variant:tone[variant],size:dimension[size]});
 }
 
 export function Button({ variant = "secondary", size = "md", loading, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size; loading?: boolean; ref?: Ref<HTMLButtonElement> }) {
-  return <Apollo.Button type="button" data-destructive={variant === "danger" || undefined}
-    data-cue={children === "Cancel" || children === "Dismiss" ? "sunrise" : undefined}
-    {...rest} loading={loading} variant={tone[variant]} size={dimension[size]}
-    className={twMerge(shape(variant,size),className)} wrapperClassNames="min-w-0 justify-center">
+  return <Apollo.Button type="button" {...rest} loading={loading} variant={tone[variant]} size={dimension[size]}
+    className={className}>
     {children}
   </Apollo.Button>;
 }
 
-export const inputCls = "apollo-field w-full min-w-0 text-sm outline-none";
+export const inputCls = "";
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <label className="block space-y-1.5">
-      <span className="text-[13px] font-medium text-foreground">{label}</span>
+    <label>
+      <span>{label}</span>
       {children}
-      {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+      {hint && <span>{hint}</span>}
     </label>
   );
 }
@@ -59,10 +50,10 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 /** Like Field, for a group of controls (pickers, button sets): no <label> wrapping, so buttons keep their own names. */
 export function FieldGroup({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <div role="group" aria-label={label} className="space-y-1.5">
-      <span className="text-[13px] font-medium text-foreground">{label}</span>
+    <div role="group" aria-label={label}>
+      <span>{label}</span>
       {children}
-      {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+      {hint && <span>{hint}</span>}
     </div>
   );
 }
@@ -79,23 +70,15 @@ export { InputField, TextControl, CheckField, Select } from "./fields";
 
 export function Modal({ open, onClose, title, children, wide, bare, card, footer, aside }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; wide?: boolean; bare?: boolean; card?: boolean; footer?: ReactNode; aside?: ReactNode }) {
   const heading = aside ? <span className="flex min-w-0 items-center gap-2"><span className="min-w-0 flex-1 truncate">{title}</span>{aside}</span> : title;
-  return <Apollo.Dialog className={cx("admetos-dialog",bare && "apollo-bare")} open={open}
+  return <Apollo.Dialog open={open}
     onOpenChange={shown => {if(!shown) onClose()}} size={card ? "sm" : wide ? "lg" : "md"}
     title={heading} closeButton={!bare} closeLabel="Close" footer={footer}>
       {children}
   </Apollo.Dialog>;
 }
 
-export function IconTile({ children, size = 32, tone = "muted", className }: { children: ReactNode; size?: number; tone?: "muted" | "live"; className?: string }) {
-  return (
-    <span
-      aria-hidden
-      className={cx("flex shrink-0 items-center justify-center rounded-lg [&_svg]:size-4", tone === "live" ? "bg-floor/12 text-floor" : "bg-muted text-muted-foreground", size >= 44 && "[&_svg]:size-5", className)}
-      style={{ width: size, height: size }}
-    >
-      {children}
-    </span>
-  );
+export function IconTile({ children }: { children: ReactNode; size?: number; tone?: "muted" | "live"; className?: string }) {
+  return <span aria-hidden>{children}</span>;
 }
 
 export type BadgeTone = "muted" | "live" | "agent" | "warn" | "accent" | "danger";
@@ -121,7 +104,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, c
 }
 
 export function CheckCircle({ done = true, className }: { done?: boolean; className?: string }) {
-  return done ? <CompletionCircle className={cx("size-5 shrink-0 text-accent",className)} /> : <IncompleteCircle className={cx("size-5 shrink-0 text-faint",className)} />;
+  return done ? <CompletionCircle className={className} /> : <IncompleteCircle className={cx("size-5 shrink-0 text-faint",className)} />;
 }
 
 export function Switch({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
@@ -129,7 +112,7 @@ export function Switch({ label, checked, onChange, disabled }: { label: string; 
 }
 
 export function IconButton({ icon: I, label, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: Icon; label: string }) {
-  return <Apollo.IconButton icon={<I size={16}/>} label={label} className={cx("hit",className)} {...rest}/>;
+  return <Apollo.IconButton icon={<I size={16}/>} label={label} className={className} {...rest}/>;
 }
 
 export function useCrumb(title: string | null) {
