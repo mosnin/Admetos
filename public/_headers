@@ -5,3 +5,9 @@
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()
+/connect/admetos-connect.html
+  Content-Disposition: attachment; filename="admetos-connect.html"
+  Cache-Control: no-cache
+/connect/admetos-toolkit.html
+  Content-Disposition: attachment; filename="admetos-toolkit.html"
+  Cache-Control: no-cache

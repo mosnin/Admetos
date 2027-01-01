@@ -6,6 +6,13 @@
   "trailingSlash": true,
   "headers": [
     {
+      "source": "/connect/admetos-connect.html",
+      "headers": [
+        { "key": "Content-Disposition", "value": "attachment; filename=admetos-connect.html" },
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    },
+    {
       "source": "/connect/admetos-toolkit.html",
       "headers": [
         { "key": "Content-Disposition", "value": "attachment; filename=admetos-toolkit.html" },

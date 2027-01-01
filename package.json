@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "node scripts/render-site.mjs && vite build && node platform/integrations/mcp/console/build.mjs --out dist/connect/admetos-toolkit.html",
+    "build": "node scripts/render-site.mjs && vite build && node platform/integrations/mcp/console/build.mjs --out dist/connect/admetos-toolkit.html && node scripts/export-connect.mjs",
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {

@@ -15,7 +15,7 @@ const TaskGuide = lazy(() => import("./TaskGuide"));
 const ToolPicker = lazy(() => import("./ToolPicker"));
 type Workspace = { slug: string; name: string; role: "member" | "admin" | "owner" };
 type Destination = { base: string; issuer: string };
-type Props = { installed?: string[]; task?: string | null; target?: Destination; workspace?: Workspace; client?: string | null; entry?: string | null; app?: string | null };
+type Props = { offline?: boolean; initialGuides?: string[]; initialProfile?: string | null; installed?: string[]; task?: string | null; target?: Destination; workspace?: Workspace; client?: string | null; entry?: string | null; app?: string | null };
 type Tab = "install" | "tasks" | "tools" | "access";
 const sections = [
   ["install", "Set up"], ["tasks", "Tasks"], ["tools", "Tools"], ["access", "Access"],
@@ -134,11 +134,11 @@ function Verify({ profile, slug, issuer }: { issuer: string; profile: Profile; s
   </section>;
 }
 
-export function ConnectCenter({ workspace, client, entry, app, task, installed, target = { base: gateway.slice(0, -1), issuer: accountOrigin } }: Props) {
+export function ConnectCenter({ workspace, client, entry, app, task, installed, offline = false, initialGuides = [], initialProfile, target = { base: gateway.slice(0, -1), issuer: accountOrigin } }: Props) {
   const [tab, chooseTab] = useState<Tab>(entry === "tasks" || entry === "tools" || entry === "access" ? entry : "install");
   const [host, chooseHost] = useState<Host>(() => initialHost(client ?? null));
-  const [profile, chooseProfile] = useState<Profile>("standard");
-  const [guides, changeGuides] = useState<string[]>([]);
+  const [profile, chooseProfile] = useState<Profile>(initialProfile === "ticketed" ? "ticketed" : "standard");
+  const [guides, changeGuides] = useState<string[]>(() => products.map(([id]) => id).filter(id => initialGuides.includes(id)));
   const [entered, setEntered] = useState("");
   const [touched, touch] = useState(false);
   const [browsed, browse] = useState(tab === "tools");
@@ -163,7 +163,15 @@ export function ConnectCenter({ workspace, client, entry, app, task, installed, 
   const invalid = touched && raw.length > 0 && !slug;
   const admin = workspace?.role === "owner" || workspace?.role === "admin";
   const product = profile === "ticketed" ? [] : guides;
-  const signin = appOrigin + "/mcp?client=" + host.id + "&view=" + tab;
+  // Carry only known display and packaging choices through workspace sign-in.
+  // A read selection, prompt, credential or arbitrary endpoint never belongs here.
+  const selection = new URLSearchParams({ client: host.id, view: tab, profile });
+  if (slug) selection.set("workspace", slug);
+  for (const id of product) selection.append("guide", id);
+  const next = "/mcp?" + selection;
+  const signin = appOrigin + (slug
+    ? "/auth/login?" + new URLSearchParams({ org: slug, return_to: next })
+    : next);
   return <div className="connect-center">
     <header className="connect-heading">
       <div>
@@ -190,7 +198,7 @@ export function ConnectCenter({ workspace, client, entry, app, task, installed, 
               <LabelInput label="Workspace slug" value={entered} autoComplete="off" name="workspace"
                 maxLength={40} autoCorrect="off" spellCheck={false} autoCapitalize="none" aria-invalid={invalid}
                 aria-describedby="workspace-hint" onChange={v => setEntered(v.toLowerCase())} onBlur={() => touch(true)}/>
-              <a className="orbit-button" data-variant="outline" href={signin}>Use my account<ArrowUpRight/></a>
+              <a className="orbit-button" data-variant="outline" href={signin} referrerPolicy="no-referrer">Use my account<ArrowUpRight/></a>
             </div>}
           {!workspace && <p id="workspace-hint" role={invalid ? "alert" : undefined}>
             {invalid ? "Use 2–40 letters, digits or hyphens. Start with a letter and end with a letter or digit." :
@@ -206,7 +214,7 @@ export function ConnectCenter({ workspace, client, entry, app, task, installed, 
               {item === host && <Check size={14} aria-hidden/>}
             </button>)}
           </div>
-          <details className="connect-settings">
+          <details className="connect-settings" open={initialProfile === "ticketed" || !!initialGuides.length || undefined}>
             <summary><Settings2 size={16}/>Package options
               <small>{profile === "ticketed" ? "Ticketed" : guides.length ? guides.length + " guides" : "Standard"}</small><ChevronDown size={14}/>
             </summary>
@@ -234,9 +242,14 @@ export function ConnectCenter({ workspace, client, entry, app, task, installed, 
           <p>{host.check}</p>
         </section>
         <Verify issuer={target.issuer} profile={profile} slug={slug}/>
-        {target.issuer === accountOrigin && target.base.replace(/\/$/, "") + "/" === gateway && <details className="connect-settings">
+        {!offline && target.issuer === accountOrigin && target.base.replace(/\/$/, "") + "/" === gateway && <details className="connect-settings">
           <summary><PackageOpen size={16}/>Offline setup and verification<ChevronDown size={14}/></summary>
-          <p>Build packages, compare a ZIP or review receipts on your own device. Open the downloaded file in a browser. It contains no account credentials.</p>
+          <p>Save this setup page to build client packages and plan tasks offline. Open the downloaded file in a browser. Sign-in and authorization still require a connection.</p>
+          <a className="orbit-link" download="admetos-connect.html" referrerPolicy="no-referrer"
+            href={(workspace ? "https://admetos.org" : "") + "/connect/admetos-connect.html"}>
+            <ArrowDownToLine size={15}/>Save Connect for offline use
+          </a>
+          <p>For administrators, the toolkit also compares ZIPs and reviews receipts on your device.</p>
           <a className="orbit-link" download="admetos-toolkit.html" referrerPolicy="no-referrer"
             href={(workspace ? "https://admetos.org" : "") + "/connect/admetos-toolkit.html"}>
             <ArrowDownToLine size={15}/>Download offline toolkit
@@ -268,7 +281,7 @@ export function ConnectCenter({ workspace, client, entry, app, task, installed, 
         <PackageOpen size={26}/>
         <h3>Already installed?</h3>
         <p>After a permissions change, refresh the assistant’s tool list. Disconnect old clients and revoke any separate keys.</p>
-        {!workspace && <a href={signin} className="orbit-link">Open your workspace<ArrowUpRight size={14}/></a>}
+        {!workspace && <a href={signin} referrerPolicy="no-referrer" className="orbit-link">Open your workspace<ArrowUpRight size={14}/></a>}
       </aside>
     </div>
   </div>;

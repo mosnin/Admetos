@@ -1,0 +1,10 @@
+.local-top { border-bottom: 1px solid var(--orbit-line); }
+.local-top > div, main, footer { width: min(1060px,100% - 40px); margin-inline: auto; }
+.local-top > div { display: flex; gap: 10px; align-items: center; padding-block: 18px; }
+.local-top strong { font-size: 20px; letter-spacing: -.04em; font-weight: 600; }
+.local-top span { font-size: 12px; color: var(--orbit-secondary); background: var(--orbit-soft); border-radius: 20px; padding: 4px 10px; }
+.local-top button { margin-left: auto; }
+main { padding-block: clamp(32px,5vw,64px) 0; }
+footer { padding: 24px 0 40px; border-top: 1px solid var(--orbit-line); font-size: 13px; color: var(--orbit-secondary); line-height: 1.56; }
+footer summary { margin-top: 12px; color: var(--orbit-ink); cursor: pointer; }
+footer pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }

@@ -107,13 +107,14 @@ function LabelInput({ label, corner = 16, value, onChange, ...field }: Field) {
           <path className="lbi-gap" d={gapR} pathLength={1} />
         </svg>
 
-        <label aria-label={label} className="lbi-label" htmlFor={id} ref={lab}>
+        <label className="lbi-label" htmlFor={id} ref={lab}>
           {[...label].map((ch, i) => (
             <span key={i} style={{ "--i": i } as React.CSSProperties}>{ch}</span>
           ))}
         </label>
 
         <input
+          aria-label={label}
           {...field}
           id={id}
           type="text"

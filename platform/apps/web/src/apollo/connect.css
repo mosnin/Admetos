@@ -345,7 +345,12 @@
   .tool-modes label { min-width: auto; }
   .tool-row summary { font-size: 14px; }
   .tool-row > div:last-child { align-items: center; }
-  .connect-center .tool-jump { display: flex; width: fit-content; margin-inline: auto; position: sticky; z-index: 2; bottom: max(16px,env(safe-area-inset-bottom)); align-self: center; margin-top: 24px; box-shadow: var(--orbit-shadow); }
+  .tool-directory .tool-count:has(.tool-jump) {
+    position: sticky; top: var(--tools-top,0px); z-index: 2; min-height: 48px; padding-block: 6px;
+    background: var(--orbit-page); flex-wrap: wrap; gap: 4px 8px;
+  }
+  .connect-center .tool-jump { display: inline-flex; padding-inline: 11px; margin-left: auto; }
+  .tool-directory .tool-count .orbit-link { font-size: 12px; }
 }
 
 /* Bencho context meter · 64 available positions, one per exact tool. */

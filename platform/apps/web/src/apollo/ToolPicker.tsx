@@ -101,6 +101,9 @@ export default function ToolPicker({ slug, role, initialApp, issuer, installed }
       </div>
       <div className="tool-count"><span role="status">{visible.length} {visible.length === 1 ? "tool" : "tools"}</span>
         {(query || app || effect || onlyReads || onlyInstalled) && <button className="orbit-link" type="button" onClick={clearFilters}>Clear filters</button>}
+      {rows.length > 0 && <button type="button" className="orbit-button tool-jump" data-size="sm" onClick={review}>
+        <ClipboardList size={16}/>Review ({rows.length})
+      </button>}
       </div>
       {visible.slice(0, limit).map(t => {
         const allowed = eligible(t, who) && hasApp(t);
@@ -136,9 +139,6 @@ export default function ToolPicker({ slug, role, initialApp, issuer, installed }
       {!visible.length && <p>No tools match this search. Try another name or clear the filters.</p>}
       {visible.length > limit && <button type="button" className="orbit-button" data-variant="secondary"
         onClick={() => more(limit + 24)}>Show more tools</button>}
-      {rows.length > 0 && <button type="button" className="orbit-button tool-jump" onClick={review}>
-        <ClipboardList size={16}/>Review {rows.length} selected
-      </button>}
     </section>
     <section className="connect-aside tool-plan" ref={plan} tabIndex={-1} aria-label="Read list">
       <h3><ClipboardList size={19}/> Prepare a read list</h3>
