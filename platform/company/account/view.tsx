@@ -1,4 +1,4 @@
-import { DotGlobe } from "../src/apollo";
+import { Check, ChevronDown, ChevronRight, DotGlobe, Search, User, X } from "../../apps/web/.apollo/build/controls";
 import { useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -10,7 +10,7 @@ import {
   Ledger,
   type Page,
 } from "../src/overview";
-import { Icon, Panel } from "../src/ui";
+import { Panel } from "../src/ui";
 import { date, day, series, titleCase } from "../src/model";
 import { History } from "../src/graph";
 
@@ -99,7 +99,7 @@ function Row({
   return action ? (
     <button className="row" onClick={action}>
       {content}
-      <Icon name="next" />
+      <ChevronRight aria-hidden />
     </button>
   ) : (
     <div className="row">{content}</div>
@@ -117,7 +117,7 @@ function InspectLink({ name, url }: { name: string; url: string }) {
   return (
     <a href={url} target="_blank" rel="noreferrer" className="row">
       <span>{name}</span>
-      <Icon name="next" />
+      <ChevronRight aria-hidden />
     </a>
   );
 }
@@ -172,7 +172,7 @@ function Dashboard({ data: d }: { data: Snapshot }) {
       removeEventListener("popstate", pop);
       removeEventListener("keydown", find);
     };
-  }, []);
+  }, [w.personal]);
   const auth: Log[] = d.signins.map(([at, ok]) => ({
     at: iso(at),
     title: "Sign-in",
@@ -252,7 +252,7 @@ function Dashboard({ data: d }: { data: Snapshot }) {
         {picked ? (
           <button className="soft" onClick={() => select("")}>
             {date(chosen)}
-            <Icon name="x" />
+            <X aria-hidden />
           </button>
         ) : (
           <small>
@@ -431,7 +431,7 @@ function Dashboard({ data: d }: { data: Snapshot }) {
           href={"/?workspace=" + String(d.spaces.indexOf(s) + 1) + "#" + page}
         >
           <span>{s.name}</span>
-          {s === w ? <Icon name="check" /> : <Icon name="next" />}
+          {s === w ? <Check aria-hidden /> : <ChevronRight aria-hidden />}
         </a>
       ))}
     </>
@@ -452,13 +452,13 @@ function Dashboard({ data: d }: { data: Snapshot }) {
       rel="noreferrer"
     >
       Admetos account
-      <Icon name="next" />
+      <ChevronRight aria-hidden />
     </a>
   );
   const spaceLink = (
     <a className="row" href={org} target="_blank" rel="noreferrer">
       Manage workspace
-      <Icon name="next" />
+      <ChevronRight aria-hidden />
     </a>
   );
   const info = (
@@ -528,7 +528,7 @@ function Dashboard({ data: d }: { data: Snapshot }) {
   const openSample = (
     <a href={sample + "#" + page} className="soft">
       Explore sample data
-      <Icon name="next" />
+      <ChevronRight aria-hidden />
     </a>
   );
   const panel = (title: string, body: ReactNode) => (
@@ -562,21 +562,21 @@ function Dashboard({ data: d }: { data: Snapshot }) {
               show("search");
             }}
           >
-            <Icon name="search" />
+            <Search aria-hidden />
           </button>
           <button
             className="icon"
             aria-label="Account"
             onClick={() => show("account")}
           >
-            <Icon name="account" />
+            <User aria-hidden />
           </button>
         </div>
       </header>
       <div className="rail">
         <button className="workspace" onClick={() => show("spaces")}>
           <span>{w.name}</span>
-          <Icon name="down" />
+          <ChevronDown aria-hidden />
         </button>
         <Navigation
           page={page}
@@ -591,19 +591,19 @@ function Dashboard({ data: d }: { data: Snapshot }) {
             <h1>{nav[page]}</h1>
             <button className="quiet" onClick={() => show("spaces")}>
               {w.name}
-              <Icon name="down" />
+              <ChevronDown aria-hidden />
             </button>
           </div>
         )}
         {page === "home" && (
           <>
             <section className="panorama">
-              <div className="cloud-globe" aria-hidden="true"><DotGlobe density={45} arcs={0} speed={12} ocean={false}/></div>
+              <div className="cloud-globe" aria-hidden="true"><DotGlobe/></div>
               <div>
                 <h1>
                   <button onClick={() => show("spaces")}>
                     {w.personal ? "Personal cloud" : w.name}
-                    <Icon name="down" />
+                    <ChevronDown aria-hidden />
                   </button>
                 </h1>
                 <div className="summary">
@@ -907,7 +907,7 @@ function Dashboard({ data: d }: { data: Snapshot }) {
             {destinations.slice(main.length).map((k) => (
               <button key={k} className="row" onClick={() => go(k)}>
                 <Destination id={k} />
-                <Icon name="next" />
+                <ChevronRight aria-hidden />
               </button>
             ))}
             <Row name="Switch workspace" action={() => show("spaces")} />
@@ -939,7 +939,7 @@ function Dashboard({ data: d }: { data: Snapshot }) {
             {lookup.map((k) => (
               <button className="row" key={k} onClick={() => go(k)}>
                 <Destination id={k} />
-                <Icon name="next" />
+                <ChevronRight aria-hidden />
               </button>
             ))}
             {d.spaces
@@ -951,7 +951,7 @@ function Dashboard({ data: d }: { data: Snapshot }) {
                   key={x.slug}
                 >
                   {x.name}
-                  <Icon name="next" />
+                  <ChevronRight aria-hidden />
                 </a>
               ))}
           </>,

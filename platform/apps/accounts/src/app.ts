@@ -1477,7 +1477,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         gateway:options.autonomy,wallet:options.wallet,activity:options.cloudEvents ?? options.activity,
         token:async()=> (await auth.api.consoleBusToken({body:{org:{id:space.id,slug:space.slug,name:space.name}}})).token,
         connections:!!options.connections,composio:manager&&!!options.composioKey});
-      return c.json({...data,subject:user.id},200,privateHeaders);
+      return c.json({...data,subject:user.id,account:{name:user.name,email:user.email}},200,privateHeaders);
     });
     app.post("/company/:org/:action",async c=>{
       if(!sameOrigin(c)||c.req.header("content-type")?.split(";")[0]!=="application/json")

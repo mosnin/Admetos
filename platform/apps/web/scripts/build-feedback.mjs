@@ -17,9 +17,10 @@ const source = path => readFile(resolve(web, path), "utf8");
 // Keep sign-in functional without hydration and without relaxing its script policy.
 const design = await import("../.apollo/build/controls.js");
 const theme = await source(".apollo/build/theme.css");
-assets["apollo/theme.css"] = theme;
-for (const [, file] of theme.matchAll(/url\('\.\/([\w.-]+\.woff2)'\)/g)) {
-  assets["apollo/" + file] = await readFile(resolve(web, ".apollo/apps/orbit/public/fonts", file));
+// On the Accounts origin the same original font files live with the CSS.
+assets["apollo/theme.css"] = theme.replaceAll("/fonts/", "/assets/apollo/");
+for (const file of await readdir(resolve(web, ".apollo/apps/orbit/public/fonts"))) {
+  if (file.endsWith(".woff2")) assets["apollo/" + file] = await readFile(resolve(web, ".apollo/apps/orbit/public/fonts",file));
 }
 const symbols = {
   overview: "House", team: "Layers2", key: "Code", person: "User", shield: "ShieldCheck",
@@ -49,7 +50,7 @@ if (process.argv[2] === "--worker") {
   paths.push("/brand-mark-96.png");
   if (process.argv.includes("--company")) {
     // Only ship the application and its public design assets. No preview entry points.
-    const names = ["company.js","company.css","chart.css","poggle.png","admetos.png",
+    const names = ["company.js","company.css","poggle.png","admetos.png",
       "Bklit-LICENSE.txt","Inter-LICENSE.txt","Bencho-MIT.txt"];
     for (const [folder, ext] of [["marks",".svg"]]) {
       const entries = await readdir(resolve(accounts,"../../company",folder));

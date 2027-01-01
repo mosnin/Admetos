@@ -39,3 +39,8 @@ export { WorkspaceButton, WorkspaceGlyph } from "./packages/orbit/src/components
 export { InteractionSounds } from "./packages/orbit/src/components/InteractionSounds";
 export { soundsEnabled, setSoundsEnabled, subscribeToSounds } from "./packages/orbit/src/utils/sounds";
 export { StatCard } from "./packages/orbit/screens/stat-card-clean";
+export { default as AgentActivityScreen, type ActivityItem, type ActivityApp } from "./packages/orbit/screens/agent-activity";
+export { default as IntegrationsScreen, type IntegrationSection } from "./packages/orbit/screens/integrations";
+export { WorkspacePanel } from "./packages/orbit/screens/app-shell";
+export { default as OneTimeCode } from "./packages/orbit/bencho/one-time-code";
+export { default as DotGlobe } from "./packages/orbit/bencho-pro/dot-globe";

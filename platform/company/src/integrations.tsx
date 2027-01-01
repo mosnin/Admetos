@@ -1,9 +1,9 @@
+import { ChevronRight, Search, WorkspacePlug } from "../../apps/web/.apollo/build/controls";
 import { InputField, Select as ChoiceField } from "../../apps/web/src/components/fields";
 import { RowAction, PanelAction } from "../../apps/web/src/components/actions";
 import { useEffect, useState } from "react";
-import { supported, type Provider } from "./model";
+import { supported } from "./model";
 import { root, example, integrations as act, issue } from "./api";
-import { Icon } from "./ui";
 const norm = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, "");
 export const brand = (slug: string) => supported[norm(slug)] || label(slug);
 export function Logo({ slug }: { slug: string }) {
@@ -19,7 +19,7 @@ export function Logo({ slug }: { slug: string }) {
       src={new URL(id + ".svg", root).href}
     />
   ) : (
-    <Icon name="integrations" />
+    <WorkspacePlug aria-hidden />
   );
 }
 
@@ -53,10 +53,10 @@ export function Integrations({
   const selected = triggers?.choices.find((t) => t.slug === type);
   useEffect(() => {
     let ignore = false;
-    fail(false);
     act(account ? { op: "triggers", account } : { op: "list" })
       .then((response) => {
         if (ignore) return;
+        fail(false);
         if (account) replace(response as Types);
         else set(response as Catalog);
       })
@@ -66,7 +66,7 @@ export function Integrations({
     return () => {
       ignore = true;
     };
-  }, [account, revision, act]);
+  }, [account, revision]);
   async function run(op: Record<string, unknown>) {
     if (busy) return;
     tell("");
@@ -97,7 +97,7 @@ export function Integrations({
   const feedback = error ? (
     <p role="alert">
       Couldn’t verify the connection.{" "}
-      <RowAction onClick={() => refresh((x) => x + 1)}>Check again</RowAction>
+      <RowAction onClick={() => {fail(false); refresh((x) => x + 1);}}>Check again</RowAction>
     </p>
   ) : message ? (
     <p role="status">{message}</p>
@@ -269,7 +269,7 @@ export function Integrations({
   return (
     <section>
       <label className="search">
-        <Icon name="search" />
+        <Search aria-hidden />
         <InputField
           value={query}
           placeholder="Search integrations"
@@ -298,7 +298,7 @@ export function Integrations({
                     <Logo slug={a.slug} />
                     <strong>{brand(a.slug)}</strong>
                     <small>Triggers</small>
-                    <Icon name="next" />
+                    <ChevronRight aria-hidden />
                   </RowAction>
                 ))}
               </div>

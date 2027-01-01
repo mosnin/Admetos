@@ -82,6 +82,7 @@ export type RegistryAgent = {
   }[];
 };
 export type Cloud = {
+  account?: {name: string; email: string};
   files?: {
     usage?: { bytes: number; reservedBytes: number; quota: number; writesHeld: boolean; freeBytes: number; maxFileBytes: number };
     recent?: { name: string; urn: string; bytes: number }[];

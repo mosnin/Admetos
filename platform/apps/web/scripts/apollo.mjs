@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { transformAsync } from "@babel/core";
 import stylex from "@stylexjs/babel-plugin";
 import { build } from "esbuild";
@@ -102,33 +102,15 @@ await build({
     },
   }],
 });
-const globals = read(join(root, "apps/orbit/src/styles/globals.css"));
-const fonts = globals.match(/@font-face\s*\{[^}]*\}/g)
-  .filter(rule => /Inter|GeistMono/.test(rule)).join("\n")
-  .replaceAll("/fonts/", "../apps/orbit/public/fonts/");
-
-const motion = read(join(orbit, "src/styles/motion.css"));
 const css = stylex.processStylexRules(rules, true);
-// Resolve the same tokens at build time for the React dashboard and server-rendered Accounts.
-// Both can paint the correct surface before their first script executes.
-const themeModule = join(output, "theme.js");
-await build({
-  entryPoints: [join(web, "scripts/theme.ts")], outfile: themeModule, bundle: true,
-  packages: "external", platform: "node", format: "esm", target: "node22",
-});
-const { tokens } = await import(pathToFileURL(themeModule));
-const variables = Object.entries(tokens).map(([key, value]) => {
-  if (!value || value.includes("undefined")) throw new Error("Missing Apollo token for " + key);
-  return "  --" + key + ":" + value + ";";
-}).join("\n");
-const workspace = ":root {\n" + variables + "\n}";
-const designVariables = css.match(/^@layer priority1\{[\s\S]*?^\}$/m)?.[0];
-if (!designVariables) throw new Error("Apollo token declarations are unavailable.");
-write(join(output, "theme.css"), [
-  fonts.replaceAll("../apps/orbit/public/fonts/", "./"), motion, designVariables, workspace,
-].join("\n"));
-write(join(output, "surfaces.css"), css);
 write(join(output, "controls.css"), css);
+
+// Accounts and the company dashboard use the exact same Orbit styles as Files.
+// Keep the complete font set and let the original globals define the palette.
+run(process.execPath, [
+  join(web,"node_modules/@tailwindcss/cli/dist/index.mjs"),
+  "-i",join(web,"src/styles.css"), "-o",join(output,"theme.css"), "--minify",
+], {cwd: web});
 
 // Type the application against the same component props that ship.
 ts.createProgram([entry, trend], {

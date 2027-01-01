@@ -24,13 +24,13 @@ export const privateHeaders = {
 export function companyPage() {
   const base = "/assets/company/";
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Admetos</title><link rel="icon" href="${base}admetos.png"><link rel="stylesheet" href="/assets/apollo/theme.css"><link rel="stylesheet" href="${base}chart.css"><link rel="stylesheet" href="${base}company.css"></head><body><div id="company"><noscript><a href="/dashboard/files">Files</a> <a href="/dashboard/workspaces">Account and workspaces</a></noscript></div><script src="${base}company.js" defer></script></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Admetos</title><link rel="icon" href="${base}admetos.png"><link rel="stylesheet" href="${base}company.css"></head><body><div id="company" class="h-dvh"><noscript><a href="/dashboard/files">Files</a> <a href="/dashboard/workspaces">Account and workspaces</a></noscript></div><script src="${base}company.js" defer></script></body></html>`,
     {
       headers: {
         ...privateHeaders,
         "Content-Type": "text/html;charset=utf-8",
         "Content-Security-Policy":
-          "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+          "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
       },
     },
   );

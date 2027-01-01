@@ -1,10 +1,10 @@
-import { PanelLink, PanelAction, InlineAction, RowAction, IconAction } from "../../apps/web/src/components/actions";
+import { Check, ChevronRight, FolderOpen, Grid2x2, House, Key, Play, Plus, Users, X } from "../../apps/web/.apollo/build/controls";
+import { PanelLink, PanelAction, InlineAction, RowAction } from "../../apps/web/src/components/actions";
 import { InputField, TextControl, Select as ChoiceField } from "../../apps/web/src/components/fields";
-import { WorkspaceLibrary } from "./library";
-import { WorkspaceSurface } from "../../apps/web/.apollo/build/controls";
+import { Workspace } from "./workspace";
+import { InteractionSounds, EmptyState, Spinner, WorkspaceButton } from "../../apps/web/.apollo/build/controls";
 import {
   AgentName,
-  Navigation,
   Destination,
   nav,
   destinations,
@@ -30,7 +30,6 @@ import {
   type Run,
   type EventRow,
   byDay,
-  series,
   durations,
   relatedRun,
   related,
@@ -51,9 +50,9 @@ import {
   newest,
   completed,
 } from "./model";
-import { example, root, org, load, issue, agents, turns, request } from "./api";
-import { Icon, Panel } from "./ui";
-import { Integrations, Logo } from "./integrations";
+import { example, org, load, issue, agents, turns, request } from "./api";
+import { Panel } from "./ui";
+import { Integrations } from "./integrations";
 import { History } from "./graph";
 import { Editor } from "./editor";
 const route = (): Page =>
@@ -62,7 +61,6 @@ const route = (): Page =>
     : location.hash === "#runs"
       ? "telemetry"
       : "home";
-const logo = new URL("admetos.png", root).href;
 const when = (at: number) => date(new Date(at).toISOString(), true);
 const measure = (value: number, name: string) =>
   name === "Spend" ? money(value) : value.toLocaleString("en-US");
@@ -114,30 +112,18 @@ function App() {
     }
   }, []);
   useEffect(() => {
-    void refresh();
+    const opening = requestAnimationFrame(() => void refresh());
     const update = (e: PageTransitionEvent) => {
       if (e.persisted) void refresh();
     };
     addEventListener("pageshow", update);
-    return () => removeEventListener("pageshow", update);
+    return () => { cancelAnimationFrame(opening); removeEventListener("pageshow", update); };
   }, [refresh]);
   return data ? (
     <Home data={data} refresh={refresh} loading={busy} />
   ) : (
-    <main className="center">
-      <img width="30" height="30" src={logo} alt="Admetos" />
-      {error ? (
-        <>
-          <p role="alert">{error}</p>
-          <PanelAction tone="secondary" onClick={refresh}>
-            Retry
-          </PanelAction>
-          {!example && <a href="/dashboard?view=directory">Account</a>}
-        </>
-      ) : (
-        <p role="status">Opening workspace…</p>
-      )}
-    </main>
+    <EmptyState bare tall title={error || "Opening workspace…"} icon={error ? undefined : <Spinner/>}
+      action={error ? <WorkspaceButton onClick={refresh}>Retry</WorkspaceButton> : undefined}/>
   );
 }
 const mode = {
@@ -147,54 +133,6 @@ const mode = {
 };
 const moneyToday = (a: Agent, d: Cloud) =>
   a.usage.day === day(d.asOf) ? a.usage.microsToday : 0;
-function SignIns({ data, asOf }: { data: NonNullable<Cloud["signIns"]>; asOf: string }) {
-  const [mode, change] = useState("Sign-ins");
-  const [chosen, select] = useState("");
-  const points = series(data.filter(x => x.success === (mode === "Sign-ins")), asOf, 7);
-  const picked = points.find(x => x.key === chosen);
-  return (
-    <section className="activity accountActivity">
-      <div className="line">
-        <ChoiceField
-          aria-label="Account activity"
-          className="plain"
-          value={mode}
-          onValueChange={(nextValue) => {
-            change(nextValue);
-            select("");
-          }}
-        >
-          <option>Sign-ins</option>
-          <option>Failed attempts</option>
-        </ChoiceField>
-        <small>7 days</small>
-      </div>
-      <div className="total">
-        <span>{picked?.count ?? points.reduce((t, x) => t + x.count, 0)}</span>
-        {picked ? (
-          <PanelAction tone="secondary" onClick={() => select("")}>
-            {date(chosen)}
-            <Icon name="x" />
-          </PanelAction>
-        ) : (
-          <small>
-            {date(points[0].key)} to {date(points.at(-1)!.key)} · UTC
-          </small>
-        )}
-      </div>
-      <History
-        data={points}
-        metric={mode}
-        chosen={chosen}
-        select={(k) => {
-          select(k);
-        }}
-        compare={false}
-      />
-    </section>
-  );
-}
-
 function Home({
   data: d,
   refresh,
@@ -240,10 +178,10 @@ function Home({
   const base = "/orgs/" + org;
   const workspaceLinks = example ? null : (
     <nav className="workspace-links" aria-label="Workspace">
-      <a href={"/dashboard/overview?view=directory&org=" + org}><Icon name="overview" />Overview</a>
-      <a href={"/dashboard/products?org=" + org}><Icon name="home" />Products</a>
-      <a href={base}><Icon name="team" />{d.workspace.personal ? "Workspace settings" : "People and teams"}</a>
-      <a href={"/mcp-keys?org=" + org}><Icon name="key" />AI clients</a>
+      <a href={"/dashboard/overview?view=directory&org=" + org}><House aria-hidden />Overview</a>
+      <a href={"/dashboard/products?org=" + org}><Grid2x2 aria-hidden />Products</a>
+      <a href={base}><Users aria-hidden />{d.workspace.personal ? "Workspace settings" : "People and teams"}</a>
+      <a href={"/mcp-keys?org=" + org}><Key aria-hidden />AI clients</a>
     </nav>
   );
   const decisions = d.items.filter((x) => !!x.approval);
@@ -276,7 +214,7 @@ function Home({
     setPage(next);
     if (location.hash !== "#" + next) history.pushState(null, "", "#" + next);
     window.scrollTo(0, 0);
-    document.querySelector("main.page")?.scrollTo(0, 0);
+    document.querySelector(".ui-as-main")?.scrollTo(0, 0);
   }
   useEffect(() => {
     const pop = () => {
@@ -284,20 +222,9 @@ function Home({
       change();
       reset();
     };
-    const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        if (!view) {
-          search("");
-          push({ panel: "search" });
-        }
-      }
-    };
     addEventListener("popstate", pop);
-    addEventListener("keydown", key);
     return () => {
       removeEventListener("popstate", pop);
-      removeEventListener("keydown", key);
     };
   }, [view]);
   useEffect(() => {
@@ -315,7 +242,7 @@ function Home({
       );
       return () => clearInterval(t);
     }
-  }, [d, loading, view]);
+  }, [d, loading, view, refresh, list]);
   useEffect(() => {
     if (!a || p !== "agent" || example) return;
     let stale = false;
@@ -330,7 +257,7 @@ function Home({
     return () => {
       stale = true;
     };
-  }, [p, a?.id, d]);
+  }, [p, a, d]);
   async function command(c: Record<string, unknown>) {
     if (busy || loading) return;
     lock(true);
@@ -370,8 +297,6 @@ function Home({
     const k = day(new Date(r.turn.startedAt).toISOString());
     return chosen ? k === chosen : k >= days[0].key && k <= days.at(-1)!.key;
   });
-  const choice = pending[0],
-    requester = focus(choice?.agent);
   const create = (
     <PanelAction
       tone="primary"
@@ -380,7 +305,7 @@ function Home({
         push({ panel: "new" });
       }}
     >
-      <Icon name="plus" />
+      <Plus aria-hidden />
       New agent
     </PanelAction>
   );
@@ -477,7 +402,6 @@ function Home({
           calls: d.usage.agents.find((a) => a.agentId === view.id)?.calls,
         }
       : undefined);
-  const failed = checks.find((x) => x.state === "Failed");
   const matched = (x: EventRow) => list.find((a) => related(x, a));
   const evidenceByRun = new Map<string, EventRow[]>();
   for (const x of checks) {
@@ -658,7 +582,7 @@ function Home({
           <small>
             {e.passed} of {e.passed + e.failed} passed
           </small>
-          <Icon name="next" />
+          <ChevronRight aria-hidden />
         </RowAction>
       )
     );
@@ -725,7 +649,7 @@ function Home({
           {selected ? (
             <PanelAction tone="secondary" onClick={() => select("")}>
               {date(chosen)}
-              <Icon name="x" />
+              <X aria-hidden />
             </PanelAction>
           ) : (
             <small>
@@ -808,7 +732,7 @@ function Home({
         <small>{time(t.startedAt)}</small>
         <span>{runStatus(r)}</span>
         <small>{money(t.micros)}</small>
-        <Icon name="next" />
+        <ChevronRight aria-hidden />
       </RowAction>
     );
   }
@@ -825,7 +749,7 @@ function Home({
               ? "Expired"
               : x.state}
         </span>
-        <Icon name="next" />
+        <ChevronRight aria-hidden />
       </RowAction>
     );
   }
@@ -864,7 +788,7 @@ function Home({
                   disabled={busy}
                   onClick={() => push({ panel: "summon", id: a.id })}
                 >
-                  <Icon name="play" />
+                  <Play aria-hidden />
                   Run now
                 </PanelAction>
                 <PanelAction
@@ -910,7 +834,7 @@ function Home({
           }}
         >
           <span>Telemetry</span>
-          <Icon name="next" />
+          <ChevronRight aria-hidden />
         </RowAction>
         <h3>Triggers</h3>
         {a.wakes.length ? (
@@ -926,7 +850,7 @@ function Home({
                 onClick={() => inspect(parent.id)}
               >
                 <span>{triggerName(w, list)}</span>
-                <Icon name="next" />
+                <ChevronRight aria-hidden />
               </RowAction>
             ) : (
               <p key={i}>
@@ -942,7 +866,7 @@ function Home({
         {down.map((b) => (
           <RowAction key={b.id} className="row" onClick={() => inspect(b.id)}>
             <span>Triggers {b.name} on completion</span>
-            <Icon name="next" />
+            <ChevronRight aria-hidden />
           </RowAction>
         ))}
         {a.state !== "stopped" && (
@@ -971,7 +895,7 @@ function Home({
             className="row"
             onClick={() => push({ panel: "skill", id: a.id })}
           >
-            Review skill proposals ({a.proposals})<Icon name="next" />
+            Review skill proposals ({a.proposals})<ChevronRight aria-hidden />
           </RowAction>
         )}
         {(!!a.memory || !!a.skills?.length) && (
@@ -1019,7 +943,7 @@ function Home({
           <RowAction className="row" key={x.id} onClick={() => inspectEvent(x)}>
             <span>{x.title}</span>
             <Gate result={x} />
-            <Icon name="next" />
+            <ChevronRight aria-hidden />
           </RowAction>
         ))}
         {events
@@ -1181,13 +1105,13 @@ function Home({
         {run && (
           <RowAction className="row" onClick={() => inspectRun(run)}>
             <span>View trace</span>
-            <Icon name="next" />
+            <ChevronRight aria-hidden />
           </RowAction>
         )}
         {agent && (
           <RowAction className="row" onClick={() => inspect(agent.id)}>
             <span>{agent.name}</span>
-            <Icon name="next" />
+            <ChevronRight aria-hidden />
           </RowAction>
         )}
         {agent && evalLink(agent)}
@@ -1207,310 +1131,20 @@ function Home({
   }
   return (
     <>
-      <a
-        className="skip"
-        href="#content"
-        onClick={(e) => {
-          e.preventDefault();
-          document.getElementById("content")?.focus();
-        }}
-      >
-        Skip to content
-      </a>
-      <header>
-        <RowAction
-          className="brand"
-          aria-label="Admetos"
-          onClick={() => go("home")}
-        >
-          <img src={logo} width="25" height="25" alt="" />
-          Admetos
-        </RowAction>
-        <div className="cluster right">
-          {example && (
-            <RowAction
-              className="preview"
-              onClick={() => push({ panel: "preview" })}
-            >
-              {location.pathname.startsWith("/sample/")
-                ? "Sample data"
-                : "Preview"}
-            </RowAction>
-          )}
-          <IconAction
-            className="icon"
-            aria-label="Refresh"
-            disabled={loading}
-            onClick={() => {
-              more([]);
-              void refresh();
-            }}
-          >
-            <Icon name="refresh" />
-          </IconAction>
-          <IconAction
-            className="icon"
-            aria-label="Search"
-            onClick={() => {
-              search("");
-              push({ panel: "search" });
-            }}
-          >
-            <Icon name="search" />
-          </IconAction>
-          <IconAction
-            className="icon"
-            aria-label="Account"
-            onClick={() => push({ panel: "account" })}
-          >
-            <Icon name="account" />
-          </IconAction>
-        </div>
-      </header>
-      <div className="rail">
-        <RowAction className="workspace" onClick={() => push({ panel: "spaces" })}>
-          <span>{d.workspace.name}</span>
-          <Icon name="down" />
-        </RowAction>
-        <Navigation
-          page={page}
-          files={example ? undefined : library()}
-          go={go}
-          requests={pending.length}
-          open={() => push({ panel: "more" })}
-        />
-        {workspaceLinks}
-      </div>
-      <main id="content" tabIndex={-1} className={"page " + page}>
+      <Workspace data={d} page={page} files={library} go={go} loading={loading}
+        refresh={() => {more([]);void refresh();}} inspect={inspectEvent} switchSpace={() => push({panel:"spaces"})}>
+      <div id="content" tabIndex={-1} className="ui-as-page">
         {page !== "home" && (
-          <div className="line heading">
-            <h1>{page === "access" ? "Access & approvals" : nav[page]}</h1>
+          <>
+            <h1 className="ui-as-page-title">{page === "access" ? "Access & approvals" : nav[page]}</h1>
             {page === "agents" &&
               active &&
               !!list.length &&
               datasetName === "Hosted agents" &&
               create}
-          </div>
-        )}
-        {selectDataset}
-        {page === "home" && (
-          <>
-            <section className="panorama">
-              <div>
-                <h1>
-                  <RowAction onClick={() => push({ panel: "spaces" })}>
-                    {(d.workspace.personal ?? d.workspace.slug === "personal")
-                      ? "Personal cloud"
-                      : d.workspace.name}
-                    <Icon name="down" />
-                  </RowAction>
-                </h1>
-                <div className="summary">
-                  {!active && d.workspace.role && (
-                    <>
-                      <RowAction onClick={() => location.assign(base)}>{titleCase(d.workspace.role)}</RowAction>
-                      <RowAction onClick={() => push({ panel: "spaces" })}>
-                        {d.spaces.length} {d.spaces.length === 1 ? "workspace" : "workspaces"}
-                      </RowAction>
-                    </>
-                  )}
-                  {active && (
-                    <RowAction onClick={() => go("agents")}>
-                      {list.filter((a) => a.state === "active").length} active{" "}
-                      {list.filter((a) => a.state === "active").length === 1
-                        ? "agent"
-                        : "agents"}
-                    </RowAction>
-                  )}
-                  {d.evaluations && grades.passed + grades.failed > 0 && (
-                    <RowAction onClick={() => go("evaluations")}>
-                      {d.evaluations.partial
-                        ? "Partial results"
-                        : rate(grades) + " checks passed"}
-                    </RowAction>
-                  )}
-                  {d.billing && (
-                    <RowAction className="desktop" onClick={() => go("usage")}>
-                      {money(d.billing.available)} available
-                    </RowAction>
-                  )}
-                </div>
-              </div>
-              {!example && <PanelLink tone="primary" className="cloud-open-files" href={library()}><Icon name="files" /> Open Files</PanelLink>}
-            </section>
-            {!example && <WorkspaceLibrary data={d.files} library={library} />}
-            <div className="hero">
-              {active ? (
-                list.length ? (
-                  activity()
-                ) : (
-                  empty
-                )
-              ) : d.signIns ? (
-                <SignIns data={d.signIns} asOf={d.asOf} />
-              ) : (
-                <section>
-                  <h2>Cloud activity</h2>
-                  <RowAction className="row" onClick={() => go("agents")}>
-                    Registered identities <span>{d.agents.length}</span>
-                  </RowAction>
-                  {d.installations && (
-                    <RowAction className="row" onClick={() => {go("integrations");switchData("Workspace apps")}}>
-                      Installed apps <span>{d.installations.length}</span>
-                    </RowAction>
-                  )}
-                  <a className="row" href={base}>Workspace settings <Icon name="next" /></a>
-                </section>
-              )}
-              {d.signIns && !active && !choice && !failed ? (
-                <section className="review workspaceSummary">
-                  <div className="line"><h2>Personal workspace</h2></div>
-                  {d.hasPoggle ? (
-                    <a className="row" href={"/dashboard/products/poggle?view=context&org=" + org}>
-                      <img width="25" height="21" alt="" src={new URL("poggle.png", root).href} />
-                      <span>Poggle Spaces</span>
-                      {d.installations && <span className="rvalue">
-                        {d.installations.some(a=>a.appId==="poggle") ? "Installed" : "Not installed"}
-                      </span>}
-                      <Icon name="next" />
-                    </a>
-                  ) : (
-                    <RowAction className="row" onClick={() => {go("integrations"); switchData("Workspace apps")}}>
-                      <span>App installations</span>
-                      <span className="rvalue">{d.installations?.length ?? "Unavailable"}</span>
-                      <Icon name="next" />
-                    </RowAction>
-                  )}
-                  <RowAction className="row" onClick={() => {go("agents"); switchData("Registered identities")}}>
-                    <span>Registered agents</span><span className="rvalue">{registered.length}</span><Icon name="next" />
-                  </RowAction>
-                  {d.sources.activity ? (
-                    <RowAction className="row" onClick={() => {go("telemetry"); switchData("Workspace events")}}>
-                      <span>Recent events</span><span className="rvalue">{events.length}</span><Icon name="next" />
-                    </RowAction>
-                  ) : !example && (
-                    <a className="row" href={library({ view: "shared" })}>Shared with me<Icon name="next" /></a>
-                  )}
-                  {d.sources.history ? (
-                    <RowAction className="row" onClick={() => {go("access"); switchData("Decision history")}}>
-                      <span>Recent decisions</span><span className="rvalue">{d.items.filter(x=>x.group==="Decisions").length}</span><Icon name="next" />
-                    </RowAction>
-                  ) : !example && (
-                    <a className="row" href={library({ view: "apps" })}>App files<Icon name="next" /></a>
-                  )}
-                </section>
-              ) : (
-              <section className="review">
-                <div className="line">
-                  <h2>{choice || failed ? "Needs review" : "Approvals"}</h2>
-                  {pending.length > 1 && (
-                    <PanelAction tone="ghost" onClick={() => go("access")}>
-                      View all
-                    </PanelAction>
-                  )}
-                </div>
-                {choice && (
-                  <RowAction
-                    className="task smooth"
-                    onClick={() => review(choice)}
-                    aria-label={"Review request: " + choice.title}
-                  >
-                    <div className="cluster">
-                      {example && <Logo slug="slack" />}
-                      <span>{requester?.name || choice.source}</span>
-                    </div>
-                    <strong>{choice.title}</strong>
-                    <span className="reviewLink">Review request</span>
-                  </RowAction>
-                )}
-                {failed && (
-                  <RowAction
-                    className="failure"
-                    onClick={() => inspectEvent(failed)}
-                  >
-                    <span className="grow">
-                      <span>{source(failed)}</span>
-                      <small className="warn">
-                        {failed.title === "Verification failed"
-                          ? "Verification failed"
-                          : failed.title + " failed"}
-                      </small>
-                    </span>
-                    <Icon name="next" />
-                  </RowAction>
-                )}
-                {!d.sources.approvals && (
-                  <p role="status">Approval queue unavailable.</p>
-                )}
-                {!choice && !failed && d.sources.approvals && (
-                  <>
-                    <p>No pending approvals.</p>
-                    {decisions.slice(0, 1).map(decisionRow)}
-                    <InlineAction className="link" onClick={() => go("access")}>
-                      Access & approvals
-                    </InlineAction>
-                  </>
-                )}
-              </section>
-              )}
-            </div>
-            {!rows.length && !events.length && !!d.audit?.rows.length && (
-              <section className="results">
-                <div className="line">
-                  <h2>Recent activity</h2>
-                  <PanelAction tone="ghost" onClick={() => {go("telemetry");switchData("Audit history")}}>View all</PanelAction>
-                </div>
-                <Ledger label="Recent activity" rows={d.audit.rows.slice(0, 6)} id={x=>x.id}
-                  open={x=>push({panel:"audit", id:x.id})} empty="No recent activity."
-                  columns={[
-                    { title: "Activity", get: x=>x.action },
-                    { title: "Result", get: x=>x.outcome },
-                    { title: "Time", numeric: true, hide:"small", get: x=>x.at, display: x=>date(x.at,true) },
-                  ]} />
-              </section>
-            )}
-            {!!rows.length && (
-              <section className="results">
-                <div className="line">
-                  <h2>{chosen ? date(chosen) : "Latest results"}</h2>
-                  <PanelAction
-                    tone="ghost"
-                    onClick={() => {
-                      go("telemetry");
-                      select(chosen);
-                    }}
-                  >
-                    View telemetry
-                  </PanelAction>
-                </div>
-                {reports(
-                  range.filter((r) => r.turn.state !== "running"),
-                  true,
-                )}
-              </section>
-            )}
-            {!!events.length && !rows.length && (
-              <section>
-                <div className="line">
-                  <h2>Recent events</h2>
-                  <PanelAction tone="ghost" onClick={() => go("telemetry")}>
-                    View all
-                  </PanelAction>
-                </div>
-                {events.slice(0, 5).map((x) => (
-                  <RowAction
-                    key={x.id}
-                    className="row"
-                    onClick={() => inspectEvent(x)}
-                  >
-                    {x.title}
-                    <small>{x.source}</small>
-                  </RowAction>
-                ))}
-              </section>
-            )}
           </>
         )}
+        {selectDataset}
         {page === "agents" && (
           <>
             {datasetName === "Across apps" &&
@@ -2139,7 +1773,7 @@ function Home({
                       <strong>
                         {money(runs.reduce((n, x) => n + x.turn.micros, 0))}
                       </strong>
-                      <Icon name="next" />
+                      <ChevronRight aria-hidden />
                     </RowAction>
                   );
                 })}
@@ -2173,14 +1807,15 @@ function Home({
             {!d.usage && !d.billing && <p>Billing unavailable.</p>}
           </>
         )}
-      </main>
+      </div>
+      </Workspace>
       {p === "more" &&
         inspector(
           "More",
           <>{destinations.slice(main.length).map((id) => (
             <RowAction className="row" key={id} onClick={() => go(id)}>
               <Destination id={id} />
-              <Icon name="next" />
+              <ChevronRight aria-hidden />
             </RowAction>
           ))}{workspaceLinks}</>,
         )}
@@ -2210,7 +1845,7 @@ function Home({
             {local && (
               <RowAction className="row" onClick={() => inspect(local.id)}>
                 View hosted agent
-                <Icon name="next" />
+                <ChevronRight aria-hidden />
               </RowAction>
             )}
             {grade && (
@@ -2219,7 +1854,7 @@ function Home({
                 onClick={() => push({ panel: "assess", id: grade.id })}
               >
                 View evaluation
-                <Icon name="next" />
+                <ChevronRight aria-hidden />
               </RowAction>
             )}
             <h3>Source records</h3>
@@ -2360,7 +1995,7 @@ function Home({
                   onClick={() => inspect(a.id)}
                 >
                   <span>View {a.name}</span>
-                  <Icon name="next" />
+                  <ChevronRight aria-hidden />
                 </RowAction>
               ))}
             {checks
@@ -2381,7 +2016,7 @@ function Home({
                   </span>
                   <small>{date(x.at)}</small>
                   <Gate result={x} />
-                  <Icon name="next" />
+                  <ChevronRight aria-hidden />
                 </RowAction>
               ))}
           </>,
@@ -2396,7 +2031,7 @@ function Home({
               href={"?org=" + encodeURIComponent(s.slug)}
             >
               {s.name}
-              {s.slug === d.workspace.slug && <Icon name="check" />}
+              {s.slug === d.workspace.slug && <Check aria-hidden />}
             </a>
           )),
         )}
@@ -2409,11 +2044,11 @@ function Home({
             </RowAction>
             <RowAction className="row" onClick={() => go("usage")}>
               Usage & billing
-              <Icon name="next" />
+              <ChevronRight aria-hidden />
             </RowAction>
             {d.hasPoggle && (
               <a className="row" href={"/dashboard/products/poggle?view=context&org=" + org}>
-                Poggle Spaces <Icon name="next" />
+                Poggle Spaces <ChevronRight aria-hidden />
               </a>
             )}
             {example ? (
@@ -2422,12 +2057,12 @@ function Home({
                 onClick={() => push({ panel: "preview" })}
               >
                 Preview settings
-                <Icon name="next" />
+                <ChevronRight aria-hidden />
               </RowAction>
             ) : (
               <a className="row" href="/dashboard?view=directory">
                 Account settings
-                <Icon name="next" />
+                <ChevronRight aria-hidden />
               </a>
             )}
           </>,
@@ -2440,12 +2075,12 @@ function Home({
             <p>Sample data · Changes stay on this device.</p>
             {location.pathname.startsWith("/sample/") && (
               <a className="row" href="/">
-                Return to account <Icon name="next" />
+                Return to account <ChevronRight aria-hidden />
               </a>
             )}
             <a className="row" href="./entry.html">
               Replay sign-in
-              <Icon name="next" />
+              <ChevronRight aria-hidden />
             </a>
             <RowAction className="row" onClick={example.reset}>
               Reset {d.workspace.name} sample
@@ -2465,9 +2100,9 @@ function Home({
             />
             {!example && (
               <a className="row" href={library(q.trim() ? { q: q.trim().slice(0, 200) } : {})}>
-                <Icon name="files" />
+                <FolderOpen aria-hidden />
                 <span className="grow">{q.trim() ? `Search Files for “${q.trim().slice(0, 200)}”` : "Files"}</span>
-                <Icon name="next" />
+                <ChevronRight aria-hidden />
               </a>
             )}
             {destinations
@@ -2475,7 +2110,7 @@ function Home({
               .map((id) => (
                 <RowAction className="row" key={id} onClick={() => go(id)}>
                   <Destination id={id} />
-                  <Icon name="next" />
+                  <ChevronRight aria-hidden />
                 </RowAction>
               ))}
             {q &&
@@ -2505,7 +2140,7 @@ function Home({
                   onClick={() => inspect(a.id)}
                 >
                   {a.name}
-                  <Icon name="next" />
+                  <ChevronRight aria-hidden />
                 </RowAction>
               ))}
             {q &&
@@ -2654,7 +2289,12 @@ function Skills({
     let current = true;
     agents({ op: "proposals", id: a.id })
       .then((v) => {
-        if (current) set((v as { proposals: Offer[] }).proposals);
+        if (current) {
+          const now = Date.now();
+          set((v as { proposals: Offer[] }).proposals.map((offer) =>
+            offer.proposal.state === "offered" && !(Date.parse(offer.proposal.expiresAt) > now)
+            ? { ...offer, proposal: { ...offer.proposal, state: "expired" } } : offer));
+        }
       })
       .catch(() => {
         if (current) fail(true);
@@ -2673,8 +2313,7 @@ function Skills({
         <section key={o.proposal.id}>
           <p className="body">{o.skillMd}</p>
           {o.tainted && <p>Includes external input.</p>}
-          {o.proposal.state === "offered" &&
-          Date.parse(o.proposal.expiresAt) > Date.now() ? (
+          {o.proposal.state === "offered" ? (
             <div className="cluster">
               {(["accept", "dismiss"] as const).map((decision) => (
                 <PanelAction
@@ -2703,5 +2342,5 @@ function Skills({
   );
 }
 createRoot(document.getElementById("company")!).render(
-  <WorkspaceSurface name="admetos-cloud"><App /></WorkspaceSurface>,
+  <><InteractionSounds/><App /></>,
 );

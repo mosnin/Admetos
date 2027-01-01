@@ -1,3 +1,4 @@
+import { ChevronDown, FolderOpen, PanelLeft } from "../../apps/web/.apollo/build/controls";
 import { RowAction } from "../../apps/web/src/components/actions";
 import { Avatar } from "../../apps/web/.apollo/build/controls";
 import { rate } from "./model";
@@ -54,7 +55,7 @@ export function Navigation({
   return (
     <nav className="navigation" aria-label="Cloud">
       {files && <a className="company-files" href={files}>
-        <Icon name="files" /><span className="navLabel">Files</span>
+        <FolderOpen aria-hidden /><span className="navLabel">Files</span>
       </a>}
       {destinations.map((id) => (
         <RowAction
@@ -76,7 +77,7 @@ export function Navigation({
         aria-current={!main.includes(page) ? "page" : undefined}
         onClick={open}
       >
-        <Icon name="more" />
+        <PanelLeft aria-hidden />
         <span className="navLabel">More</span>
       </RowAction>
     </nav>
@@ -259,7 +260,7 @@ export function Ledger<T>({
                     }
                   >
                     <span>{c.title}</span>
-                    {col === c && <Icon name="down" />}
+                    {col === c && <ChevronDown aria-hidden />}
                   </RowAction>
                 </th>
               ))}
