@@ -80,7 +80,7 @@ export function AppsPage() {
     connections: setup.services?.connections ? "/connections" : undefined,
     billing: manager ? "/billing" : undefined,
     cards: setup.services?.cards ? accountsUrl(ws, "cards", issuer) : undefined,
-    messaging: setup.services?.messaging ? issuer + "/messaging" : undefined,
+    messaging: setup.services?.messaging ? issuer + "/messaging#route-" + encodeURIComponent(ws.slug) : undefined,
     collab: collaboration && setup.driveEnabled !== false ? "/drive" : undefined,
     govern: "/governance",
     candor: "https://candor.sh/auth/login",

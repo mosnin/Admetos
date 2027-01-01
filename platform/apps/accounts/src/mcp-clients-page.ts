@@ -55,10 +55,27 @@ function cardView(e: ClientEditor, card: ClientCard) {
     <div class="ui-form-row">${approve}${remove}</div></div>`;
 }
 
-function summary(r: McpClientRules) {
-  return `<p>OAuth · ${oauth[r.oauth]} · ${r.approved.length} saved · DPoP ${r.requireDpop ? "required" : "optional"}</p><p>` +
-    `OAuth tickets ${r.requireOAuthTickets ? "required" : "optional"} · Access keys · ${keyOptions[keyMode(r)]}</p>` +
-    `<p>Admetos specialists ${on(r.specialists)} · Agents · ${modes[agentMode(r)]}</p>`;
+function comparison(current: McpClientRules, proposed: McpClientRules) {
+  const rows: [string, (r: McpClientRules) => string][] = [
+    ["OAuth clients", r => oauth[r.oauth]],
+    ["Saved reviews", r => String(r.approved.length)],
+    ["Sender proof", r => r.requireDpop ? "DPoP required" : "Bearer tokens allowed"],
+    ["OAuth permissions", r => r.requireOAuthTickets ? "One ticket per tool only" : "Regular consent allowed"],
+    ["Access keys", r => keyOptions[keyMode(r)]],
+    ["Admetos specialists", r => r.specialists ? "Allow" : "Block"],
+    ["Agents", r => modes[agentMode(r)]],
+  ];
+  return `<div class="client-comparison">
+    <div aria-hidden="true"><span></span><span>Current</span><span>Proposed</span></div>
+    ${rows.map(([label, display]) => {
+      const a = display(current), b = display(proposed);
+      return `<div${a !== b ? " data-changed" : ""}>
+        <strong>${label}${a !== b ? "<small>Changed</small>" : ""}</strong>
+        <span><span class="ac-sr">Current </span>${esc(a)}</span>
+        <span><span class="ac-sr">Proposed </span>${esc(b)}</span>
+      </div>`;
+    }).join("")}
+  </div>`;
 }
 
 function ticketNotes({ rules, tickets }: ClientChange) {
@@ -103,8 +120,7 @@ function preview(e: ClientEditor, change: ClientChange) {
     id: "confirmation", label, note: "Not saved",
     bodyHtml: `<div class="ui-pad">${card ? identity(card) : ""}
       ${action === "remove" ? `<p>Remove this review<br><code>${esc(pin!.binding)}</code></p>` : ""}
-      <p class="ui-label">Current</p>${summary(e.rules)}
-      <p class="ui-label">Proposed</p>${summary(rules)}
+      ${comparison(e.rules, rules)}
       ${comparisonNote(compareMcpBoundaries("workspace", e.saved.boundary, clientSelection(e, change)))}
       ${impactNote}${ticketNotes(change)}${reach}${callout(warning, "warn")}
       <p>This review expires in five minutes and applies only to this session.</p>
@@ -118,37 +134,42 @@ function preview(e: ClientEditor, change: ClientChange) {
 }
 
 function settings(e: ClientEditor) {
-  const controls = select({
-    id: "oauth", attrs: 'name="oauth"', label: "OAuth clients", optionsHtml: options(oauth, e.rules.oauth),
-  }) + select({
-    id: "dpop", attrs: 'name="dpop"', label: "OAuth sender proof", optionsHtml: options({
-      off: "Allow bearer tokens", on: "Require DPoP",
-    }, on(!!e.rules.requireDpop)),
-  }) + hidden("ticketPolicy", "1") + select({
-    id: "oauthTickets", attrs: 'name="oauthTickets"', label: "OAuth permissions", optionsHtml: options({
-      off: "Allow regular consent", on: "One ticket per tool only",
-    }, on(!!e.rules.requireOAuthTickets)),
-  }) + select({
-    id: "keys", attrs: 'name="keys"', label: "Access keys", optionsHtml: options(keyOptions, keyMode(e.rules)),
-  }) + select({
-    id: "specialists", attrs: 'name="specialists"', label: "Admetos specialists",
-    optionsHtml: options({ on: "Allow", off: "Block" }, on(e.rules.specialists)),
-  }) + hidden("agentPolicy", "1") + select({
-    id: "agents", attrs: 'name="agents"', label: "Agents", optionsHtml: options(modes, agentMode(e.rules)),
-  });
+  const controls = `<div class="client-groups">
+    <fieldset><legend>Apps that ask you to sign in</legend>
+      ${select({ id: "oauth", attrs: 'name="oauth"', label: "OAuth clients", optionsHtml: options(oauth, e.rules.oauth) })}
+      <p>Only the reviewed option enforces <a href="#registrations">the registration list</a>. Review each callback and fingerprint before switching.</p>
+      ${select({ id: "dpop", attrs: 'name="dpop"', label: "OAuth sender proof", optionsHtml: options({
+        off: "Allow bearer tokens", on: "Require DPoP",
+      }, on(!!e.rules.requireDpop)) })}
+      <p>DPoP requires a client to register for sender proofs and sign each request with its private key. Verify support before requiring it.</p>
+      ${hidden("ticketPolicy", "1")}
+      ${select({ id: "oauthTickets", attrs: 'name="oauthTickets"', label: "OAuth permissions", optionsHtml: options({
+        off: "Allow regular consent", on: "One ticket per tool only",
+      }, on(!!e.rules.requireOAuthTickets)) })}
+      <p>For a new ticketed task, reconnect and approve its exact reads.</p>
+    </fieldset>
+    <fieldset><legend>Keys and agent access</legend>
+      ${select({ id: "keys", attrs: 'name="keys"', label: "Access keys", optionsHtml: options(keyOptions, keyMode(e.rules)) })}
+      <p>Anyone who holds a valid key can use it within its limits. Review keys separately from OAuth clients.</p>
+      ${select({ id: "specialists", attrs: 'name="specialists"', label: "Admetos specialists",
+        optionsHtml: options({ on: "Allow", off: "Block" }, on(e.rules.specialists)) })}
+      <p>Specialists act through a member’s session. They have a separate control from agents.</p>
+      ${hidden("agentPolicy", "1")}
+      ${select({ id: "agents", attrs: 'name="agents"', label: "Agents", optionsHtml: options(modes, agentMode(e.rules)) })}
+      <p>Selected reads require a list from Govern for each task. Exact inputs also lock the arguments. Both block changes and graph access, but allow repeated reads.</p>
+    </fieldset>
+  </div>`;
   return panel({
     id: "workspace-clients", label: "How clients connect", note: "Revision " + e.saved.revision,
     bodyHtml: `<form method="post" action="/mcp-clients" class="ui-pad">
       ${fields(e, "settings")}
       <p>These rules cover all members of this workspace. They limit new product and graph grants. Tool permissions, consent and product checks still apply.</p>
-      <div class="ui-form-row">${controls}</div>
-      <p>One ticket per tool limits a consent, key or agent grant to one use of each approved read with exact arguments.
-        It excludes changes and graph access. Even a lost response can spend a ticket. Separate tasks get separate allowances.</p>
-      <p>Selected reads require an approved list from Govern for each task. Exact read inputs also lock the arguments.
-        Both choices exclude changes and graph access. An approved read can run more than once during the grant.</p>
-      <p>DPoP requires a client to register for sender proofs and sign each request with its private key. Check host support before requiring it.</p>
-      <p>Only the reviewed option enforces the OAuth list. Keys are separate. Anyone who holds a valid key can use it within its limits.</p>
-      ${button("Preview client rules", 'name="intent" value="preview"')}</form>`,
+      ${controls}
+      <div class="ticket-explainer">
+        <strong>How one ticket per tool works</strong>
+        <p>One use of each approved read, with exact arguments. A lost response can spend a ticket. Each new task needs a separate allowance. Changes and graph access stay blocked.</p>
+      </div>
+      ${button("Preview client rules", 'data-primary name="intent" value="preview"')}</form>`,
   });
 }
 
@@ -169,8 +190,12 @@ function reviews(e: ClientEditor) {
 export function clientRulesPage(e: ClientEditor, o: { problem?: string; status?: number; saved?: boolean; change?: ClientChange } = {}) {
   const message = o.problem ? callout(esc(o.problem), "bad") : o.saved ? notice("Workspace client rules saved.") : "";
   return page("Workspace clients", view({
-    title: "Workspace clients", answer: e.org.name, stack: true,
+    title: "Workspace clients", answer: e.org.name, stack: true, wide: !o.change,
     back: { label: "MCP permissions", href: "/mcp-permissions?org=" + encodeURIComponent(e.org.slug) + "&target=workspace" },
+    toolsHtml: o.change ? "" : `<nav class="client-jumps" aria-label="Workspace controls">
+      <a href="#workspace-clients">Client rules</a><a href="#registrations">Review registrations</a>
+      <a href="/orgs/${esc(encodeURIComponent(e.org.slug))}/audit?kind=mcp">Access history</a>
+    </nav>`,
     bodyHtml: message + (o.change ? preview(e, o.change) : settings(e) + receiptForm(e.org.slug, "workspace", e.saved, true) + reviews(e)),
   }), o.status ?? 200, { layout: "console" });
 }

@@ -28,7 +28,7 @@ export function AgentsPage() {
   const permissions = issuer + "/mcp-permissions?" + new URLSearchParams({ org: ws.slug });
   return <>
     <PageHead title={messaging ? "Messages" : "Agents"} actions={setup.services?.messaging
-      ? <a className="orbit-button" data-size="sm" data-variant="outline" href={issuer + "/messaging"}>
+      ? <a className="orbit-button" data-size="sm" data-variant="outline" href={issuer + "/messaging#route-" + encodeURIComponent(ws.slug)}>
           Channels<ArrowUpRight/></a> : null}/>
     <div className="panel-scroll">
       <div className="page">
@@ -38,7 +38,7 @@ export function AgentsPage() {
             ? "Connect a verified channel in Accounts and choose an agent to receive your messages."
             : "Use an approved assistant to talk to your workspace. Messaging channels are unavailable here."}</p>
           {setup.services?.messaging
-            ? <a className="desk-item" href={issuer + "/messaging"}><MessagesSquare/><span>Set up messaging</span><ArrowUpRight/></a>
+            ? <a className="desk-item" href={issuer + "/messaging#route-" + encodeURIComponent(ws.slug)}><MessagesSquare/><span>Set up messaging</span><ArrowUpRight/></a>
             : <Link className="desk-item" to="/mcp"><Bot/><span>Choose an assistant</span><ArrowRight/></Link>}
         </section>}
         {params.id ? agent ? <>
@@ -50,6 +50,9 @@ export function AgentsPage() {
               <header><h2>Agent identity</h2></header>
               <p><code>{agent.id}</code></p>
               {manager && !agent.revoked && setup.agent?.id === agent.id && <AgentColor agent={setup.agent}/>}
+              {!agent.revoked && setup.services?.messaging && <a className="desk-item" href={issuer + "/messaging#route-" + encodeURIComponent(ws.slug)}>
+                <MessagesSquare/><span>Choose a messaging agent<small>Review routing for {ws.name} in Accounts</small></span><ArrowUpRight/>
+              </a>}
               {!agent.revoked && manager && <a className="desk-item"
                 href={permissions + "&target=" + encodeURIComponent("agent:" + agent.id)}>
                 <ShieldCheck/><span>Review tool and input limits</span><ArrowUpRight/>

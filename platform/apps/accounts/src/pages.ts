@@ -1714,64 +1714,100 @@ export function messagingPage(
   },
   status = 200,
 ): Response {
-  if (opts.unavailable) return page("Messaging", `<h1>Messaging</h1>${error(opts.error ?? "Messaging is unavailable right now")}<p><a href="/">Back</a></p>`, status, { layout: "console" });
+  const back = { label: "Account", href: "/" };
+  if (opts.unavailable) return page("Messaging", view({
+    back, title: "Messaging", bodyHtml: `<div class="ui-pad">${error(opts.error ?? "Messaging is unavailable right now")}</div>`,
+  }), status, { layout: "console" });
+  const destinations = opts.workspaces.filter(w => !!w.agent);
+  const primary = opts.handles.find(h => h.status === "verified" && h.primary && !h.stopped);
   const handle = (h: HandleView) => {
-    const name = `${CHANNEL_LABEL[h.channel]} ${h.address ? `<small>${esc(h.address)}</small>` : ""}`;
-    const remove = `<form method="post" action="/messaging/remove">${hidden("handle", h.id)}<button type="submit" aria-label="Remove ${esc(CHANNEL_LABEL[h.channel])} ${esc(h.address)}">Remove</button></form>`;
+    const label = CHANNEL_LABEL[h.channel];
+    const name = `<span><strong>${esc(label)}</strong> ${h.address ? `<bdi>${esc(h.address)}</bdi>` : ""}</span>`;
+    const id = hidden("handle", h.id);
+    const remove = `<details><summary>Remove</summary>
+      <form method="post" action="/messaging/remove">${id}<p>Remove ${esc(label)} ${esc(h.address)} from this account? You’ll need to verify it again to reconnect.</p>
+        ${button("Remove channel", "data-destructive")}</form></details>`;
     if (h.status === "pending") {
-      const send = h.verify ? `<p>From it, send <strong>${esc(h.verify.code)}</strong> to <strong>${esc(h.verify.to)}</strong></p>` : "";
-      return `<li><span>${name}</span>${send}
-<form method="post" action="/messaging/confirm">${hidden("handle", h.id)}<p><label for="code-${esc(h.id)}">Code you got back</label><br><input id="code-${esc(h.id)}" name="code" autocomplete="one-time-code" autocapitalize="characters" maxlength="9" required> <button type="submit">Link</button></p></form>${remove}</li>`;
+      const send = h.verify ? `<div class="channel-verify">
+        <p>From ${esc(label)}, send this code to <bdi><strong>${esc(h.verify.to)}</strong></bdi>.</p>
+        <code>${esc(h.verify.code)}</code><small>Expires ${when(new Date(h.verify.expiresAt))} UTC</small>
+        </div>` : "<p>Enter the code sent to your channel to finish linking.</p>";
+      return `<section class="ui-sec ui-pad channel-row">
+        <header>${name}${stateWord("Awaiting verification", "warn")}</header>
+        ${send}
+        <form class="ui-form-row" method="post" action="/messaging/confirm">${id}
+          ${input({ id: "code-" + h.id, label: "Reply code", attrs: 'name="code" autocomplete="one-time-code" autocapitalize="characters" maxlength="9" required' })}
+          ${button("Verify channel", "data-primary")}
+        </form>${remove}
+      </section>`;
     }
-    const state = h.stopped ? "Stopped" : h.primary ? "Primary" : "";
-    const primary = h.primary || h.stopped ? "" : `<form method="post" action="/messaging/primary">${hidden("handle", h.id)}<button type="submit">Make primary</button></form>`;
-    const approvals = `<form method="post" action="/messaging/approvals">${hidden("handle", h.id)}${hidden("approvals", h.approvals ? "" : "on")}<button type="submit">${h.approvals ? "Stop approval requests" : "Allow approval requests"}</button></form>`;
-    return `<li><span>${name}</span> <span>${state}</span>${primary}${approvals}${remove}</li>`;
+    const state = h.stopped ? stateWord("Stopped", "warn") : h.primary ? stateWord("Primary", "good") : stateWord("Verified");
+    const makePrimary = h.primary || h.stopped ? "" : `<form method="post" action="/messaging/primary">${id}${button("Make primary")}</form>`;
+    const approvals = `<form method="post" action="/messaging/approvals">${id}${hidden("approvals", h.approvals ? "" : "on")}
+      ${button(h.approvals ? "Stop approval requests" : "Allow approval requests")}</form>`;
+    return `<section class="ui-sec ui-pad channel-row">
+      <header>${name}${state}</header>
+      <p>${h.stopped ? "Send START from this channel to resume messages." :
+        h.approvals ? "Approval requests allowed on this channel when it is primary." : "Approval requests are off for this channel."}</p>
+      <div class="ui-form-row">${makePrimary}${approvals}</div>${remove}
+    </section>`;
   };
-  const handles = opts.handles.length ? `<ul>${opts.handles.map(handle).join("")}</ul>` : "";
-  const add = opts.channels.length
-    ? `<form method="post" action="/messaging/handles">
-<p><label for="channel">App</label><br><select id="channel" name="channel">${opts.channels.map((c) => `<option value="${c}">${CHANNEL_LABEL[c]}</option>`).join("")}</select></p>
-<p><label for="address">Number or address</label><br><input id="address" name="address" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254"></p>
-<p><button type="submit">Add</button></p>
-</form>`
-    : "";
-  const routed = opts.workspaces.filter((w) => w.agent).length;
+  const automatic = opts.channels.filter(c => c === "telegram" || c === "slack").map(c => CHANNEL_LABEL[c]);
+  const add = opts.channels.length ? `<details class="ui-sec ui-pad channel-add"${opts.handles.length ? "" : " open"}>
+    <summary>Add a channel</summary>
+    <form method="post" action="/messaging/handles">
+      ${select({ id: "channel", attrs: 'name="channel"', label: "Channel",
+        optionsHtml: opts.channels.map(c => `<option value="${esc(c)}">${esc(CHANNEL_LABEL[c])}</option>`).join("") })}
+      ${input({ id: "address", label: "Number or address", attrs: 'name="address" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254"' })}
+      <p>Include the country code for phone numbers.${automatic.length
+        ? " For " + automatic.join(" or ") + ", leave the address blank to link from the first message." : ""}</p>
+      ${button("Get a verification code", "data-primary")}
+    </form>
+  </details>` : !opts.handles.length ? emptyState("No channels are available to link.") : "";
   const workspace = (w: (typeof opts.workspaces)[number]) => {
-    const select = `<select id="agent-${esc(w.slug)}" name="agent"><option value="">Nobody</option>${w.agents.map((a) => `<option value="${esc(a.id)}"${a.id === w.agent ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>`;
-    const state = routed > 1 && w.isDefault ? " <span>Default</span>" : "";
-    const makeDefault = routed > 1 && w.agent && !w.isDefault ? `<form method="post" action="/messaging/default">${hidden("org", w.slug)}<button type="submit">Make default</button></form>` : "";
-    // Owners and admins only (app.ts): the Slack workspace bound here, or the way to add one.
-    const slack = !w.slack
-      ? ""
-      : w.slack.name
-        ? `<div class="ac-slack"><p>Slack: ${esc(w.slack.name)}</p>${
-            w.slack.id
-              ? `<details><summary>Disconnect Slack</summary><form method="post" action="/messaging/slack/remove">${hidden("org", w.slug)}${hidden("install", w.slack.id)}<p>Messages in ${esc(w.slack.name)} stop reaching ${esc(w.name)}.</p><button type="submit" data-destructive>Disconnect</button></form></details>`
-              : ""
-          }</div>`
-        : `<form method="post" action="/messaging/slack">${hidden("org", w.slug)}<button type="submit">Add to Slack</button></form>`;
-    return `<li><span><label for="agent-${esc(w.slug)}">${workspaceName(w)}</label></span>${state}<form method="post" action="/messaging/route">${hidden("org", w.slug)}${select} <label><input type="checkbox" name="approvals"${w.approvals ? " checked" : ""}> Approval requests</label> <button type="submit">Save</button></form>${makeDefault}${slack}</li>`;
+    const org = hidden("org", w.slug);
+    const choices = `<option value="">Nobody</option>` + w.agents.map(a =>
+      `<option value="${esc(a.id)}"${a.id === w.agent ? " selected" : ""}>${esc(a.name)}</option>`).join("");
+    const state = !w.agent ? stateWord("Off") : destinations.length > 1 && w.isDefault ? stateWord("Default", "good") : stateWord("Routed", "good");
+    const makeDefault = destinations.length > 1 && w.agent && !w.isDefault
+      ? `<form method="post" action="/messaging/default">${org}${button("Make default")}</form>` : "";
+    const slack = !w.slack ? "" : w.slack.name
+      ? `<div class="channel-slack"><strong>Slack · ${esc(w.slack.name)}</strong>${w.slack.id
+        ? `<details><summary>Disconnect Slack</summary><form method="post" action="/messaging/slack/remove">
+          ${org}${hidden("install", w.slack.id)}<p>Messages in ${esc(w.slack.name)} stop reaching ${esc(w.name)}.</p>
+          ${button("Disconnect", "data-destructive")}</form></details>` : ""}</div>`
+      : `<form method="post" action="/messaging/slack">${org}${button("Add to Slack")}</form>`;
+    return `<section class="ui-sec ui-pad channel-row" id="route-${esc(w.slug)}">
+      <header><h3>${workspaceName(w)}</h3>${state}</header>
+      ${w.agents.length || w.agent ? `<form class="channel-route" method="post" action="/messaging/route">${org}
+        ${select({ id: "agent-" + w.slug, attrs: 'name="agent"', label: "Send my messages to", optionsHtml: choices })}
+        <label><input type="checkbox" name="approvals"${w.approvals ? " checked" : ""}> Approval requests</label>
+        ${button("Save routing", "data-primary")}
+      </form>` : "<p>No active agent in this workspace. Ask a workspace manager to set one up.</p>"}
+      ${makeDefault}${slack}
+      <a class="orbit-link" href="${esc(workspaceLink(w.slug, "tools", "messaging"))}">Review messaging tools →</a>
+    </section>`;
   };
   const q = opts.quietHours;
-  const quiet = `<form method="post" action="/messaging/quiet">
-<p><label for="quiet-start">From</label> <input id="quiet-start" name="start" type="time" value="${esc(q?.start ?? "22:00")}" required> <label for="quiet-end">to</label> <input id="quiet-end" name="end" type="time" value="${esc(q?.end ?? "07:00")}" required></p>
-<p><label for="quiet-zone">Time zone</label><br><input id="quiet-zone" name="timeZone" value="${esc(q?.timeZone ?? "UTC")}" autocomplete="off" spellcheck="false" maxlength="64" required></p>
-<p><button type="submit">${q ? "Save" : "Turn on"}</button></p>
-</form>${q ? `<form method="post" action="/messaging/quiet">${hidden("off", "1")}<button type="submit">Turn off</button></form>` : ""}`;
-  return page(
-    "Messaging",
-    `<h1>Messaging</h1>
-${error(opts.error)}${notice(opts.notice)}
-<h2>Your numbers and accounts</h2>
-${handles}
-<details${opts.handles.length ? "" : " open"}><summary>Add one</summary>${add}</details>
-<h2>Where messages go</h2>
-<ul>${opts.workspaces.map(workspace).join("")}</ul>
-<h2>Quiet hours</h2>
-${quiet}
-<p><a href="/">Back</a></p>`,
-    status,
-    { layout: "console" },
-  );
+  const quiet = `<form class="ui-pad channel-quiet" method="post" action="/messaging/quiet">
+    <p>Choose when to pause proactive messages. Direct replies may still arrive.</p>
+    <div>${input({ id: "quiet-start", label: "From", attrs: `name="start" type="time" value="${esc(q?.start ?? "22:00")}" required` })}
+      ${input({ id: "quiet-end", label: "Until", attrs: `name="end" type="time" value="${esc(q?.end ?? "07:00")}" required` })}
+    </div>
+    ${input({ id: "quiet-zone", label: "Time zone", attrs: `name="timeZone" value="${esc(q?.timeZone ?? "UTC")}" autocomplete="off" spellcheck="false" maxlength="64" required` })}
+    <p>Use a time zone such as Europe/London or America/New_York.</p>
+    ${button(q ? "Save hours" : "Turn on quiet hours", "data-primary")}
+  </form>${q ? `<form method="post" class="ui-foot" action="/messaging/quiet">${hidden("off", "1")}${button("Turn off quiet hours")}</form>` : ""}`;
+  const routing = panel({ id: "routing", label: "Where messages go", note: destinations.length + " routed", bodyHtml:
+    `<div class="ui-pad channel-instructions"><p>Choose one agent in each workspace. Select Nobody to stop routing messages there.</p>
+      <p>Approval prompts require both the workspace setting and an active primary channel that accepts them.</p></div>` +
+    (opts.workspaces.map(workspace).join("") || emptyState("Join a workspace to route messages.")) });
+  const channels = panel({ id: "channels", label: "Your channels", note: primary ? CHANNEL_LABEL[primary.channel] + " primary" : "No active primary",
+    bodyHtml: opts.handles.map(handle).join("") + add });
+  return page("Messaging", view({
+    title: "Messaging", back, stack: true, wide: true, answer: "Link a channel, choose an agent and set quiet hours.",
+    toolsHtml: `<nav class="client-jumps" aria-label="Messaging settings"><a href="#channels">Channels</a><a href="#routing">Routing</a><a href="#quiet-hours">Quiet hours</a></nav>`,
+    bodyHtml: error(opts.error) + notice(opts.notice) + `<div class="channel-layout"><div>${channels}${panel({ id: "quiet-hours", label: "Quiet hours",
+      note: q ? "On" : "Off", bodyHtml: quiet })}</div>${routing}</div>`,
+  }), status, { layout: "console" });
 }

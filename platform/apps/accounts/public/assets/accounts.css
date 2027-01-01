@@ -686,3 +686,59 @@ h1.cred .brand-logo { width: 38px; height: 38px; }
 }
 .read-choices label:has(:target) { outline: 2px solid var(--orbit-accent); outline-offset: -2px; }
 .read-choices .ui-row-title { overflow-wrap: anywhere; font-family: var(--orbit-mono); font-size: 13px; }
+/* Workspace policy. Keep the explanation next to the exact control it changes. */
+.client-jumps { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 14px; }
+.client-groups { display: grid; gap: 24px; grid-template-columns: 1fr 1fr; margin-block: 25px; }
+.client-groups fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.client-groups legend { padding: 0; font-weight: 570; letter-spacing: -.02em; font-size: 18px; }
+.client-groups .ui-field { display: grid; gap: 7px; margin-top: 19px; width: 100%; min-width: 0; }
+.client-groups .ui-field :is(.ui-select-wrap,select) { width: 100%; max-width: 100%; }
+.client-groups fieldset p, .ticket-explainer p { font-size: 13px; margin: 7px 0 0; color: var(--orbit-secondary); }
+.ticket-explainer { padding: 18px 20px; border-radius: 18px; margin-block: 18px; background: var(--orbit-soft); }
+.client-comparison { margin-block: 20px; }
+.client-comparison > div {
+  display: grid; grid-template-columns: .95fr 1fr 1fr; padding: 12px; gap: 12px;
+  border-bottom: 1px solid var(--orbit-line); font-size: 14px; color: var(--orbit-secondary);
+}
+.client-comparison > div:first-child { font-size: 12px; font-weight: 560; }
+.client-comparison > div[data-changed] { color: var(--orbit-ink); background: var(--orbit-tint); }
+.client-comparison strong { font-weight: 550; color: var(--orbit-ink); }
+.client-comparison small { color: var(--orbit-accent); display: block; font-size: 12px; }
+#registrations .ui-sec code { font-size: 12px; user-select: all; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .client-groups { grid-template-columns: minmax(0,1fr); }
+  .client-comparison > div { grid-template-columns: 1fr 1fr; font-size: 13px; gap: 8px; padding: 10px; }
+  .client-comparison strong { display: flex; align-items: baseline; gap: 8px; grid-column: 1/-1; }
+  .client-comparison > div:first-child span:first-child { display: none; }
+}
+.channel-layout { display: grid; grid-template-columns: minmax(0,.95fr) minmax(0,1.05fr); align-items: start; gap: 26px; }
+.channel-layout > div { display: grid; gap: 24px; min-width: 0; }
+.channel-layout :is(.channel-row,.channel-quiet,.channel-route,.channel-add form) { display: grid; gap: 14px; min-width: 0; }
+.channel-layout .channel-row { scroll-margin-top: 20px; }
+.channel-row:target { background: var(--orbit-tint); }
+.channel-layout .channel-row :is(h3,p), .channel-layout :is(.channel-quiet,.channel-instructions,.channel-add) p { margin: 0; }
+.channel-layout .channel-row header { display: flex; gap: 8px; justify-content: space-between; align-items: baseline; flex-wrap: wrap; }
+.channel-layout h3, .channel-row header strong { font-size: 17px; font-weight: 560; letter-spacing: -.025em; }
+.channel-layout .channel-row :is(bdi,small), .channel-layout :is(.channel-row,.channel-quiet,.channel-instructions,.channel-add) p { color: var(--orbit-secondary); font-size: 14px; }
+.channel-layout .channel-row .ui-form-row { padding: 0; margin-block: 0; }
+.channel-row details summary { color: var(--orbit-danger); font-size: 13px; }
+.channel-add summary { color: var(--orbit-accent); font-weight: 530; }
+.channel-row details form, .channel-add form { margin-top: 14px; }
+.channel-row details form .ui-btn { margin-top: 12px; }
+.channel-layout .channel-instructions p + p { margin-top: 9px; }
+.channel-layout .ui-btn, .channel-row .orbit-link { justify-self: start; }
+.channel-layout .channel-route { grid-template-columns: 1fr auto; align-items: center; }
+.channel-layout .channel-route .ui-field { grid-column: 1/-1; }
+.channel-route > label { display: flex; gap: 9px; align-items: center; font-size: 14px; }
+.channel-slack, .channel-verify { padding: 16px; border-radius: 16px; display: grid; gap: 8px; background: var(--orbit-soft); }
+.channel-verify code { font: 550 22px var(--orbit-mono); user-select: all; }
+.channel-layout .channel-quiet > div { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+@media (max-width: 860px) {
+  .channel-layout { display: flex; flex-direction: column; align-items: stretch; }
+  .channel-layout > div { display: contents; }
+  .channel-layout #quiet-hours { order: 3; }
+}
+@media (max-width: 480px) {
+  .channel-layout .channel-route { grid-template-columns: 1fr; }
+  .channel-layout .channel-row .ui-form-row { gap: 10px; }
+}
