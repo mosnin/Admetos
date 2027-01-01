@@ -1,3 +1,4 @@
+import { Folder as JigFolder } from "@orbit/core/icons";
 import { InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { FolderTransfer, FolderTransferReview } from "@admetos/contracts";
@@ -14,7 +15,6 @@ import { transferProof } from "./transfer-proof";
 import { NewFileAudience, audienceCount as count } from "./save-audience";
 import { useOrganizer } from "./organizer";
 import { displayBytes } from "./formats";
-import { SymbolIcon } from "./symbol";
 import "./folder-recovery.css";
 
 type Props = { available: boolean; workspace: string; tick: number; refresh: () => void };
@@ -96,7 +96,7 @@ export function FolderRecovery({ available, tick, workspace, refresh }: Props) {
           <ul>
             {receipts.data.map((row) => (
               <li key={row.id}>
-                <SymbolIcon name="folder" size={22} />
+                <JigFolder aria-hidden size={22} />
                 <div>
                   <strong dir="auto">{row.name}</strong>
                   <span>
@@ -315,7 +315,7 @@ function Continuation({ row, forget, workspace, close }: ReviewProps) {
     >
       <div className="files-tree-review">
         <div className="files-tree-title">
-          <SymbolIcon name="folder" size={22} />
+          <JigFolder aria-hidden size={22} />
           <div>
             <strong dir="auto">{row.name}</strong>
             <small>

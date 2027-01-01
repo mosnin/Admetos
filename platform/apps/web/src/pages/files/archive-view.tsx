@@ -1,3 +1,4 @@
+import { Folder as JigFolder, Search as JigSearch } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { downloadLocal, needsInlineMedia } from "./local-media";
@@ -12,7 +13,6 @@ import type { DriveItem } from "../../client/types";
 import { accessLost } from "./read-access";
 import { checkArchive } from "./archive-access";
 import { archiveDirectory, top, pageSize, type Place, type Sort, type EntryRow } from "./archive-directory";
-import { SymbolIcon } from "./symbol";
 import { GridFormat } from "./tiles";
 import "./archive-view.css";
 
@@ -368,7 +368,7 @@ export function ArchiveView({
           {at && " / " + at.slice(0, -1)}
         </strong>
         <label className="files-zip-search">
-          <SymbolIcon name="search" size={15} />
+          <JigSearch aria-hidden size={15} />
           <InputField
             type="search"
             aria-label={"Search in " + label}
@@ -465,7 +465,7 @@ export function ArchiveView({
             const label = folder ? relative.slice(0, -1) || "/" : relative;
             const info = (
               <>
-                {folder ? <SymbolIcon name="folder" /> : <GridFormat {...type} />}
+                {folder ? <JigFolder aria-hidden /> : <GridFormat {...type} />}
                 <bdi id={entryId} dir="auto">
                   {label}
                 </bdi>

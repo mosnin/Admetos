@@ -1,3 +1,4 @@
+import { ExternalLink as JigExternalLink } from "@orbit/core/icons";
 import { RowAction, InlineAction } from "../../components/actions";
 import { useState } from "react";
 import type { ProductReplies } from "@admetos/contracts";
@@ -9,55 +10,7 @@ import type { Draft } from "./draft";
 import { SymbolIcon } from "./symbol";
 import "./templates.css";
 
-const starters: { name: string; summary: string; source: Draft }[] = [
-  {
-    name: "Meeting notes",
-    summary: "Agenda, decisions and next steps",
-    source: {
-      name: "Meeting notes.md",
-      mode: "markdown",
-      text: "# Meeting notes\n\n**Date** · \n\n**Participants** · \n\n## Agenda\n\n- \n\n## Decisions\n\n- \n\n## Next steps\n\n| Action | Owner | Due |\n| --- | --- | --- |\n| | | |\n",
-    },
-  },
-  {
-    name: "Project brief",
-    summary: "Scope, milestones and sign-off",
-    source: {
-      name: "Project brief.md",
-      mode: "markdown",
-      text: "# Project brief\n\n**Lead** · \n\n## Purpose\n\nWhat should change for the people using this?\n\n## Scope\n\n- \n\n## Success measures\n\n- \n\n## Timeline\n\n| Milestone | Owner | Date |\n| --- | --- | --- |\n| | | |\n\n## Risks and open questions\n\n- \n\n## Approval\n\n",
-    },
-  },
-  {
-    name: "Task tracker",
-    summary: "Owners, due dates and status",
-    source: {
-      name: "Tasks.csv",
-      mode: "table",
-      text: "",
-      rows: [
-        ["Task", "Owner", "Due date", "Status", "Notes"],
-        ["", "", "", "To do", ""],
-        ["", "", "", "To do", ""],
-        ["", "", "", "To do", ""],
-      ],
-    },
-  },
-  {
-    name: "Expense log",
-    summary: "Receipts, categories and amounts",
-    source: {
-      name: "Expenses.csv",
-      mode: "table",
-      text: "",
-      rows: [
-        ["Date", "Merchant", "Category", "Description", "Amount", "Currency", "Receipt link", "Reimbursed"],
-        ["", "", "", "", "", "", "", ""],
-        ["", "", "", "", "", "", "", ""],
-      ],
-    },
-  },
-];
+import { starters } from "./starters";
 type Entry = ProductReplies["templateCatalog"][number];
 export default function Templates({
   here,
@@ -141,7 +94,7 @@ export default function Templates({
         {t ? (
           <>
             <div className="files-template-provider">
-              <SymbolIcon name="external" size={25} />
+              <JigExternalLink aria-hidden size={25} />
               <div>
                 <strong>{t.name}</strong>
                 <p>{new URL(t.start.url).origin}</p>
@@ -194,7 +147,7 @@ export default function Templates({
                 <div className="files-template-grid">
                   {more.map((entry) => (
                     <RowAction type="button" key={entry.template.app + ":" + entry.template.action} onClick={() => select(entry)}>
-                      <SymbolIcon name="external" size={22} />
+                      <JigExternalLink aria-hidden size={22} />
                       <strong>{entry.template.label}</strong>
                       <small>
                         {entry.template.name} · {entry.template.start.kind === "form" ? "Form" : "Template"}

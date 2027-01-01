@@ -1,3 +1,4 @@
+import { Link2 as JigLink2, Users as JigUsers, WorkspaceHardDrive as JigWorkspaceHardDrive } from "@orbit/core/icons";
 import { useEffect, useRef, useState } from "react";
 import type { TeamMoveReview } from "@admetos/contracts";
 import { ClientError } from "../../client/port";
@@ -69,7 +70,7 @@ function Summary({ plan, name }: { plan: TeamMoveReview; name: string }) {
       </div>
       <section>
         <h3>
-          <SymbolIcon name="people" size={18} />
+          <JigUsers aria-hidden size={18} />
           Who can open it
         </h3>
         <p>
@@ -89,7 +90,7 @@ function Summary({ plan, name }: { plan: TeamMoveReview; name: string }) {
       </section>
       <section>
         <h3>
-          <SymbolIcon name="link" size={18} />
+          <JigLink2 aria-hidden size={18} />
           Links and permissions
         </h3>
         <p>File IDs and revision links stay the same. Only people with access in the new library can open them.</p>
@@ -104,7 +105,7 @@ function Summary({ plan, name }: { plan: TeamMoveReview; name: string }) {
       </section>
       <section>
         <h3>
-          <SymbolIcon name="disk" size={18} />
+          <JigWorkspaceHardDrive aria-hidden size={18} />
           Storage
         </h3>
         <p>

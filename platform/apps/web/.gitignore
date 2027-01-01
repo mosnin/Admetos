@@ -8,3 +8,5 @@
 # Private Apollo Design build inputs and licensed component output
 .apollo/
 dist-dashboard/
+/public/fonts/
+/public/sounds/

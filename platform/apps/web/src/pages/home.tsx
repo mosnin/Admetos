@@ -6,7 +6,7 @@ import { Orb, StateBar } from "../components/agent";
 import { ApprovalCard, ApprovalSheet } from "../components/approval";
 import { FeedRow } from "../components/feed";
 import { WorkTable } from "../components/work-table";
-import { Agents, ArrowRight, Billing, CheckCircle, Connections, Governance, TrendDown, TrendUp, Wallet, Warning } from "../components/icons";
+import { WorkspaceAiNetwork as Agents, ArrowRight, Receipt as Billing, CircleCheck as CheckCircle, WorkspacePlug as Connections, ShieldCheck as Governance, WorkspaceChartDecrease as TrendDown, TrendingUp as TrendUp, Wallet, TriangleAlert as Warning } from "@orbit/core/icons";
 import { PageHead, Section, Sparkbars, StatTile, TickMeter } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";

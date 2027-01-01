@@ -7,7 +7,7 @@ import type { LiveWork } from "../client/types";
 import { appName, money, now, stamp } from "../lib/format";
 import { Orb } from "./agent";
 import { BrandLogo } from "./brand-logo";
-import { Calendar } from "./icons";
+import { Calendar } from "@orbit/core/icons";
 import { type Column, DataTable, Facts, FilterMenu, RowMenu, SearchField, Section, StatusChip, TableFoot, TickMeter, useListing } from "./data";
 import { Discussion, PresenceStack } from "./collab";
 import { buttonCls, Segmented } from "./ui";

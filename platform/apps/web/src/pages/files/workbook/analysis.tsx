@@ -1,5 +1,7 @@
+import { TrendChart, defaultPieColors } from "../../../../.apollo/build/trend";
+import { DataTable } from "../../../../.apollo/build/controls";
 import { RowAction } from "../../../components/actions";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button, CheckField, Input, Select } from "../../../components/ui";
 import {
   columnTitle,
@@ -17,107 +19,59 @@ import {
 } from "./model";
 
 export type Panel = "Chart" | "Pivot" | "Validation" | "Sheets" | "Help";
-const palette = ["#4f51c6", "#0a8978", "#ca7329", "#ad4871", "#3780bf", "#6e872c"];
 const number = (n: number) =>
   Intl.NumberFormat(undefined, { maximumFractionDigits: 3, notation: Math.abs(n) >= 10000 ? "compact" : "standard" }).format(n);
+// Preserve a workbook's pie series using Bklit's own slice tokens.
+function Pie({values,title}:{values:number[];title:string}) {
+  const paper=useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(()=>{
+    const canvas=paper.current;
+    const ctx=canvas?.getContext("2d");
+    if(!canvas || !ctx) return;
+    const paint=()=>{
+      const css=getComputedStyle(canvas);
+      const total=values.reduce((a,b)=>a+b,0);
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      const radius=canvas.height/2;
+      let angle=-Math.PI/2;
+      values.forEach((value,i)=>{
+        const end=angle+2*Math.PI*value/total;
+        const variable=defaultPieColors[i%defaultPieColors.length]!.slice(4,-1);
+        ctx.fillStyle=css.getPropertyValue(variable);
+        ctx.beginPath();
+        ctx.moveTo(radius,radius);
+        ctx.arc(radius,radius,radius,angle,end);
+        ctx.closePath();
+        ctx.fill();
+        angle=end;
+      });
+    };
+    paint();
+    const changes=new MutationObserver(paint);
+    changes.observe(document.documentElement,{attributes:true,attributeFilter:["class"]});
+    return ()=>changes.disconnect();
+  },[values]);
+  return <canvas width={384} height={384} className="max-w-full" role="img" aria-label={title} ref={paper}/>;
+}
+
 export function Plot({ sheet, read, chart }: { sheet: Sheet; read: View[number]; chart: Chart }) {
   const points = series(sheet, read, chart);
   if (!points.length) return <p>Choose a label and a numeric series. The first row supplies the headings.</p>;
-  const max = Math.max(...points.map((v) => v.n), 0),
-    min = Math.min(...points.map((v) => v.n), 0);
-  const span = max - min || 1;
-  const y = (n: number) => 18 + (174 * (max - n)) / span;
-  const step = 312 / points.length;
-  const x = (i: number) => 54 + (i + 0.5) * step;
-  const positive = points.reduce((n, p) => n + Math.max(0, p.n), 0);
-  const pie = chart.kind === "pie";
-  if (pie && (!positive || min < 0)) return <p>Pie charts require nonnegative values and a positive total.</p>;
-  let start = 0;
-  return (
-    <figure className="book-plot">
-      <figcaption>{chart.title || "Chart"}</figcaption>
-      <svg viewBox="0 0 380 222" role="img" aria-label={chart.title || "Chart"}>
-        {pie ? (
-          <g transform="rotate(-90,190,110)">
-            {points.map((p, i) => {
-              const length = (p.n / positive) * 100,
-                offset = start;
-              start += length;
-              return (
-                <circle
-                  key={p.row}
-                  cx="190"
-                  cy="110"
-                  r="67"
-                  pathLength="100"
-                  fill="none"
-                  stroke={palette[i % palette.length]}
-                  strokeWidth="52"
-                  strokeDasharray={length + " " + (100 - length)}
-                  strokeDashoffset={-offset}
-                >
-                  <title>{p.label + " · " + number(p.n)}</title>
-                </circle>
-              );
-            })}
-          </g>
-        ) : (
-          <>
-            {[min, (max + min) / 2, max].map((n, i) => (
-              <g key={i}>
-                <path d={"M54," + y(n) + "h312"} stroke="currentColor" opacity=".18" />
-                <text x="48" y={y(n) + 4} textAnchor="end" fill="currentColor" fontSize="11">
-                  {number(n)}
-                </text>
-              </g>
-            ))}
-            <path d={"M54," + y(0) + "h312"} stroke="currentColor" opacity=".4" />
-            {chart.kind === "line" && (
-              <polyline fill="none" points={points.map((p, i) => x(i) + "," + y(p.n)).join(" ")} stroke="#696adb" strokeWidth="3" />
-            )}
-            {points.map((p, i) => (
-              <g key={p.row}>
-                <title>{p.label + " · " + number(p.n)}</title>
-                {chart.kind === "line" ? (
-                  <circle cx={x(i)} cy={y(p.n)} r={Math.min(4, step * 0.35)} fill="#4f51c6" />
-                ) : (
-                  <rect
-                    x={x(i) - step * 0.34}
-                    y={Math.min(y(0), y(p.n))}
-                    rx="2"
-                    height={Math.abs(y(0) - y(p.n))}
-                    width={step * 0.68}
-                    fill={p.n >= 0 ? "#6062cf" : "#ba5940"}
-                  />
-                )}
-                {i % Math.ceil(points.length / 5) === 0 && (
-                  <text x={x(i)} y={211} fill="currentColor" textAnchor="middle" fontSize="11">
-                    {p.label.slice(0, 7)}
-                  </text>
-                )}
-              </g>
-            ))}
-          </>
-        )}
-      </svg>
-      <details>
-        <summary>{points.length} values</summary>
-        <table>
-          <tbody>
-            {points.map((p, i) => (
-              <tr key={p.row}>
-                <th scope="row">
-                  {pie && <i style={{ background: palette[i % palette.length] }} />}
-                  {p.label}
-                </th>
-                <td>{number(p.n)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
-    </figure>
-  );
+  const values=points.map((point)=>point.n);
+  const title=chart.title || "Chart";
+  const pie=chart.kind==="pie";
+  if(pie && (!values.some(value=>value>0) || values.some(value=>value<0))) return <p>Pie charts require nonnegative values and a positive total.</p>;
+  return <figure>
+    <figcaption>{title}</figcaption>
+    {pie ? <Pie title={title} values={values}/> :
+      <TrendChart label={title} variant={chart.kind==="column" ? "bar" : "line"}
+        labels={points.map((p)=>p.label)} series={[{label:title,values}]} format={number}/>}
+    <details>
+      <summary>{points.length} values</summary>
+      <DataTable editable={false} title={title} columns={[{key:"label",label:"Label"},{key:"value",label:"Value",type:"number",format:number}]}
+        rows={points.map((p)=>({id:String(p.row),label:p.label,value:p.n}))}/>
+    </details>
+  </figure>;
 }
 const labelOf = (s: Sheet, c: number) => columnTitle(s, c);
 export function SidePanel({

@@ -1,3 +1,4 @@
+import { FileText as JigFileText } from "@orbit/core/icons";
 import { RowAction, InlineAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { AssistReplies } from "@admetos/contracts";
@@ -6,7 +7,6 @@ import { useClient, useOnline } from "../../lib/data";
 import { ClientError } from "../../client/port";
 import { useOrganizer } from "./organizer";
 import { failed } from "./actions/feedback";
-import { SymbolIcon } from "./symbol";
 import "./label-checks.css";
 
 type Report = AssistReplies["checkLabels"];
@@ -152,7 +152,7 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
     <>
       {notice && waiting && online && !open && (
         <div className="files-working">
-          <SymbolIcon name="file" size={17} />
+          <JigFileText aria-hidden size={17} />
           <RowAction type="button" onClick={() => org.show("labelWatch")}>
             Review suggested labels
           </RowAction>

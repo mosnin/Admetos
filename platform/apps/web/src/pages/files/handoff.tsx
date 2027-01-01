@@ -1,3 +1,4 @@
+import { ExternalLink as JigExternalLink } from "@orbit/core/icons";
 import { useState } from "react";
 import type { ExitRow, HandoffOffer, HandoffSummary } from "@admetos/contracts";
 import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
@@ -8,7 +9,6 @@ import { linkPath } from "./attachments";
 import { failed } from "./actions/feedback";
 import { displayBytes } from "./formats";
 import { useOrganizer } from "./organizer";
-import { SymbolIcon } from "./symbol";
 import "./handoff.css";
 
 function useMembers() {
@@ -401,7 +401,7 @@ function ExitDetail({ row, back, refresh }: { row: ExitRow; back: () => void; re
       {items.data?.items.map((i) => (
         <article key={i.id}>
           <a href={address(i.id, i.folder, workspace)} target="_blank" rel="noopener noreferrer">
-            {i.name} <SymbolIcon size={13} name="external" />
+            {i.name} <JigExternalLink aria-hidden size={13} />
           </a>
           {kind === "member" && (
             <Button size="sm" onClick={() => send(i.id)}>

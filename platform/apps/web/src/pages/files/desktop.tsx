@@ -1,3 +1,4 @@
+import { Copy as JigCopy, Eye as JigEye } from "@orbit/core/icons";
 import { useEffect, useRef, useState } from "react";
 import type { DesktopAction, DesktopConnection, DesktopStatus, DesktopSummary } from "@admetos/contracts";
 import { ClientError } from "../../client/port";
@@ -62,7 +63,7 @@ function Address({ setup }: { setup: Setup }) {
           <Input type="text" readOnly autoComplete="off" spellCheck={false} value={setup.url} onFocus={(e) => e.currentTarget.select()} />
         </label>
         <Button aria-label="Copy server address" onClick={() => void copy("Address", setup.url)}>
-          <SymbolIcon name="copy" size={16} />
+          <JigCopy aria-hidden size={16} />
         </Button>
       </div>
       <div>
@@ -81,10 +82,10 @@ function Address({ setup }: { setup: Setup }) {
           />
         </label>
         <Button aria-label={visible ? "Hide password" : "Show password"} aria-pressed={visible} onClick={() => reveal((v) => !v)}>
-          <SymbolIcon name="eye" size={16} />
+          <JigEye aria-hidden size={16} />
         </Button>
         <Button aria-label="Copy temporary password" onClick={() => void copy("Password", setup.password)}>
-          <SymbolIcon name="copy" size={16} />
+          <JigCopy aria-hidden size={16} />
         </Button>
       </div>
       {notice && <p role="status">{notice}</p>}

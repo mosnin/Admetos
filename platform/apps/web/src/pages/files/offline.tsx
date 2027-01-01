@@ -1,3 +1,4 @@
+import { Cloud as JigCloud } from "@orbit/core/icons";
 import { RowAction, InlineAction } from "../../components/actions";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { useOfflineFiles } from "../../components/offline-provider";
@@ -7,7 +8,6 @@ import { Button, Modal } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 import { offlineDownloadOnly, displayBytes } from "./formats";
-import { SymbolIcon } from "./symbol";
 import { prepareOffline } from "./offline-edit";
 import { OfflineBatch } from "./offline-batch";
 import OfflineWindow from "./offline-window";
@@ -38,7 +38,7 @@ export function OfflineButton({ close }: { close: () => void }) {
           panel.open();
         }}
       >
-        <SymbolIcon name="offline" size={17} />
+        <JigCloud aria-hidden size={17} />
         <span>Offline{panel.total ? " (" + panel.total + ")" : ""}</span>
       </RowAction>
     </div>
@@ -49,7 +49,7 @@ export function OfflineBanner() {
   if (!panel || (panel.online && !panel.queued)) return null;
   return (
     <div className="files-offline-banner" role="status">
-      <SymbolIcon name="offline" />
+      <JigCloud aria-hidden />
       <span>
         {panel.online
           ? "Offline changes ready for review"
@@ -216,7 +216,7 @@ export function OfflineHost({ children, refresh }: { children: ReactNode; refres
                 )}
                 {!pin && !status.entries.length && (
                   <div className="files-offline-empty">
-                    <SymbolIcon name="offline" size={28} />
+                    <JigCloud aria-hidden size={28} />
                     <h3>No offline copies</h3>
                     <p>
                       Choose “Make available offline” on a file, folder or selection. Each file can be up to{" "}

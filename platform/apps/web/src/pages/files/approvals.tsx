@@ -1,3 +1,4 @@
+import { Lock as JigLock } from "@orbit/core/icons";
 import { InlineAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { ApprovalCommand, FileApproval, FileApprovals } from "@admetos/contracts";
@@ -8,7 +9,6 @@ import { useShell } from "../../shell";
 import { Button, CheckField, InputField, Select, TextControl } from "../../components/ui";
 import { outcomes } from "./approval-queue";
 import { failed } from "./actions/feedback";
-import { SymbolIcon } from "./symbol";
 
 const dateString = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 type Mode = "freeze" | "checkout" | "request" | "release" | "";
@@ -268,7 +268,7 @@ export function RevisionPanel({ id, active, version, personal, modified, control
         {lock && (
           <div className="files-ballot">
             <strong>
-              <SymbolIcon name="lock" size={15} />
+              <JigLock aria-hidden size={15} />
               {lock.mode === "freeze" ? "Locked" : "Checked out"} · {name(lock.holder)}
             </strong>
             <p>{lock.reason}</p>

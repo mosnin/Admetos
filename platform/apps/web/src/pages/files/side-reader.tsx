@@ -1,3 +1,4 @@
+import { ChevronRight as JigChevronRight, ExternalLink as JigExternalLink } from "@orbit/core/icons";
 import { IconAction } from "../../components/actions";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import type { DriveItem } from "../../client/types";
@@ -7,7 +8,6 @@ import { linkPath } from "./attachments";
 import { displayBytes, format } from "./formats";
 import { useOrganizer } from "./organizer";
 import { ProtectedPreview } from "./delivery";
-import { SymbolIcon } from "./symbol";
 
 const Preview = lazy(() => import("./preview").then((m) => ({ default: m.Preview })));
 const loading = (
@@ -73,7 +73,7 @@ export function SideReader({ d, onOpen, title }: { d: DriveItem; onOpen: (file: 
               ref={prev}
               onClick={() => go("previous")}
             >
-              <SymbolIcon name="right" size={17} />
+              <JigChevronRight aria-hidden size={17} />
             </IconAction>
             <span className="tabular">{position}</span>
             <IconAction
@@ -84,7 +84,7 @@ export function SideReader({ d, onOpen, title }: { d: DriveItem; onOpen: (file: 
               ref={next}
               onClick={() => go("next")}
             >
-              <SymbolIcon name="right" size={17} />
+              <JigChevronRight aria-hidden size={17} />
             </IconAction>
           </>
         )}
@@ -105,7 +105,7 @@ export function SideReader({ d, onOpen, title }: { d: DriveItem; onOpen: (file: 
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <SymbolIcon name="external" size={16} />
+                <JigExternalLink aria-hidden size={16} />
               </a>
             )}
           </>

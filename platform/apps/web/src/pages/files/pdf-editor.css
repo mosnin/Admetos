@@ -132,7 +132,7 @@
 }
 .files-draw-paper > canvas,
 .files-draw-surface,
-.files-draw-surface > svg {
+.files-draw-surface > canvas {
   display: block;
   width: 100%;
   height: 100%;
@@ -164,7 +164,7 @@
   outline: 2px solid var(--file-brand);
   outline-offset: 3px;
 }
-.files-draw-surface > svg {
+.files-draw-surface > canvas {
   pointer-events: none;
   forced-color-adjust: none;
   overflow: hidden;

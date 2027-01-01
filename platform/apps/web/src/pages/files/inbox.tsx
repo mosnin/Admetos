@@ -1,3 +1,4 @@
+import { ChevronRight as JigChevronRight } from "@orbit/core/icons";
 import { InlineAction, RowAction } from "../../components/actions";
 import { filesRoot } from "../../lib/dashboard";
 import { useClient, useResource } from "../../lib/data";
@@ -165,7 +166,7 @@ function InvitationFolder({ invite, close, open }: { invite: FilesInvite; close:
               >
                 <SymbolIcon name={d.folder ? "folder" : "file"} />
                 <span dir="auto">{d.name}</span>
-                <SymbolIcon name="right" size={14} />
+                <JigChevronRight aria-hidden size={14} />
               </RowAction>
             ))}
           </div>

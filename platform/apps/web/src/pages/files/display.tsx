@@ -2,7 +2,7 @@ import { RowAction } from "../../components/actions";
 import { useState } from "react";
 import { useViewChoices } from "../../components/file-preferences";
 import type { FilesDisplay, FolderColor } from "@admetos/contracts";
-import { Folder } from "../../components/icons";
+import { Folder } from "@orbit/core/icons";
 import { Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import type { DriveItem } from "../../client/types";

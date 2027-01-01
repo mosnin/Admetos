@@ -1,3 +1,4 @@
+import { ChevronRight as JigChevronRight, Lock as JigLock } from "@orbit/core/icons";
 import { RowAction } from "../../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { HoldCase, HoldIndex } from "@admetos/contracts";
@@ -5,7 +6,6 @@ import { ClientError } from "../../../client/port";
 import { Button, Modal } from "../../../components/ui";
 import { useClient, useResource } from "../../../lib/data";
 import { useShell } from "../../../lib/shell-context";
-import { SymbolIcon } from "../symbol";
 import { Choose } from "./choose";
 import { CasesLog, Evidence } from "./review";
 import { Permissions, Decisions } from "./manage";
@@ -115,7 +115,7 @@ export default function Preservation({ close, refresh }: { close: () => void; re
       >
         <div className="files-cases" aria-busy={busy} ref={top} tabIndex={-1}>
           <div className="files-case-heading">
-            <SymbolIcon name="lock" />
+            <JigLock aria-hidden />
             <span>
               {viewer?.workspace.name} · {viewer?.person.email}
             </span>
@@ -165,7 +165,7 @@ export default function Preservation({ close, refresh }: { close: () => void; re
                   </span>
                   <span>
                     {closed(h) ? "Closed" : h.request ? "Release requested" : "Active"}
-                    <SymbolIcon name="right" size={16} />
+                    <JigChevronRight aria-hidden size={16} />
                   </span>
                 </RowAction>
               ))}

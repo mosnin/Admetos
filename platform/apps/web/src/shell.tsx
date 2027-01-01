@@ -6,7 +6,7 @@ import type { Agent, SetupState, Viewer } from "./client/types";
 import { Orb, agentCounts } from "./components/agent";
 import { AgentDockSheet, dockAgents, useDockLink } from "./components/agent-dock";
 import { BrandLogo } from "./components/brand-logo";
-import { Agents, Billing, CheckCircle, Chat, ChevronUpDown, Connections, Drive, Governance, Home, type Icon, Org, PanelLeft, Products, Search, Theme, Work } from "./components/icons";
+import { WorkspaceAiNetwork as Agents, Receipt as Billing, CircleCheck as CheckCircle, MessageCircle as Chat, ChevronsUpDown as ChevronUpDown, WorkspacePlug as Connections, FolderOpen as Drive, ShieldCheck as Governance, Home, type OrbitIcon as Icon, Users as Org, PanelLeft, Grid2x2 as Products, Search, Moon as Theme, Briefcase as Work } from "@orbit/core/icons";
 import { GettingStarted, ProgressRing } from "./components/intro";
 import { Menu } from "./components/data";
 import { LiveNumber } from "./components/live-number";
@@ -43,10 +43,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const location = useLocation();
   const collaboration = useCollab();
   const files = /^\/(files|drive)\/?$/.test(location.pathname);
-  const [fullNav, setFullNav] = useState(false);
-  const compact = files ? !fullNav && !drawer : folded;
-  const fold = (value: boolean) => files ? setFullNav(!value) : setFolded(value);
-  useEffect(() => setFullNav(false), [files]);
+  const compact = folded;
+  const fold = setFolded;
   const navigate = useNavigate();
   useEffect(() => setDrawer(false), [location.pathname]);
   // A workspace that has not been set up opens on setup; once it is, home is home.
@@ -60,6 +58,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [crumb]);
   // Cmd K or Ctrl K opens search from anywhere.
   useEffect(() => {
+    if (files) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -68,7 +67,7 @@ export function Shell({ children }: { children: ReactNode }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [files]);
 
   const v = viewer.status === "ready" ? viewer.data : null;
   const roster = agents.status === "ready" ? agents.data : [];
@@ -104,9 +103,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const pending = !dashboardPilot && setup.status === "ready" && !setup.data.done ? setup.data : null;
   const ctx = useMemo<ShellCtx>(() => ({ openNav: () => (setFolded(false), setDrawer(true)), viewer: v, setCrumb, headerSlot: slot }), [v, slot]);
 
+  if (files) return <ShellContext.Provider value={ctx}>{children}</ShellContext.Provider>;
   return (
     <ShellContext.Provider value={ctx}>
-      <div className="dashboard-shell fixed inset-0 flex overflow-hidden bg-canvas" data-product={files ? "files" : "dashboard"} data-folded={compact || undefined}>
+      <div className="dashboard-shell fixed inset-0 flex overflow-hidden bg-canvas" data-product="dashboard" data-folded={compact || undefined}>
         {!compact ? <Sidebar open={drawer} onClose={() => setDrawer(false)} onFold={() => fold(true)} onSearch={() => setSearch(true)} viewer={v} nav={nav} agents={roster} setup={pending} /> : null}
         <Rail onExpand={() => fold(false)} onSearch={() => setSearch(true)} viewer={v} nav={nav} agents={roster} className={cx("apps-rail", !compact && "min-[981px]:hidden")} />
         <main className="app-stage flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -209,7 +209,7 @@ function WorkspaceMenu({ viewer, compact }: { viewer: Viewer | null; compact?: b
 }
 
 /** Sign out at the Worker (it ends the session at Accounts too). */
-function signOut() {
+export function signOut() {
   window.dispatchEvent(new Event("admetos:signout"));
   const f = document.createElement("form");
   f.method = "POST";

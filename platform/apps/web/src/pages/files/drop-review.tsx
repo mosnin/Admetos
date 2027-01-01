@@ -1,3 +1,4 @@
+import { Upload as JigUpload } from "@orbit/core/icons";
 import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
 import { personalReaders, rootName, personalRoot } from "../../lib/files-destination";
 import { useMemo, useState } from "react";
@@ -10,7 +11,6 @@ import type { UploadTarget } from "../../lib/upload";
 import type { SourceEntry } from "../../lib/file-drop";
 import { displayBytes } from "./formats";
 import { useOrganizer } from "./organizer";
-import { SymbolIcon } from "./symbol";
 import { usePastedSelection } from "./paste-files";
 
 import { NewFileAudience, audienceCount as count } from "./save-audience";
@@ -79,7 +79,7 @@ export function DropReview({
       <div className="files-drop-review">
         {controls ?? (
           <div className="files-drop-sources">
-            <SymbolIcon name="upload" size={20} />
+            <JigUpload aria-hidden size={20} />
             <div>
               <strong dir="auto">
                 {items.slice(0, 2).join(", ")}

@@ -1,3 +1,4 @@
+import { Check as JigCheck, FileText as JigFileText, User as JigUser } from "@orbit/core/icons";
 import { personalReaders, personalRoot, rootName } from "../../lib/files-destination";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -10,7 +11,6 @@ import { useShell } from "../../shell";
 import { Button, Input, Select, Modal } from "../../components/ui";
 import { displayBytes } from "./formats";
 import { GiB, dollars } from "./pricing";
-import { SymbolIcon } from "./symbol";
 import "./account-copies.css";
 
 const when = (time: string) => new Date(time).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -253,7 +253,7 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
       <div className="files-form-stack files-copy-account" aria-busy={busy}>
         {access && (
           <div className="files-copy-identity">
-            <SymbolIcon name="person" size={19} />
+            <JigUser aria-hidden size={19} />
             <span>
               <strong>{viewer?.workspace.name}</strong>
               <small>{email}</small>
@@ -272,7 +272,7 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
         {allowed && file && (
           <>
             <div className="files-copy-sheet">
-              <SymbolIcon name="file" size={22} />
+              <JigFileText aria-hidden size={22} />
               <span>
                 <strong>{file.name}</strong>
                 <small>{displayBytes(file.sizeBytes ?? 0)} · Current version only</small>
@@ -374,7 +374,7 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
             {done ? (
               <div role="status" className="files-copy-review">
                 <h3>
-                  <SymbolIcon name="check" /> Saved in {label}
+                  <JigCheck aria-hidden /> Saved in {label}
                 </h3>
                 <strong>{review?.name}</strong>
                 <p>
@@ -385,7 +385,7 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
             ) : review ? (
               <>
                 <div className="files-copy-sheet">
-                  <SymbolIcon name="file" size={22} />
+                  <JigFileText aria-hidden size={22} />
                   <span>
                     <strong>{review.name}</strong>
                     <small>

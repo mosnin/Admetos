@@ -1,3 +1,4 @@
+import { Check as JigCheck } from "@orbit/core/icons";
 import { useState } from "react";
 import { Button, CheckField, Input, Select } from "../../../components/ui";
 import { displayBytes } from "../formats";
@@ -195,7 +196,7 @@ export function Review({ data, choices, set, manual, now, review, check, confirm
                   ))}
                 </Select>
               ) : row.kind === "same" ? (
-                <SymbolIcon name="check" />
+                <JigCheck aria-hidden />
               ) : (
                 <small>{row.allowed.length ? "Upload limit" : row.kind === "blocked" ? "Excluded" : "No change"}</small>
               )}

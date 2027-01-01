@@ -1,3 +1,4 @@
+import { ExternalLink as JigExternalLink, FileText as JigFileText } from "@orbit/core/icons";
 import { IconAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { DriveFileDetail, DriveItem, DriveOpener } from "../../client/types";
@@ -6,7 +7,6 @@ import { Menu } from "../../components/data";
 import { useShell } from "../../shell";
 import { useClient, useResource } from "../../lib/data";
 import { displayBytes } from "./formats";
-import { SymbolIcon } from "./symbol";
 import "./products.css";
 
 export type OpenedAction = {
@@ -134,7 +134,7 @@ function Confirm({ item, opener, close, changed, opened }: Request) {
     >
       <div className="product-review">
         <div className="product-from">
-          <SymbolIcon name="external" size={18} />
+          <JigExternalLink aria-hidden size={18} />
           <div>
             <strong>{plan?.provider ?? opener.app}</strong>
             <small>{url.origin}</small>
@@ -142,7 +142,7 @@ function Confirm({ item, opener, close, changed, opened }: Request) {
           <span>{viewer?.workspace.name}</span>
         </div>
         <section className="product-object">
-          <SymbolIcon name="file" />
+          <JigFileText aria-hidden />
           <div>
             <strong dir="auto">{item.name}</strong>
             {plan && (

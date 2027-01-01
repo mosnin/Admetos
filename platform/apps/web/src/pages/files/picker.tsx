@@ -1,3 +1,4 @@
+import { Grid2x2 as JigGrid2x2 } from "@orbit/core/icons";
 import { IconAction, InlineAction } from "../../components/actions";
 import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
 import { useEffect, useState } from "react";
@@ -10,7 +11,6 @@ import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
 import { displayBytes } from "./formats";
 import { FileArt, FolderArt } from "../../components/file-art";
-import { SymbolIcon } from "./symbol";
 
 type Intent = { handoff?:true; target: FileRecipient; request: string; rules?: PickConstraints; multiple?: true; suggest?: string[] };
 type Choice = { item: DriveItem; tracking: "latest" | "keep"; action: "read" | "edit"; days: number };
@@ -535,7 +535,7 @@ export function ConnectedApps({ close, file, refresh }: { close?: () => void; fi
           list.data.map((g) => (
             <section key={g.grant.id}>
               <div className="files-picker-line">
-                <SymbolIcon name="grid" size={18} />
+                <JigGrid2x2 aria-hidden size={18} />
                 <b>{g.name}</b> <span>{g.origin}</span>
               </div>
               <strong dir="auto">{g.file.name}</strong>

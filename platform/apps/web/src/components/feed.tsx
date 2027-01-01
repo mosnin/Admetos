@@ -6,7 +6,7 @@ import { appName, sentence, short } from "../lib/format";
 import { destinationFor } from "../lib/links";
 import { Orb } from "./agent";
 import { BrandLogo } from "./brand-logo";
-import { Bot } from "./icons";
+import { Bot } from "@orbit/core/icons";
 import { Avatar } from "./ui";
 
 export const actorName = (w: WorkItem) => w.actor.name ?? (w.actor.kind === "system" ? appName(w.app) : "Someone");

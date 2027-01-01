@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Agent, Member, Team } from "../client/types";
 import { agentCounts, Orb } from "../components/agent";
-import { Agents, Clock, Mail, Person } from "../components/icons";
+import { WorkspaceAiNetwork as Agents, Clock, Mail, User as Person } from "@orbit/core/icons";
 import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";

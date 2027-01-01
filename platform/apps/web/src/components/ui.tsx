@@ -4,7 +4,7 @@ import { twMerge } from "tailwind-merge";
 import * as Apollo from "../../.apollo/build/controls";
 import type { ClientError } from "../client/port";
 import { useShell } from "../lib/shell-context";
-import { Bot, CompletionCircle, type Icon, IncompleteCircle } from "./icons";
+import { Bot, CircleCheckBig as CompletionCircle, type OrbitIcon as Icon, CircleHint as IncompleteCircle } from "@orbit/core/icons";
 
 export function cx(...xs: (string | false | null | undefined | 0)[]) {
   return xs.filter(Boolean).join(" ");

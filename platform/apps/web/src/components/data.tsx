@@ -3,7 +3,7 @@ import { RowAction } from "./actions";
 import { DropdownMenu, type DropdownMenuItem } from "../../.apollo/build/controls";
 import { type ReactNode, useId, useRef, useState } from "react";
 import type { LiveWork } from "../client/types";
-import { ChevronDown, ChevronLeft, ChevronRight, CheckCircle, Clock, ErrorCircle, Hourglass, type Icon, More, Play, Search, Stopped } from "./icons";
+import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck as CheckCircle, Clock, CircleError as ErrorCircle, WorkspaceHourglass as Hourglass, type OrbitIcon as Icon, DotsThree as More, Play, Search, CircleSubtract as Stopped } from "@orbit/core/icons";
 import { PageHeader } from "./page";
 import { Badge, Button, InputField, cx, inputCls, useCrumb } from "./ui";
 

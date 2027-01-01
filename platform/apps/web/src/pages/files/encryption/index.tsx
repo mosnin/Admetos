@@ -1,3 +1,4 @@
+import { Lock as JigLock } from "@orbit/core/icons";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Button, CheckField, Input, Modal } from "../../../components/ui";
@@ -7,7 +8,6 @@ import { ClientError } from "../../../client/port";
 import type { DriveItem } from "../../../client/types";
 import { linkPath } from "../attachments";
 import { displayBytes, isValidName } from "../formats";
-import { SymbolIcon } from "../symbol";
 import Recipients from "./recipients";
 import { check, decrypt, LocalError, picker, review, type Review } from "./transport";
 import LocalView from "./local-view";
@@ -371,7 +371,7 @@ export default function Encryption({ cloud, close, saved }: Props) {
                 </p>
               )}
               <p>
-                <SymbolIcon name="lock" size={15} />{" "}
+                <JigLock aria-hidden size={15} />{" "}
                 {saving
                   ? "Encrypt on this device before saving a new age file. Only the encrypted bytes leave this device."
                   : "Choose your private age identity. The key and opened contents stay on this device."}

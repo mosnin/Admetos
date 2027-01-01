@@ -1,8 +1,8 @@
+import { ExternalLink as JigExternalLink } from "@orbit/core/icons";
 import type { CitedFile, SourcePassage } from "@admetos/contracts";
 import { Button } from "../../components/ui";
 import { locationLabel } from "./citation";
 import { sharedQuotes, valuesIn } from "./compare-quotes";
-import { SymbolIcon } from "./symbol";
 import "./compare-sources.css";
 
 type Props = {
@@ -25,7 +25,7 @@ export function CompareSources({ sources, link, focus }: Props) {
       aria-label={label + " · " + source.name + " v" + source.number + " · " + locationLabel(p)}
     >
       <bdi>{label}</bdi>
-      <SymbolIcon name="external" size={12} />
+      <JigExternalLink aria-hidden size={12} />
     </a>
   );
   const group = (s: CitedFile, label: string, items: Map<string, SourcePassage>) =>

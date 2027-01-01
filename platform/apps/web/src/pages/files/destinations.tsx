@@ -1,3 +1,4 @@
+import { ChevronRight as JigChevronRight, Search as JigSearch } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { InputField } from "../../components/ui";
 import { useEffect, useState } from "react";
@@ -52,7 +53,7 @@ export function Destinations({
   return (
     <div className="files-destinations">
       <label>
-        <SymbolIcon name="search" size={16} />
+        <JigSearch aria-hidden size={16} />
         <InputField
           type="search"
           value={input}
@@ -99,7 +100,7 @@ export function Destinations({
                   <b dir="auto">{item.name}</b>
                   <small>{[rootName(item), item.parentName, via].filter(Boolean).join(" / ")}</small>
                 </span>
-                <SymbolIcon name="right" size={13} />
+                <JigChevronRight aria-hidden size={13} />
               </RowAction>
             ))
           )}

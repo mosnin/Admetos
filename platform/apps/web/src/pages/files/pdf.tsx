@@ -1,3 +1,4 @@
+import { Pencil as JigPencil, X as JigX } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions, PDFWorker, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
@@ -662,7 +663,7 @@ export default function Pdf({
           )}
           {drawing && annotate && !plain && (
             <Button size="sm" onClick={() => annotate(page, rotation)} title="Draw and highlight on a new PDF version or a private copy">
-              <SymbolIcon name="edit" size={15} /> Annotate
+              <JigPencil aria-hidden size={15} /> Annotate
             </Button>
           )}
           {form && fill && (
@@ -720,7 +721,7 @@ export default function Pdf({
             <header>
               <b>{mode === "pages" ? "Pages" : mode === "outline" ? "Bookmarks" : "Find text"}</b>
               <RowAction type="button" aria-label="Close navigation" onClick={() => panel(undefined)}>
-                <SymbolIcon name="close" />
+                <JigX aria-hidden />
               </RowAction>
             </header>
             {mode === "pages" ? (

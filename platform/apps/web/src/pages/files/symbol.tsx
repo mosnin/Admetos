@@ -57,7 +57,7 @@ import {
   WorkspacePrinter,
   WorkspaceScissor,
   X,
-} from "../../../.apollo/build/controls";
+} from "@orbit/core/icons";
 
 const icons = {
   left: ChevronLeft,
@@ -125,5 +125,5 @@ const icons = {
 export type Glyph = keyof typeof icons;
 export function SymbolIcon({ name, size = 18 }: { name: Glyph; size?: number }) {
   const Glyph = icons[name];
-  return <Glyph aria-hidden="true" size={size} style={{flex: "none"}} />;
+  return <Glyph aria-hidden="true" size={size} />;
 }

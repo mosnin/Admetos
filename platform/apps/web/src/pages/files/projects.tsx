@@ -1,3 +1,4 @@
+import { Link2 as JigLink2 } from "@orbit/core/icons";
 import { RowAction, InlineAction } from "../../components/actions";
 import { lazy, Suspense, useRef, useState } from "react";
 import type { FileMeetingLookup, MeetingProject as Project, ProjectReplies } from "@admetos/contracts";
@@ -9,7 +10,6 @@ import { ChooseFromFiles } from "./embedded";
 import { maxAttachments, parseLink, type Attachment } from "./attachments";
 import { calendarLimit, invitationPicker, readCalendar, memberFor, type Meeting } from "./calendar";
 import { displayBytes, isValidName } from "./formats";
-import { SymbolIcon } from "./symbol";
 import "./projects.css";
 import "./attendees.css";
 
@@ -514,7 +514,7 @@ export function MeetingLinks({ folder, tick, open }: { folder: string; tick: num
                     })
                   }
                 >
-                  <SymbolIcon name="link" />
+                  <JigLink2 aria-hidden />
                   <span>
                     <strong dir="auto">{file.name}</strong>
                     <small>

@@ -8,7 +8,7 @@ import { ClientError } from "../client/port";
 import type { Connection, SlackChannelsPage } from "../client/types";
 import { Orb } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
-import { Agents, CheckCircle, Clock, Connections as Plug, ErrorCircle, Stopped, Warning } from "../components/icons";
+import { WorkspaceAiNetwork as Agents, CircleCheck as CheckCircle, Clock, WorkspacePlug as Plug, CircleError as ErrorCircle, CircleSubtract as Stopped, TriangleAlert as Warning } from "@orbit/core/icons";
 import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";

@@ -1,4 +1,5 @@
-import { memo, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { Circle } from "@orbit/core/icons";
+import { useLayoutEffect, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { pageAnnotations } from "./pdf-fields";
 import { checked, extend, hit, inkStyle, maxStroke, pathOf, type Ink, type Point, type Stroke, type Tool } from "./pdf-marks";
@@ -21,42 +22,53 @@ function fromView(view: View, [x, y]: Point): Point {
   const [a, b] = view.convertToPdfPoint(Math.min(view.width, Math.max(0, x)), Math.min(view.height, Math.max(0, y)));
   return [a, b];
 }
-function drawPath(view: View, mark: Stroke) {
-  const { color, width, alpha } = inkStyle(mark);
-  const points = pathOf(mark).map(([x, y]) => view.convertToViewportPoint(x, y).join(","));
-  const region = mark.tool === "Highlight";
-  if (points.length === 1) points.push(points[0]!);
-  return (
-    <polyline
-      points={points.join(" ")}
-      opacity={alpha}
-      stroke={region ? "none" : color}
-      fill={region ? color : "none"}
-      strokeWidth={width * view.scale * view.userUnit}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      style={{ mixBlendMode: region ? "multiply" : "normal" }}
-    />
-  );
+// Marks are document content. Paint in the same PDF coordinates as the saved page.
+function paint(context:CanvasRenderingContext2D, view:View, mark:Stroke) {
+  const {color,width,alpha}=inkStyle(mark);
+  const points=pathOf(mark);
+  if (!points.length) return;
+  context.save();
+  context.globalAlpha=alpha;
+  context.lineJoin="round";
+  context.lineCap="round";
+  context.strokeStyle=context.fillStyle=color;
+  context.lineWidth=width*view.scale*view.userUnit;
+  context.beginPath();
+  points.forEach(([x,y],index)=>{
+    const [u,v]=view.convertToViewportPoint(x,y);
+    if (index===0) context.moveTo(u,v);
+    if (index>0 || points.length===1) context.lineTo(u,v);
+  });
+  if (mark.tool==="Highlight") {
+    context.globalCompositeOperation="multiply";
+    context.fill();
+  } else context.stroke();
+  context.restore();
 }
-const Saved = memo(function Saved({ view, marks, page }: { view: View; marks: readonly Stroke[]; page: number }) {
-  return (
-    <g>
-      {marks.map((m, i) =>
-        m.page === page ? (
-          <g key={i} data-drawing={m.tool}>
-            {drawPath(view, m)}
-          </g>
-        ) : null,
-      )}
-    </g>
-  );
-});
+
+function MarkLayer({view,marks,page,draft}: {view:View;marks:readonly Stroke[];page:number;draft?:Stroke}) {
+  const layer=useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(()=>{
+    const canvas=layer.current;
+    const ctx=canvas?.getContext("2d");
+    if(!canvas || !ctx)return;
+    const scale=Math.min(window.devicePixelRatio||1,2,Math.sqrt(12000000/(view.width*view.height)));
+    const w=Math.ceil(view.width*scale);
+    const h=Math.ceil(view.height*scale);
+    if(canvas.width!==w)canvas.width=w;
+    if(canvas.height!==h)canvas.height=h;
+    ctx.setTransform(w/view.width,0,0,h/view.height,0,0);
+    ctx.clearRect(0,0,view.width,view.height);
+    for (const stroke of marks) if(stroke.page===page) paint(ctx,view,stroke);
+    if(draft)paint(ctx,view,draft);
+  },[view,marks,page,draft]);
+  return <canvas ref={layer} aria-hidden/>;
+}
 type Drag = { id: number; mark?: Stroke; start: Point; scroll: Point };
 
-function Surface({ view, frame, tool, ink, page, weight, marks, busy, commit, message }: Options & { view: View; frame: HTMLDivElement }) {
+function Surface({ view, frame, tool, ink, page, weight, marks, busy, commit, message }: Options & { view: View; frame: React.RefObject<HTMLDivElement | null> }) {
   const uid = useId();
-  const cursor = useRef<SVGCircleElement>(null);
+  const cursor = useRef<HTMLSpanElement>(null);
   const drag = useRef<Drag | undefined>(undefined);
   const [draft, show] = useState<Stroke>();
   const [keys, aim] = useState<Point>();
@@ -100,15 +112,15 @@ function Surface({ view, frame, tool, ink, page, weight, marks, busy, commit, me
     e.currentTarget.focus({ preventScroll: true });
     e.currentTarget.setPointerCapture(e.pointerId);
     const mark = start(point(e));
-    drag.current = { id: e.pointerId, mark, start: [e.clientX, e.clientY], scroll: [frame.scrollLeft, frame.scrollTop] };
+    drag.current = { id: e.pointerId, mark, start: [e.clientX, e.clientY], scroll: [frame.current?.scrollLeft ?? 0, frame.current?.scrollTop ?? 0] };
     show(mark);
   };
   const move = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     if (tool === "Pan") {
-      frame.scrollLeft = d.scroll[0] + d.start[0] - e.clientX;
-      frame.scrollTop = d.scroll[1] + d.start[1] - e.clientY;
+      if (!frame.current) return;
+      frame.current.scrollTo(d.scroll[0]+d.start[0]-e.clientX,d.scroll[1]+d.start[1]-e.clientY);
       return;
     }
     if (!d.mark) return;
@@ -186,17 +198,8 @@ function Surface({ view, frame, tool, ink, page, weight, marks, busy, commit, me
       <span className="sr-only" id={uid}>
         Use arrows to move. Hold Shift for larger steps. Enter starts and ends a mark or erases one. Escape cancels the mark.
       </span>
-      <svg viewBox={`0 0 ${view.width} ${view.height}`} aria-hidden>
-        <Saved view={view} marks={marks} page={page} />
-        {draft && drawPath(view, draft)}
-        {keys && (
-          <g>
-            <circle ref={cursor} cx={keys[0]} cy={keys[1]} r={8} stroke="#fff" strokeWidth={4} fill="none" />
-            <circle cx={keys[0]} cy={keys[1]} r={8} stroke="#153285" strokeWidth={2} fill="none" />
-            <circle cx={keys[0]} cy={keys[1]} r={2.5} fill="#153285" stroke="#fff" />
-          </g>
-        )}
-      </svg>
+      <MarkLayer view={view} marks={marks} page={page} draft={draft}/>
+      {keys && <span ref={cursor} aria-hidden className="absolute -translate-x-1/2 -translate-y-1/2 text-primary" style={{left:keys[0],top:keys[1]}}><Circle size={16}/></span>}
       {keys && (
         <span className="files-draw-hint">
           {draft
@@ -226,7 +229,6 @@ export function PdfDrawing(options: Options) {
     const el = canvas.current!;
     let live = true,
       cancel: (() => void) | undefined;
-    fail(false);
     void doc
       .getPage(page)
       .then(async (p) => {
@@ -249,7 +251,7 @@ export function PdfDrawing(options: Options) {
         const task = p.render({ canvas: el, viewport: raster, annotationMode });
         cancel = () => task.cancel();
         await task.promise;
-        if (live) set({ page, angle: turn, zoom, width, view });
+        if (live) {fail(false); set({ page, angle: turn, zoom, width, view });}
       })
       .catch(() => {
         if (live) fail(true);
@@ -280,7 +282,7 @@ export function PdfDrawing(options: Options) {
       )}
       <div className="files-draw-paper" hidden={!view || error} style={{ width: view?.width, height: view?.height }}>
         <canvas ref={canvas} aria-hidden />
-        {view && scroll.current && !error && <Surface key={tool + String(busy)} {...options} view={view} frame={scroll.current} />}
+        {view && !error && <Surface key={tool + String(busy)} {...options} view={view} frame={scroll} />}
       </div>
     </div>
   );

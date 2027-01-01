@@ -1,3 +1,4 @@
+import { Cloud as JigCloud, ExternalLink as JigExternalLink, Lock as JigLock } from "@orbit/core/icons";
 import { IconAction, RowAction } from "../../components/actions";
 import { OpenWith, OpenedActionNotice, type OpenedAction } from "./open-with";
 import { lazy,Suspense,useEffect, useMemo, useRef, useState } from "react";
@@ -9,7 +10,7 @@ import { Discussion, PresenceStack } from "../../components/collab";
 import { Menu } from "../../components/data";
 import { Load } from "../../components/load";
 import { Button, IconButton, Modal } from "../../components/ui";
-import { ChevronLeft, ChevronRight, Dismiss } from "../../components/icons";
+import { ChevronLeft, ChevronRight, X as Dismiss } from "@orbit/core/icons";
 import { FileArt } from "../../components/file-art";
 import { useClient } from "../../lib/data";
 import { useReaderSource } from "./reader-source";
@@ -192,7 +193,7 @@ export function Viewer(props: Props) {
                       aria-label={offline.has(id) ? "Open offline copy" : "Make available offline"}
                       onClick={() => (offline.has(id) ? offline.view(id) : offline.open(resource.data!.item))}
                     >
-                      <SymbolIcon name="offline" size={18} />
+                      <JigCloud aria-hidden size={18} />
                     </IconAction>
                   )}
                 {viewer && !resource.data.external && (
@@ -204,7 +205,7 @@ export function Viewer(props: Props) {
                     rel="noopener noreferrer"
                     href={linkPath({ id, workspace: viewer.workspace.id, version: version ?? resource.data.item.versionId })}
                   >
-                    <SymbolIcon name="external" size={17} />
+                    <JigExternalLink aria-hidden size={17} />
                   </a>
                 )}
                 {!resource.data.external && !historical && allowed(resource.data.item,"share") && (
@@ -483,7 +484,7 @@ function Versions({
             {!canOpen && item.versionId ? (
               <ProtectedPreview id={item.id} version={item.versionId} current={current} />
             ) : item.mediaType==="application/x-age" ? (
-              <div className="files-message"><SymbolIcon name="lock" size={34}/><h3>Encrypted file</h3>
+              <div className="files-message"><JigLock aria-hidden size={34}/><h3>Encrypted file</h3>
               <p>Only a matching private age key can open this version. Scans cover the encrypted envelope only.</p>
               {canSeal?<Button onClick={()=>encrypt(item)}>Open with key</Button>:<p>To open on this device, download the file if allowed and use age.</p>}</div>
             ) : (
@@ -551,7 +552,7 @@ function Versions({
                 )}
               </dd>
             </dl>
-            {details&&canSeal&&item.mediaType!=="application/x-age"&&<Button size="sm" onClick={()=>encrypt(item)}><SymbolIcon name="lock" size={15}/>Make encrypted copy</Button>}
+            {details&&canSeal&&item.mediaType!=="application/x-age"&&<Button size="sm" onClick={()=>encrypt(item)}><JigLock aria-hidden size={15}/>Make encrypted copy</Button>}
             {!file.external && details && (
               <RevisionPanel
                 key={file.item.versionId}

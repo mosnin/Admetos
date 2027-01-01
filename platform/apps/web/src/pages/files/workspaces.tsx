@@ -1,3 +1,4 @@
+import { ChevronRight as JigChevronRight } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { filesRoot } from "../../lib/dashboard";
 import { useEffect, useRef, useState } from "react";
@@ -207,7 +208,7 @@ export function WorkspaceChooser({ close }: { close: () => void }) {
                   ) : (
                     <RowAction className="files-workspace-entry" type="button" onClick={() => select(w.id)}>
                       <WorkspaceName entry={w} />
-                      <SymbolIcon name="right" size={16} />
+                      <JigChevronRight aria-hidden size={16} />
                     </RowAction>
                   )}
                 </li>

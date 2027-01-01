@@ -1,3 +1,4 @@
+import { FileText as JigFileText, Lock as JigLock, X as JigX } from "@orbit/core/icons";
 import { InlineAction, RowAction } from "../../components/actions";
 import { filesRoot } from "../../lib/dashboard";
 import { useEffect, useRef, useState } from "react";
@@ -13,7 +14,6 @@ import { isValidName, displayBytes } from "./formats";
 import { fileDigests } from "./import-reader";
 import { incrementalCost, dollars } from "./pricing";
 import { SaveToFiles } from "./embedded";
-import { SymbolIcon } from "./symbol";
 import "./products.css";
 
 type Info = ProductReplies["productInfo"];
@@ -242,7 +242,7 @@ function Origin({ info }: { info: Info }) {
   const { viewer } = useShell();
   return (
     <div className="product-from">
-      <SymbolIcon name="lock" size={18} />
+      <JigLock aria-hidden size={18} />
       <div>
         <strong>{info.name}</strong>
         <small>{info.origin}</small>
@@ -419,7 +419,7 @@ function CreateRequest({ source, info, file, complete, initial, material }: Crea
           </div>
         )}
         <section className="product-object">
-          <SymbolIcon name="file" />
+          <JigFileText aria-hidden />
           <div>
             <strong>{input.name}</strong>
             <small>
@@ -536,7 +536,7 @@ function ShareRequest({ source, info, offer, complete }: WindowTask & { offer: E
       <div className="product-review">
         <Origin info={info} />
         <section className="product-object">
-          <SymbolIcon name="file" />
+          <JigFileText aria-hidden />
           <div>
             <strong>{plan?.name ?? item.data?.item.name ?? (item.error ? "File unavailable" : "Opening file…")}</strong>
             <small>{plan ? "Version " + plan.version : "Choose up to eight workspace members"}</small>
@@ -579,7 +579,7 @@ function ShareRequest({ source, info, offer, complete }: WindowTask & { offer: E
                     onClick={() => change(recipients.filter((x) => x !== r))}
                     aria-label={"Remove " + name}
                   >
-                    <SymbolIcon name="close" size={16} />
+                    <JigX aria-hidden size={16} />
                   </InlineAction>
                 </>
               )}

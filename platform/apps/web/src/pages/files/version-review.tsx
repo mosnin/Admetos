@@ -1,3 +1,4 @@
+import { History as JigHistory, X as JigX } from "@orbit/core/icons";
 import { IconAction, InlineAction, RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { RecoveryCommand, VersionReview as Page } from "@admetos/contracts";
@@ -5,7 +6,6 @@ import { Button, Input, Select } from "../../components/ui";
 import { stamp } from "../../lib/format";
 import { useResource } from "../../lib/data";
 import { displayBytes } from "./formats";
-import { SymbolIcon } from "./symbol";
 import "./version-review.css";
 
 type PageStart = Page["before"];
@@ -54,12 +54,12 @@ export function VersionReview({ tick, open, close }: { tick: number; open: OpenV
   return (
     <section aria-label="Older versions" className="files-old-versions" id="files-review-versions">
       <div className="files-old-heading">
-        <SymbolIcon name="restore" size={18} />
+        <JigHistory aria-hidden size={18} />
         <h3 tabIndex={-1} ref={heading}>
           Older versions
         </h3>
         <IconAction className="files-glyph" type="button" title="Close review" aria-label="Close version review" onClick={close}>
-          <SymbolIcon name="close" size={16} />
+          <JigX aria-hidden size={16} />
         </IconAction>
       </div>
       <p>

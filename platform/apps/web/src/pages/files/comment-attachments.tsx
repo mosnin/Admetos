@@ -1,3 +1,4 @@
+import { FileText as JigFileText } from "@orbit/core/icons";
 import { InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { Who } from "../../client/collab";
@@ -8,7 +9,6 @@ import { mayAllowEditLinks, ShareSheet } from "./actions/share-sheet";
 import { ChooseFromFiles, FileCard } from "./embedded";
 import type { Attachment, FileLink } from "./attachments";
 import { commentLimit, DiscussionError, inspectComment, linkedBody, type CommentCheck } from "./comment-links";
-import { SymbolIcon } from "./symbol";
 import "./comment-attachments.css";
 
 /** Checking access also resolves the card's name and thumbnail. Only keep
@@ -180,7 +180,7 @@ function ReviewLinks({ files, onChange, close, plan, post }: Props & { plan: Rev
               return (
                 <section key={item.id}>
                   <div>
-                    <SymbolIcon name="file" />
+                    <JigFileText aria-hidden />
                     <strong>{item.name}</strong>
                     <small>v{result.version}</small>
                   </div>

@@ -3,7 +3,7 @@ import { InlineAction, RowAction } from "../components/actions";
 // service, manifest, scope and URN namespace for existing apps and links.
 
 import { deferredView } from "./files/deferred";
-import { lazy, Suspense, useEffect, useState, useRef } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useState, useRef } from "react";
 import { useShell } from "../shell";
 import { useSearchParams, useLocation, useNavigate } from "react-router";
 import { useFilesTab, ClosedWorkspace, WorkspaceMismatch } from "./files/workspaces";
@@ -26,10 +26,7 @@ import { focusRow } from "./files/actions/naming";
 import type { Destination } from "./files/browser/model";
 import { sourceKeys, positionQuery } from "./files/citation";
 import { OfflineHost, OfflineBanner } from "./files/offline";
-import { Options } from "./files/browser/filters";
-import { Navigation } from "./files/navigation";
-import { LibraryHeader } from "./files/library-header";
-import { Settings } from "../components/icons";
+import { OrbitFiles } from "./files/orbit";
 import { QueryChips } from "./files/find";
 import { LabelChecks } from "./files/label-checks";
 import { Directory } from "./files/directory";
@@ -44,7 +41,6 @@ import { ActivitySheet } from "./files/actions/history";
 
 import "./files/files.css";
 import "./files/workspace.css";
-import "./files/library.css";
 
 export type { Destination } from "./files/browser/model";
 export { listingAt } from "./files/browser/route";
@@ -148,11 +144,12 @@ function Files() {
   const drafts=useDrafts(setEditor,tick,usage.reload);
   const panel = useRef<HTMLDivElement>(null);
   const key = inInbox ? "files:inbox" : (overview ? "overview:" : "") + driveKey(at);
-  useEffect(() => {
+  const resetSelection = useEffectEvent(() => {
     commands.edit(null);
     org.inspect(undefined);
-    if (panel.current) panel.current.scrollTop = 0;
-  }, [key, overview]);
+    panel.current?.querySelector(".ui-as-main")?.scrollTo(0,0);
+  });
+  useEffect(() => resetSelection(), [key, overview]);
   const previousId = useRef(id);
   const fromSuggestion = useRef(false);
   const fromHistory = useRef<string | undefined>(undefined);
@@ -170,7 +167,7 @@ function Files() {
     }
     previousId.current = id;
   }, [id]);
-  const go = ({ view: next, folder, space: home = space, appTrash, searchFolder, overview: landing, collection, inbox }: Destination) => {
+  function go({ view: next, folder, space: home = space, appTrash, searchFolder, overview: landing, collection, inbox, manage }: Destination) {
     const p = new URLSearchParams();
     for (const k of reserved) if (params.has(k)) p.set(k, params.get(k)!);
     if (inbox) {
@@ -181,6 +178,7 @@ function Files() {
     else if (!folder && home === "workspace") p.set("view", "home");
     if (next === "shared") org.inbox.reload();
     if (collection) p.set("collection", collection);
+    if (manage) p.set("manage", "1");
     if (folder) p.set("folder", folder);
     if (searchFolder && folder) {
       p.set("q", "within:" + folder);
@@ -190,7 +188,7 @@ function Files() {
     else if (home !== "workspace" && !personal) p.set("space", home);
     setParams(p);
     commands.setError("");
-  };
+  }
   const [correction,correct]=useState<{before:string;after:string}>();
   const search = (query: string,previous?:string) => {
     if(query.length>200){commands.setError("Try a shorter search. The limit is 200 characters.");return;}
@@ -259,23 +257,21 @@ function Files() {
     { label: "Connected apps", onSelect: () => manageApps(true) },
     { label: "Storage", onSelect: () => go({ view: "storage" }) },
     { label: "Refresh files", onSelect: refresh },
+    ...(manager ? [{label:"Activity",onSelect:()=>setActivity(true)}] : []),
+    ...(manager && usage.data?.editLinks ? [{label:"Turn off edit links",separator:true,onSelect:()=>setEndLinks(true)}] : []),
   ];
-  if (manager) others.push({ label: "Activity", onSelect: () => setActivity(true) });
-  if (manager && usage.data?.editLinks) others.push({ label: "Turn off edit links", separator: true, onSelect: () => setEndLinks(true) });
+  if (!viewer) return null;
   return (
     <Organizer.Provider value={org}>
       <OfflineHost refresh={refresh}>
-      <div className="panel-scroll files-panel" ref={panel} data-density={org.settings.density}>
-        <LibraryHeader workspace={workspace} switchWorkspace={()=>org.show("workspaces")}
-          value={at.query ?? ""} search={search} inspecting={!!org.details}
-          refresh={()=>{refresh();org.inbox.reload();org.policy.reload();org.reload();}}>
-          <Options label="Files settings" items={others} buttonClass="files-glyph files-settings">
-            <Settings size={18}/>
-          </Options>
-        </LibraryHeader>
-        <div className="files-frame" data-rail={org.settings.rail} data-inspect={!!org.details}>
-          <Navigation inbox={inInbox} at={at} space={space} view={view} overview={overview} usage={usage.data} />
-          <div className="files-page">
+      <div className="contents" ref={panel} data-density={org.settings.density}>
+        <OrbitFiles viewer={viewer} at={at} space={space} view={view} inbox={inInbox}
+          picker={!!picker.choose || !!picker.chooseFolder || params.has("pick") || params.has("manage")}
+          overview={overview} usage={usage.data} settings={others} uploads={uploads} go={go} tick={tick}
+          commands={commands} search={search}
+          open={(item, files) => {setGallery(files); preview(item);}}
+          draft={(draft,target) => setEditor({draft,target})}>
+          <div className="ui-as-page">
             {picker.banner}
             {!picker.choose&&<OfflineBanner/>}
             {view === "search" && <QueryChips value={at.query ?? ""} apply={search} />}
@@ -346,7 +342,7 @@ function Files() {
               }}
             />
           )}
-        </div>
+        </OrbitFiles>
         {connected && <ConnectedApps close={() => manageApps(false)} refresh={refresh} />}
         {recognition&&<RecognitionSettings close={()=>configureRecognition(false)}/>}
         {org.panel==="dataRules"&&<DataRules close={()=>org.show(undefined)} refresh={refresh}/>}

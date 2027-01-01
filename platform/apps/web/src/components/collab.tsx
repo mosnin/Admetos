@@ -1,3 +1,4 @@
+import { X as JigX } from "@orbit/core/icons";
 import { RowAction } from "./actions";
 // People and agents on one record, as equals: who else is looking (an avatar stack in the view header), the
 // discussion (threads, mentions, reactions, resolve), and the inbox behind the header bell. Every piece draws
@@ -9,10 +10,9 @@ import { chunk } from "../lib/chunk";
 import { useCollab, useInbox, useMentionable, usePeers } from "../lib/collab";
 import { short } from "../lib/format";
 import { Orb } from "./agent";
-import { Bell } from "./icons";
+import { Bell } from "@orbit/core/icons";
 import { Avatar, Button } from "./ui";
 import { Sheet } from "./sheet";
-import { SymbolIcon } from "../pages/files/symbol";
 import { DigestCard, useFileDigest } from "./file-digest";
 
 /** Who is drawn for a principal: an orb for an agent, initials and the presence dot for a person. */
@@ -77,7 +77,7 @@ function FilesBell() {
   if (!count && !open) return null;
   return <>
     <RowAction className="press hit flex h-8 items-center gap-1.5 px-2 text-sm" type="button" aria-label="Files digest" onClick={()=>setOpen(true)}><Bell size={16}/>{count || null}</RowAction>
-    <Sheet open={open} onClose={()=>setOpen(false)} closeIcon={<SymbolIcon name="close"/>} title="Inbox">
+    <Sheet open={open} onClose={()=>setOpen(false)} closeIcon={<JigX aria-hidden/>} title="Inbox">
       {count ? <DigestCard digest={digest} close={()=>setOpen(false)}/> : <p className="empty-line">{digest.error?"Couldn’t check your digest.":digest.data?"All caught up.":"Checking your digest…"}</p>}
     </Sheet>
   </>;
@@ -112,7 +112,7 @@ function Bellwether() {
         open={open}
         onClose={() => setOpen(false)}
         title="Inbox"
-        closeIcon={digest.data?.settings?<SymbolIcon name="close"/>:undefined}
+        closeIcon={digest.data?.settings?<JigX aria-hidden/>:undefined}
         aside={
           items.some((n) => n.unread && !n.id.startsWith("ask:")) ? (
             <Button size="sm" variant="ghost" onClick={() => void port.markRead("all")}>

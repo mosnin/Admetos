@@ -7,7 +7,7 @@ import { Loading, Skeleton } from "../../.apollo/build/controls";
 // Adapted from yoji (Apache-2.0); see THIRD_PARTY_NOTICES.md.
 import { type ReactNode, useCallback, useState } from "react";
 import { Link } from "react-router";
-import { Add as Plus, ChevronDown, Dismiss as X } from "./icons";
+import { Plus, ChevronDown, X } from "@orbit/core/icons";
 import { cx } from "./ui";
 
 /** Folded and hidden groups for one list, for this visit (Admetos keeps nothing in browser storage but the theme). */
@@ -146,7 +146,7 @@ export function GroupRow({
   const stretch = "text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent";
   const text = cx("min-w-0 max-w-full truncate text-[13px]", tone === "error" ? "text-destructive" : "text-foreground");
   return (
-    <div className="group/row relative flex min-h-10 w-full items-center gap-3 px-6 py-1.5 transition-colors duration-150 hover:bg-row-hover max-[980px]:px-4 [@media(pointer:coarse)]:min-h-11">
+    <div className="group/row relative flex min-h-10 w-full items-center gap-3 px-6 py-1.5 transition-colors duration-(--orbit-duration-fast) hover:bg-row-hover max-[980px]:px-4 [@media(pointer:coarse)]:min-h-11">
       {lead && <span className="flex w-5 shrink-0 justify-center text-muted-foreground [&_svg]:size-4">{lead}</span>}
       <span className="flex min-w-0 flex-1 items-center gap-x-3 gap-y-1 max-sm:flex-col max-sm:items-start">
         {to ? (

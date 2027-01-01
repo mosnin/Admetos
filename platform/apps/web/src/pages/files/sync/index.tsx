@@ -1,10 +1,10 @@
+import { Cloud as JigCloud, Folder as JigFolder, RefreshCw as JigRefreshCw } from "@orbit/core/icons";
 import { useEffect, useRef, useState } from "react";
 import type { FolderPair, FolderPeers, SyncGuard } from "@admetos/contracts";
 import { useClient } from "../../../lib/data";
 import type { DriveSpaceChoice } from "../../../client/types";
 import { useShell } from "../../../shell";
 import { Button, CheckField, Input, Modal, Select } from "../../../components/ui";
-import { SymbolIcon } from "../symbol";
 import { supported, pickFolder } from "./disk";
 import { parseExclusions, type Mode, type Movement } from "./plan";
 import { apply, compare, describeFailure, incident, type Comparison, type Run, type Progress } from "./runner";
@@ -327,7 +327,7 @@ export default function FolderSync({ root, name, space, close, recover, refresh 
       <div className="files-sync files-form-stack">
         <div className="sync-pair">
           <div>
-            <SymbolIcon name="folder" />
+            <JigFolder aria-hidden />
             <div>
               <b>{peers?.name ?? name}</b>
               <p>
@@ -335,9 +335,9 @@ export default function FolderSync({ root, name, space, close, recover, refresh 
               </p>
             </div>
           </div>
-          <SymbolIcon name="refresh" size={19} />
+          <JigRefreshCw aria-hidden size={19} />
           <div>
-            <SymbolIcon name="offline" />
+            <JigCloud aria-hidden />
             <div>
               <b>{disk?.name ?? "This device"}</b>
               <p>{pair?.label ?? "New pairing"}</p>

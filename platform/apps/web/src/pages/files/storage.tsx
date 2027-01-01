@@ -1,3 +1,4 @@
+import { StatCard } from "../../../.apollo/build/controls";
 import { InlineAction } from "../../components/actions";
 import type { DriveUsageView } from "../../client/types";
 import { useEffect, useRef, useState } from "react";
@@ -59,12 +60,12 @@ export function StorageSummary({
     );
   return (
     <>
-      <section className="files-storage-summary" aria-label={"Storage for " + name}>
+      <StatCard label={"Storage for " + name}
+        value={displayBytes(usage.bytes) + " used of " + displayBytes(usage.quota)}
+        footer={usage.maxFileBytes != null ? "Up to " + displayBytes(usage.maxFileBytes) + " per file" : undefined}/>
+      <details>
+        <summary>Storage details</summary>
         <div>
-          <h2>{name}</h2>
-          <p>
-            <strong>{displayBytes(usage.bytes)}</strong> used of {displayBytes(usage.quota)}
-          </p>
           {manager ? (
             <StorageControls usage={usage} name={name} reload={reload} tick={tick} />
           ) : (
@@ -75,7 +76,6 @@ export function StorageSummary({
           )}
         </div>
         <div>
-          {usage.maxFileBytes != null && <h3>Up to {displayBytes(usage.maxFileBytes)} per file</h3>}
           {usage.freeBytes != null && usage.microsPerGiBMonth != null && (
             <p>
               {displayBytes(usage.freeBytes)} included. Additional storage is billed at ${(usage.microsPerGiBMonth / 1e6).toFixed(2)} per
@@ -104,7 +104,7 @@ export function StorageSummary({
           </div>
           <StorageLocation usage={usage} />
         </div>
-      </section>
+      </details>
       {openVersion && reviewing && (
         <VersionReview
           tick={tick}
@@ -126,12 +126,13 @@ function StorageControls({ usage, name, reload, tick }: { usage: DriveUsageView;
   const [costs, open] = useState(false);
   const [message, setMessage] = useState("");
   const last = useRef(tick);
+  const refresh = resource.reload;
   useEffect(() => {
     if (tick !== last.current) {
       last.current = tick;
-      resource.reload();
+      refresh();
     }
-  }, [tick, resource.reload]);
+  }, [tick, refresh]);
   const details = resource.data;
   if (!details || resource.error)
     return (

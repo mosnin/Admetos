@@ -43,7 +43,7 @@ export function StepProgress({ at, of, className }: { at: number; of: number; cl
     <div className={cx("flex gap-1.5", className)} role="progressbar" aria-valuemin={1} aria-valuemax={of} aria-valuenow={at + 1} aria-label={`Step ${at + 1} of ${of}`}>
       {Array.from({ length: of }, (_, i) => (
         <span key={i} className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
-          <span className="block h-full rounded-full bg-foreground transition-transform duration-[var(--duration-medium)] ease-[var(--ease-out)]" style={{ transform: `scaleX(${i <= at ? 1 : 0})`, transformOrigin: "left" }} />
+          <span className="block h-full rounded-full bg-foreground transition-transform duration-(--orbit-duration-base) ease-(--orbit-ease-decelerate)" style={{ transform: `scaleX(${i <= at ? 1 : 0})`, transformOrigin: "left" }} />
         </span>
       ))}
     </div>
@@ -68,7 +68,7 @@ export function Choice({ selected, onClick, title, children, icon }: { selected?
       onClick={onClick}
       aria-pressed={selected}
       className={cx(
-        "press flex w-full items-center gap-3.5 rounded-[14px] border px-4 py-3.5 text-left transition-colors duration-[var(--duration-quick)]",
+        "press flex w-full items-center gap-3.5 rounded-[14px] border px-4 py-3.5 text-left transition-colors duration-(--orbit-duration-fast)",
         selected ? "border-foreground bg-subtle" : "border-border bg-card hover:bg-subtle",
       )}
     >

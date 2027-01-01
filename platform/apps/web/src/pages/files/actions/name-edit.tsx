@@ -1,5 +1,5 @@
 import type { DriveItem } from "../../../client/types";
-import type { Icon } from "../../../components/icons";
+import type { OrbitIcon as Icon } from "@orbit/core/icons";
 import { useState, useRef, useEffect } from "react";
 import { validName } from "./naming";
 import { InputField, cx, inputCls } from "../../../components/ui";

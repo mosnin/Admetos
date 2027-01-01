@@ -1,3 +1,4 @@
+import { Check, Pencil, WorkspacePaintBoard, WorkspaceTextSelection, Minus, Square, WorkspaceEraser, WorkspaceFitToScreen, Undo2, WorkspaceRedo, RotateCw } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
 import { useEffect, useRef, useState } from "react";
@@ -20,34 +21,13 @@ import "./pdf-editor.css";
 export type MarkupRequest = { item: DriveItem; page: number; turn: number; canCopy: boolean };
 type Props = MarkupRequest & { personal: boolean; review: Review; close: () => void; saved: (file: DriveItem) => void };
 
-const paths: Record<Tool | string, string> = {
-  Pen: "M4 17 17 4a2 2 0 1 1 3 3L7 20l-4 1ZM14 7l3 3M5 16l3 3",
-  Marker: "m6 13 10-10 5 5-10 10H7l-2-2ZM8 11l5 5M6 16l-3 3m0 2h12",
-  Highlight: "M4 5h16v9H4zM5 19h14",
-  Line: "M4 20 20 4M4 20h.2M20 4h.2",
-  Box: "M3 5h18v14H3z",
-  Eraser: "m3 14 10-10q1-1 2 0l6 6-10 10H8L3 15zM7 10l8 8m-4 2h9",
-  Pan: "M7 11V5a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v7q0 7-7 7-4 0-6-4L2 12q-1-3 2-2l3 3Z",
-  Undo: "M9 5 3 11l6 6M3 11h12q6 0 6 7",
-  Redo: "m15 5 6 6-6 6m6-6H9q-6 0-6 7",
-  Rotate: "M16 5a8 8 0 1 0 4 8m-4-12v5h-5",
+const toolsByName = {
+  Pen: Pencil, Marker: WorkspacePaintBoard, Highlight: WorkspaceTextSelection, Line: Minus,
+  Box: Square, Eraser: WorkspaceEraser, Pan: WorkspaceFitToScreen, Undo: Undo2, Redo: WorkspaceRedo, Rotate: RotateCw,
 };
-function Icon({ name }: { name: string }) {
-  return (
-    <svg
-      aria-hidden
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d={paths[name]} />
-    </svg>
-  );
+function MarkupTool({ name }: { name: keyof typeof toolsByName }) {
+  const Tool = toolsByName[name];
+  return <Tool aria-hidden size={18}/>;
 }
 const tools: Tool[] = ["Pen", "Marker", "Highlight", "Line", "Box", "Eraser", "Pan"];
 const help: Record<Tool, string> = {
@@ -262,7 +242,7 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
               <div role="group" aria-label="Tools">
                 {tools.map((t) => (
                   <RowAction type="button" key={t} title={help[t]} aria-label={t} aria-pressed={t === tool} onClick={() => choose(t)}>
-                    <Icon name={t} />
+                    <MarkupTool name={t} />
                     <span>{t}</span>
                   </RowAction>
                 ))}
@@ -281,9 +261,7 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
                     >
                       <i style={{ backgroundColor: inks[i] }}>
                         {ink === i ? (
-                          <svg aria-hidden width="13" height="13" viewBox="0 0 20 20">
-                            <path d="M4 10l4 4 8-9" fill="none" stroke={i === "Gold" ? "black" : "white"} strokeWidth={2.8} />
-                          </svg>
+                          <Check aria-hidden size={13}/>
                         ) : null}
                       </i>
                     </RowAction>
@@ -303,10 +281,10 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
               </div>
               <div role="group" aria-label="History">
                 <RowAction type="button" aria-label="Undo" title="Undo" disabled={!history.past.length} onClick={() => change("undo")}>
-                  <Icon name="Undo" />
+                  <MarkupTool name="Undo" />
                 </RowAction>
                 <RowAction type="button" aria-label="Redo" title="Redo" disabled={!history.future.length} onClick={() => change("redo")}>
-                  <Icon name="Redo" />
+                  <MarkupTool name="Redo" />
                 </RowAction>
               </div>
             </fieldset>
@@ -361,7 +339,7 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
                   title="Rotate this view only"
                   onClick={() => rotate({ ...turns, [page]: (turn + 90) % 360 })}
                 >
-                  <Icon name="Rotate" />
+                  <MarkupTool name="Rotate" />
                 </Button>
               </div>
             </div>

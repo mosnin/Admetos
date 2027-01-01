@@ -1,3 +1,4 @@
+import { ChevronLeft as JigChevronLeft, ChevronRight as JigChevronRight, FileText as JigFileText, FullscreenEnter as JigFullscreenEnter, FullscreenExit as JigFullscreenExit, Minus as JigMinus, Pause as JigPause, Play as JigPlay, Plus as JigPlus, Repeat as JigRepeat, RotateCw as JigRotateCw, WorkspaceLayout3Column as JigWorkspaceLayout3Column, X as JigX } from "@orbit/core/icons";
 import { IconAction, RowAction } from "../../components/actions";
 import { Select } from "../../components/ui";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -6,21 +7,21 @@ import { useClient, useResource } from "../../lib/data";
 import { designType } from "./formats";
 import { StoredPhoto } from "./stored-photo";
 import { FilesWindow } from "./window";
-import { SymbolIcon, type Glyph } from "./symbol";
+import type { OrbitIcon } from "@orbit/core/icons";
 import { usePhotoViewport } from "./photo-viewport";
 import { clamp, photoStatus, type Photo, type Reel } from "./photo-model";
 import "./photos.css";
 
 function Control({
   name,
-  icon,
+  icon: Glyph,
   run,
   disabled,
   active,
   primary,
 }: {
   name: string;
-  icon: Glyph;
+  icon: OrbitIcon;
   run: () => void;
   disabled?: boolean;
   active?: boolean;
@@ -37,7 +38,7 @@ function Control({
       aria-pressed={active}
       aria-label={name}
     >
-      <SymbolIcon name={icon} size={primary ? 22 : 19} />
+      <Glyph aria-hidden size={primary ? 22 : 19}/>
     </IconAction>
   );
 }
@@ -237,7 +238,7 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
         }}
       >
         <header>
-          <Control name="Back to preview" run={close} icon="close" />
+          <Control name="Back to preview" run={close} icon={JigX} />
           <div className="files-photo-heading">
             <h2 dir="auto" title={item?.name}>
               {item?.name ?? (status === "loading" ? "Opening photo…" : "Photo")}
@@ -248,7 +249,7 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
             </span>
           </div>
           <div className="files-photo-toolbar">
-            <Control name="Zoom out" icon="zoomOut" run={() => viewport.zoom(view.zoom / 1.5)} disabled={!ready || view.zoom <= 1} />
+            <Control name="Zoom out" icon={JigMinus} run={() => viewport.zoom(view.zoom / 1.5)} disabled={!ready || view.zoom <= 1} />
             <IconAction
               type="button"
               className="files-photo-control files-photo-ratio"
@@ -259,10 +260,10 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
             >
               {Math.round(view.zoom * 100)}%
             </IconAction>
-            <Control name="Zoom in" icon="zoomIn" run={() => viewport.zoom(view.zoom * 1.5)} disabled={!ready || view.zoom >= 8} />
-            <Control name="Rotate photo" icon="rotate" run={viewport.rotate} disabled={!ready} />
+            <Control name="Zoom in" icon={JigPlus} run={() => viewport.zoom(view.zoom * 1.5)} disabled={!ready || view.zoom >= 8} />
+            <Control name="Rotate photo" icon={JigRotateCw} run={viewport.rotate} disabled={!ready} />
             {document.fullscreenEnabled && (
-              <Control name={expanded ? "Exit full screen" : "Full screen"} icon={expanded ? "shrink" : "expand"} run={() => void full()} />
+              <Control name={expanded ? "Exit full screen" : "Full screen"} icon={expanded ? JigFullscreenExit : JigFullscreenEnter} run={() => void full()} />
             )}
           </div>
         </header>
@@ -295,7 +296,7 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
             visible &&
             (unavailable ? (
               <div className="files-photo-warning" role="alert">
-                <SymbolIcon name="file" size={31} />
+                <JigFileText aria-hidden size={31} />
                 <p>
                   {status === "changed"
                     ? "This photo changed since you opened " + (multiple ? "the slideshow." : "the viewer.")
@@ -338,7 +339,7 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
             <div className="files-photo-options">
               <Control
                 name="Photo strip"
-                icon="strip"
+                icon={JigWorkspaceLayout3Column}
                 active={strip}
                 run={() => {
                   pause();
@@ -354,22 +355,22 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
                   ))}
                 </Select>
               </label>
-              <Control name="Loop slideshow" icon="loop" active={loop} run={() => repeat(!loop)} />
+              <Control name="Loop slideshow" icon={JigRepeat} active={loop} run={() => repeat(!loop)} />
             </div>
           ) : (
             <div />
           )}
           {multiple ? (
             <div className="files-photo-transport">
-              <Control name="Previous photo" icon="left" disabled={!loop && index === 0} run={() => move(-1)} />
-              <Control name={label} icon={playing ? "pause" : "play"} disabled={unavailable} primary run={toggle} />
-              <Control name="Next photo" icon="right" disabled={!loop && index === last} run={() => move(1)} />
+              <Control name="Previous photo" icon={JigChevronLeft} disabled={!loop && index === 0} run={() => move(-1)} />
+              <Control name={label} icon={playing ? JigPause : JigPlay} disabled={unavailable} primary run={toggle} />
+              <Control name="Next photo" icon={JigChevronRight} disabled={!loop && index === last} run={() => move(1)} />
             </div>
           ) : (
             <span>Photo viewer</span>
           )}
           <RowAction type="button" className="files-photo-open" disabled={!ready} onClick={() => item && open(item)}>
-            Open file <SymbolIcon name="right" size={15} />
+            Open file <JigChevronRight aria-hidden size={15} />
           </RowAction>
         </footer>
       </div>

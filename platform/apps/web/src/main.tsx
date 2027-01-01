@@ -11,7 +11,6 @@ import { collabClient, httpTransport, probeCollab } from "./client/collab";
 import { liveFeed, sseConnector, workerStreamUrl } from "./client/collab-live";
 import { composeClient } from "./client/port";
 import { memoryFeed, streamFeed } from "./client/realtime";
-import { WorkspaceSurface } from "../.apollo/build/controls";
 import { CollabRoot } from "./lib/collab";
 import { DataProvider } from "./lib/data";
 import { pinClock } from "./lib/format";
@@ -80,10 +79,8 @@ function RouteData() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <WorkspaceSurface name="admetos">
     <BrowserRouter basename={location.pathname.startsWith("/r/") ? "/" : import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}>
       <RouteData />
     </BrowserRouter>
-    </WorkspaceSurface>
   </StrictMode>,
 );

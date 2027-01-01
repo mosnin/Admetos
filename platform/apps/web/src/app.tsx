@@ -11,7 +11,7 @@ import { Empty, ErrorState } from "./components/ui";
 import { chunk } from "./lib/chunk";
 import { useResource } from "./lib/data";
 import { destinationFor, safeReturnPath } from "./lib/links";
-import { Feedback } from "./lib/feedback/react";
+import { InteractionSounds } from "../.apollo/build/controls";
 import { Shell, useShell } from "./shell";
 import { OfflineProvider } from "./components/offline-provider";
 import { FileTransferProvider } from "./components/file-transfers";
@@ -111,7 +111,7 @@ export function App() {
         </Routes>
       </Suspense>
     );
-  return <><Feedback /><SignedIn /></>;
+  return <><InteractionSounds /><SignedIn /></>;
 }
 
 function SignedIn() {

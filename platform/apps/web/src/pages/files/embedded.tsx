@@ -1,3 +1,4 @@
+import { Check as JigCheck, ChevronRight as JigChevronRight, Plus as JigPlus, X as JigX } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { personalRoot, personalReaders } from "../../lib/files-destination";
 import { useEffect, useId, useRef, useState } from "react";
@@ -292,7 +293,7 @@ function EmbeddedBrowser(props: Options) {
     >
       {done ? (
         <p className="embed-success">
-          <SymbolIcon name="check" />
+          <JigCheck aria-hidden />
           <span>
             {name} · {data?.folder?.name ?? here}
           </span>
@@ -372,13 +373,13 @@ function EmbeddedBrowser(props: Options) {
                   .filter((p) => p.id !== folder)
                   .map((p) => (
                     <RowAction key={p.id} type="button" onClick={() => visit({ space, folder: p.id })}>
-                      <SymbolIcon name="right" size={13} />
+                      <JigChevronRight aria-hidden size={13} />
                       {p.name}
                     </RowAction>
                   ))}
                 {data?.folder && (
                   <strong>
-                    <SymbolIcon name="right" size={13} />
+                    <JigChevronRight aria-hidden size={13} />
                     {data.folder.name}
                   </strong>
                 )}
@@ -386,7 +387,7 @@ function EmbeddedBrowser(props: Options) {
             )}
             {save && to && (
               <RowAction type="button" className="ml-auto" onClick={() => folderLabel(folderName === null ? "" : null)}>
-                <SymbolIcon name="add" /> New folder
+                <JigPlus aria-hidden /> New folder
               </RowAction>
             )}
           </div>
@@ -443,7 +444,7 @@ function EmbeddedBrowser(props: Options) {
                                   ? item.app
                                   : format(item).label))}
                     </small>
-                    {dir ? <SymbolIcon name="right" size={16} /> : <small id={size}>{displayBytes(item.sizeBytes ?? 0)}</small>}
+                    {dir ? <JigChevronRight aria-hidden size={16} /> : <small id={size}>{displayBytes(item.sizeBytes ?? 0)}</small>}
                   </div>
                 );
               })
@@ -483,7 +484,7 @@ function EmbeddedBrowser(props: Options) {
               {selected.map((f) => (
                 <RowAction type="button" key={f.item.id} onClick={() => toggle(f.item)} aria-label={"Remove " + f.item.name}>
                   <span>{f.item.name}</span>
-                  <SymbolIcon name="close" size={13} />
+                  <JigX aria-hidden size={13} />
                 </RowAction>
               ))}
             </div>

@@ -1,3 +1,4 @@
+import { ExternalLink as JigExternalLink } from "@orbit/core/icons";
 import { personalReaders, workspaceAudience } from "../../lib/files-destination";
 import { useState } from "react";
 import type { DriveRole, FileAccess, FileAccessSource } from "@admetos/contracts";
@@ -8,7 +9,6 @@ import { cap, formatGrantTime, remainingAccess, roleNames as labels, roleRank as
 import { useExpiry, ExpiryField } from "./expiry-field";
 import { appName, left } from "../../lib/format";
 import { useShell } from "../../shell";
-import { SymbolIcon } from "./symbol";
 import "./access.css";
 
 const paths: Record<FileAccessSource["via"], string> = {
@@ -61,7 +61,7 @@ function Routes({ report }: { report: FileAccess }) {
                 >
                   Open <bdi>{place.name}</bdi>{" "}
                   <span aria-hidden>
-                    <SymbolIcon name="external" size={12} />
+                    <JigExternalLink aria-hidden size={12} />
                   </span>
                 </a>
               )}

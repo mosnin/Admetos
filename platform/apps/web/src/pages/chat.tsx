@@ -1,3 +1,4 @@
+import { FileText as JigFileText, Folder as JigFolder, X as JigX } from "@orbit/core/icons";
 import { RowAction } from "../components/actions";
 // Screen: a person asks an agent something and answers what it asks back. Primary: send a message.
 // The list is every agent you may talk to, one table; the thread is the detail view, with the agent's
@@ -8,7 +9,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import type { Agent, Approval, ChatMessage } from "../client/types";
 import { AgentStateChip, Orb, STATE_WORD } from "../components/agent";
 import { ApprovalRow } from "../components/approval";
-import { Agents, ArrowUp, Chat as ChatIcon, ChevronLeft, Hourglass, Play } from "../components/icons";
+import { WorkspaceAiNetwork as Agents, ArrowUp, MessageCircle as ChatIcon, ChevronLeft, WorkspaceHourglass as Hourglass, Play } from "@orbit/core/icons";
 import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
@@ -21,7 +22,6 @@ import { FileActivity } from "./files/activity";
 import { AskFiles } from "./files/sources";
 import { ChooseFromFiles, FileCard, ReviewAudience, SaveToFiles } from "./files/embedded";
 import { AttachmentError, draftRefs, reviewAttachments, sendWithFiles, type Attachment, type Review, type Resolution } from "./files/attachments";
-import { SymbolIcon } from "./files/symbol";
 import { useShell } from "../shell";
 import { EmptyNote } from "../components/page";
 
@@ -259,18 +259,18 @@ function Conversation({ id }: { id: string }) {
             <InlineTransfers />
             <form onSubmit={(e:FormEvent)=>{ e.preventDefault(); void send() }} className="chat-composer chrome-glass">
               {picked.map(f=><div className="embed-draft" key={f.item.id}>
-                <SymbolIcon name="file" size={16}/><span>{f.item.name}</span>
+                <JigFileText aria-hidden size={16}/><span>{f.item.name}</span>
                 <Select disabled={sending} aria-label={"Version for "+f.item.name} value={f.pin?"keep":"latest"} onValueChange={(nextValue) =>attach(picked.map(x=>x===f?{...x,pin:nextValue==="keep"}:x))}>
                   <option value="latest">Latest version</option>
                   {!f.item.readOnly&&f.item.versionId&&<option value="keep">Keep this version</option>}
                 </Select>
-                <RowAction type="button" disabled={sending} aria-label={"Remove "+f.item.name} onClick={()=>attach(picked.filter(x=>x!==f))}><SymbolIcon name="close" size={15}/></RowAction>
+                <RowAction type="button" disabled={sending} aria-label={"Remove "+f.item.name} onClick={()=>attach(picked.filter(x=>x!==f))}><JigX aria-hidden size={15}/></RowAction>
               </div>)}
               <div className="flex items-end gap-2">
                 <label className="sr-only" htmlFor="composer">
                   Message
                 </label>
-                {filesReady&&<Button type="button" size="icon" variant="ghost" aria-label="Choose from Files" title="Choose from Files" disabled={!online||sending} onClick={()=>choose(true)}><SymbolIcon name="folder" size={20}/></Button>}
+                {filesReady&&<Button type="button" size="icon" variant="ghost" aria-label="Choose from Files" title="Choose from Files" disabled={!online||sending} onClick={()=>choose(true)}><JigFolder aria-hidden size={20}/></Button>}
                 <TextControl
                   disabled={sending}
                   id="composer"

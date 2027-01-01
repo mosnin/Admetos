@@ -1,127 +1,114 @@
-import { RowAction } from "../../components/actions";
-import { Checkbox } from "../../../.apollo/build/controls";
+import { useState, type SyntheticEvent } from "react";
+import { ContextMenu, DataTable, Dialog, Folder, TextField, WorkspaceButton, fileGlyph, type DataColumn } from "../../../.apollo/build/controls";
 import type { DriveItem } from "../../client/types";
-import { columnStyle, ColumnTitles } from "./list-columns";
+import { relative } from "../../lib/format";
+import { displayBytes, format } from "./formats";
+import { NEW_FOLDER, validName } from "./actions/naming";
+import { commands } from "./file-menu";
+import { itemMenu } from "./browser/item-menu";
 import { useSelectionFeedback } from "./browser/use-selection";
 import { useBrowser, type BrowserProps } from "./browser/use-browser";
 import { BrowserToolbar } from "./browser/toolbar";
-import { FileEntry } from "./browser/entry";
 import { SelectionReview } from "./selection-review";
-import { Button } from "../../components/ui";
 
 export type { Action, View } from "./browser/model";
 export { Tile } from "./browser/tile";
 export { Options, Filter } from "./browser/filters";
 
-/** Keep a single keyboard focus region and one live region across list
- * and grid layouts. Draft rows never participate in bulk selection. */
+const columns: DataColumn[] = [
+  {key:"name", type:"title", label:"Name"},
+  {key:"type", label:"Type"},
+  {key:"by", label:"Added by"},
+  {key:"updated", label:"Modified"},
+  {key:"size", label:"Size", type:"number", format:displayBytes},
+];
+
+function NameDialog({item, busy, onName}: { item:DriveItem; busy:boolean; onName:BrowserProps["onName"] }) {
+  const [name, type] = useState(item.name);
+  const adding = item.id === NEW_FOLDER;
+  const cancel = () => { if (!busy) void onName(item,null); };
+  return <Dialog open title={adding ? "New folder" : "Rename"} size="sm"
+    onOpenChange={(visible) => { if (!visible) cancel(); }}
+    footer={<>
+      <WorkspaceButton variant="secondary" disabled={busy} onClick={cancel}>Cancel</WorkspaceButton>
+      <WorkspaceButton form="edit-entry" type="submit" disabled={!validName(name.trim())} loading={busy}>
+        {adding ? "Create" : "Rename"}
+      </WorkspaceButton>
+    </>}>
+    <form id="edit-entry" onSubmit={(event) => {
+      event.preventDefault();
+      if (!busy && validName(name.trim())) void onName(item,name.trim());
+    }}>
+      <TextField label="Name" autoFocus autoComplete="off" value={name} maxLength={255}
+        onFocus={(event) => event.target.select()} onChange={(event) => type(event.target.value)}/>
+    </form>
+  </Dialog>;
+}
+
+// The table sorts its own rows. Bind events through the stable id in its title
+// slot, never a row index, display name or URL supplied by a file's owner.
 export function Browser(props: BrowserProps) {
   const state = useBrowser(props);
-  const {
-    selection,
-    keys,
-    scopeDetails,
-    selectHint,
-    trash,
-    picker: { picking, singlePick },
-    arrow,
-    listing: { layout, ctx, rows, folderRows, fileRows, shown, grouped },
-  } = state;
-  const { columns } = ctx;
-  const { order, filtered, clear: clearFilters } = props.controls;
-  const { root, startBox, review, clear, pick, anyone, everyone, selectAll } = selection;
-  const { announcement, selectionTools } = useSelectionFeedback(selection.chosen.length);
-  const row = (item: DriveItem) => <FileEntry key={item.id} state={state} item={item} />;
-  return (
-    <section
-      className="files-browser"
-      ref={root}
-      tabIndex={-1}
-      aria-label="File browser"
-      onPointerDown={startBox}
-      data-layout={layout}
-      data-tools={trash ? "trash" : picking ? "pick" : "all"}
-      style={columnStyle(columns)}
-      onKeyDown={keys}
-    >
-      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {announcement}
-      </span>
-      {review && (
-        <SelectionReview
-          at={props.at}
-          label={scopeDetails}
-          loaded={shown}
-          total={props.total}
-          narrowOnly={!!props.choose || !!props.chooseFolder}
-          close={selection.closeReview}
-          reset={clear}
-          pick={pick}
-        />
-      )}
-      <BrowserToolbar state={state} selectionTools={selectionTools} />
-      {props.collecting && (
-        <div className="files-notice" role="status">
-          Loading items…
-        </div>
-      )}
-      {rows.length > 0 ? (
-        <>
-          <div className="files-columns" data-single-picker={singlePick}>
-            {singlePick ? (
-              <span aria-hidden />
-            ) : (
-              <div className="files-check">
-                <Checkbox
-                  aria-label="Select all"
-                  aria-description={selectHint}
-                  title={selectHint}
-                  checked={everyone}
-                  onChange={selectAll}
-                  indeterminate={anyone && !everyone}
-                />
-              </div>
-            )}
-            {layout === "list" ? (
-              <RowAction className="files-name-heading" onClick={() => order("name")}>
-                Name{arrow("name")}
-              </RowAction>
-            ) : singlePick ? null : (
-              <RowAction className="files-select-label" title={selectHint} onClick={selectAll}>
-                {everyone ? "Clear selection" : "Select all"}
-              </RowAction>
-            )}
-            {layout === "list" && <ColumnTitles ctx={ctx} arrow={arrow} order={order} />}
-          </div>
-          {grouped ? (
-            <>
-              <h3 className="files-grid-title">Folders</h3>
-              <ul aria-label="Folders" className="files-entries files-folders">
-                {folderRows.map(row)}
-              </ul>
-              <h3 className="files-grid-title">Files</h3>
-              <ul aria-label="Files" className="files-entries">
-                {fileRows.map(row)}
-              </ul>
-            </>
-          ) : (
-            <ul className={layout === "grid" && !fileRows.length ? "files-entries files-folders" : "files-entries"}>{rows.map(row)}</ul>
-          )}
-          <div className="files-count">
-            <span>
-              {props.items.length.toLocaleString()} {props.items.length === 1 ? "item" : "items"}
-              {props.more ? " loaded of " + (props.total?.toLocaleString() ?? "more") : ""}
-            </span>
-          </div>
-        </>
-      ) : filtered ? (
-        <div className="files-empty">
-          <h2>No matches</h2>
-          <Button onClick={clearFilters}>Clear filters</Button>
-        </div>
-      ) : (
-        props.empty
-      )}
-    </section>
-  );
+  const {selection, listing:{shown}, trash, actions, picker} = state;
+  const {review, clear, pick, chosen} = selection;
+  const {announcement, selectionTools} = useSelectionFeedback(chosen.length);
+  const byId = new Map(shown.map((item) => [item.id, item]));
+  const target = (el: EventTarget | null) => {
+    if (!(el instanceof Element)) return;
+    const id = el.closest("tr")?.querySelector<HTMLElement>("[data-item]")?.dataset.item;
+    return id ? byId.get(id) : undefined;
+  };
+  const editor = props.draft ?? (props.editing ? byId.get(props.editing) : undefined);
+  const activate = (event: SyntheticEvent) => {
+    const el = event.target;
+    if (!(el instanceof Element) || el.closest('button, input, a, [role="checkbox"]')) return;
+    const item = target(el);
+    if (!item) return;
+    if (trash) return actions.inspectHere(item);
+    if (picker.singlePick && picker.canPick(item) && item.kind !== "folder") {
+      picker.pickItem?.(item);
+      return;
+    }
+    actions.open(item);
+  };
+
+  return <>
+    <span className="sr-only" role="status" aria-live="polite">{announcement}</span>
+    {review && <SelectionReview at={props.at} label={state.scopeDetails} loaded={shown} total={props.total}
+      narrowOnly={!!props.choose || !!props.chooseFolder} close={selection.closeReview} reset={clear} pick={pick}/>}
+    {editor && <NameDialog key={editor.id} item={editor} busy={props.busy} onName={props.onName}/>}
+    <BrowserToolbar state={state} selectionTools={selectionTools} />
+    {shown.length ? (
+      <ContextMenu aria-label="File actions" items={(element) => {
+        const item = target(element);
+        return item ? commands("row", item.name, itemMenu(state,item)) : [];
+      }}>
+        <section ref={selection.root} aria-label="File browser" onClickCapture={activate}
+          onKeyDownCapture={(event) => {
+            if (event.key !== "Enter") return;
+            const active = event.currentTarget.querySelector("td[data-active]");
+            const entry = target(active);
+            if (!entry || event.target instanceof Element && event.target.closest("button, input, a")) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (trash) actions.inspectHere(entry);
+            else actions.open(entry);
+          }}>
+          <DataTable key={props.scopeLabel} editable={false}
+            title={props.scopeLabel} columns={columns}
+            rows={shown.map((item) => ({
+              id:item.id, name:item.name,
+              logo:<span data-item={item.id}>{item.kind === "folder" ? <Folder size={16}/> : fileGlyph(item.name)}</span>,
+              type:format(item).label, by:item.by.self ? "Me" : item.by.name ?? "—",
+              updated:relative(item.trashedAt ?? item.updatedAt), size:item.sizeBytes ?? "—",
+            }))}
+            onSelectionChange={(ids) => {
+              const selected = new Set(picker.singlePick ? ids.slice(-1) : ids);
+              pick(shown.filter((item) => selected.has(item.id)),false);
+            }}/>
+        </section>
+      </ContextMenu>
+    ) : props.controls.filtered ?
+      <WorkspaceButton variant="secondary" onClick={props.controls.clear}>Clear filters</WorkspaceButton> : props.empty}
+  </>;
 }

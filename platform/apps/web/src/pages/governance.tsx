@@ -9,7 +9,7 @@ import { ApprovalQueue } from "./files/approval-queue";
 import { ApprovalSheet, EFFECT_CHIP, useVote } from "../components/approval";
 import { Orb } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
-import { Bot, CheckCircle, ErrorCircle, Globe, Governance, Hourglass, Stopped, Wallet } from "../components/icons";
+import { Bot, CircleCheck as CheckCircle, CircleError as ErrorCircle, Globe, ShieldCheck as Governance, WorkspaceHourglass as Hourglass, CircleSubtract as Stopped, Wallet } from "@orbit/core/icons";
 import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";

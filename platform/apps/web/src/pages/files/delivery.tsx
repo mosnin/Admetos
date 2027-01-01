@@ -1,3 +1,4 @@
+import { Lock as JigLock, WorkspacePrinter as JigWorkspacePrinter } from "@orbit/core/icons";
 import { IconAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { DeliveryAction, DeliveryFlags, DeliveryRule } from "@admetos/contracts";
@@ -6,7 +7,6 @@ import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { failed } from "./actions/feedback";
 import { useOrganizer } from "./organizer";
-import { SymbolIcon } from "./symbol";
 import { visibleRead } from "./visible-read";
 import "./delivery.css";
 
@@ -115,7 +115,7 @@ export function DeliveryNotice({ flags }: { flags?: DeliveryFlags }) {
   if (!flags?.denied.length) return null;
   return (
     <div className="files-notice files-restricted" role="note">
-      <SymbolIcon name="lock" size={15} />
+      <JigLock aria-hidden size={15} />
       <span>
         <b>Restricted · </b>
         {summary(flags.denied)}.{" "}
@@ -523,7 +523,7 @@ export function PrintPreview({ item }: { item: DriveItem }) {
         disabled={pending}
         onClick={() => void print()}
       >
-        <SymbolIcon name="print" size={17} />
+        <JigWorkspacePrinter aria-hidden size={17} />
       </IconAction>
       {error && (
         <Modal open title="Print preview" onClose={() => set("")} footer={<Button onClick={() => set("")}>Done</Button>}>

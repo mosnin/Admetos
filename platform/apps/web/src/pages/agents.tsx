@@ -7,7 +7,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 import type { Agent, AgentRun, AgentState, LiveWork } from "../client/types";
 import { AgentStateChip, ColourPicker, metShare, Orb, StateBar, STATE_WORD } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
-import { Agents, ArrowRight, Chat, ChevronLeft, Gauge, Governance, Pause, Play, Wallet } from "../components/icons";
+import { WorkspaceAiNetwork as Agents, ArrowRight, MessageCircle as Chat, ChevronLeft, Gauge, ShieldCheck as Governance, Pause, Play, Wallet } from "@orbit/core/icons";
 import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, Sparkbars, StatTile, StatusChip, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
@@ -343,7 +343,7 @@ function AddAgentSheet({ open, onClose }: { open: boolean; onClose: () => void }
             </>
           );
           return w.href ? (
-            <a key={w.title} href={w.href} className="press flex items-center gap-3 rounded-[14px] px-3 py-2.5 transition-colors duration-150 hover:bg-row-hover">
+            <a key={w.title} href={w.href} className="press flex items-center gap-3 rounded-[14px] px-3 py-2.5 transition-colors duration-(--orbit-duration-fast) hover:bg-row-hover">
               {body}
             </a>
           ) : (

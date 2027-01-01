@@ -1,3 +1,4 @@
+import { ExternalLink as JigExternalLink, Folder as JigFolder, X as JigX } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import type { FilesReplies, CitedFile } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
@@ -365,7 +366,7 @@ function Evidence({
                   href={citation(workspace, s, p)}
                   aria-label={"Open " + s.name + " v" + s.number + " · " + position(p)}
                 >
-                  {position(p)} · Open v{s.number} <SymbolIcon size={13} name="external" />
+                  {position(p)} · Open v{s.number} <JigExternalLink aria-hidden size={13} />
                 </a>
               </blockquote>
             ))}
@@ -445,7 +446,7 @@ export function AskFiles() {
   return (
     <>
       <Button onClick={() => set({ items: [] })}>
-        <SymbolIcon name="folder" size={16} /> Ask Files
+        <JigFolder aria-hidden size={16} /> Ask Files
       </Button>
       {initial && (
         <Inquiry
@@ -651,7 +652,7 @@ export function Inquiry({
               aria-label={"Remove source " + i.name}
             >
               {i.name}
-              <SymbolIcon size={13} name="close" />
+              <JigX aria-hidden size={13} />
             </RowAction>
           ))}
         </div>

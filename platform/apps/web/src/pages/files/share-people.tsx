@@ -1,3 +1,4 @@
+import { X as JigX } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { DriveRole, SharePeopleReplies, SharePeopleCommand, SharePersonResult } from "@admetos/contracts";
@@ -7,7 +8,6 @@ import { Avatar, Button, CheckField, Modal, Select, Textarea } from "../../compo
 import { useClient } from "../../lib/data";
 import { useShell } from "../../lib/shell-context";
 import { PersonPicker } from "./people";
-import { SymbolIcon } from "./symbol";
 import { ExpiryField, useExpiry } from "./expiry-field";
 import { formatGrantTime, roleNames } from "./access-time";
 import { eligibleMembers, resolveAddresses, samePeople, type ChosenMember } from "./share-selection";
@@ -292,7 +292,7 @@ export default function SharePeople({ item, directory, initial, close, refresh }
                           aria-label={"Remove " + title(m)}
                           onClick={() => change(chosen.filter((c) => c.member.id !== m.id))}
                         >
-                          <SymbolIcon name="close" size={15} />
+                          <JigX aria-hidden size={15} />
                         </RowAction>
                       </div>
                     )}

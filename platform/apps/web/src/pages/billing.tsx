@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { Card, Wallet } from "../client/types";
 import { Orb } from "../components/agent";
-import { Billing as Receipt, Cards as CardIcon, Gauge, Wallet as WalletIcon } from "../components/icons";
+import { Receipt, CreditCard as CardIcon, Gauge, Wallet as WalletIcon } from "@orbit/core/icons";
 import { type Column, DataTable, Facts, PageHead, RowMenu, SearchField, Section, Sparkbars, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";

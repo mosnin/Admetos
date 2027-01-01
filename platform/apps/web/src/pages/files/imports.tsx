@@ -2,7 +2,7 @@ import { RowAction, InlineAction } from "../../components/actions";
 import { personalAudience } from "../../lib/files-destination";
 import { useEffect, useRef, useState } from "react";
 import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
-import { Folder, Upload } from "../../components/icons";
+import { Folder, Upload } from "@orbit/core/icons";
 import { useShell } from "../../lib/shell-context";
 import { useClient } from "../../lib/data";
 import { displayBytes } from "./formats";

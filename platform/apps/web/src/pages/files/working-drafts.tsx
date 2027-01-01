@@ -1,3 +1,4 @@
+import { FileText as JigFileText } from "@orbit/core/icons";
 import { InlineAction, RowAction } from "../../components/actions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DraftSummary, FilesDraft, UnavailableDraft } from "@admetos/contracts";
@@ -10,7 +11,6 @@ import { useShell } from "../../shell";
 import { stamp } from "../../lib/format";
 import { type Draft, defaults } from "./draft";
 import { displayBytes } from "./formats";
-import { SymbolIcon } from "./symbol";
 
 const newKey = () => "drf_" + crypto.randomUUID().replaceAll("-", "");
 type State = "waiting" | "writing" | "ready" | "error" | "conflict" | "offline" | "full";
@@ -247,7 +247,7 @@ export function useDrafts(resume: (state: Recovered) => void, tick: number, stor
   const count = list.length;
   const notice = count ? (
     <div className="files-working">
-      <SymbolIcon name="file" size={17} />
+      <JigFileText aria-hidden size={17} />
       <RowAction type="button" onClick={show}>
         Continue editing · {count} private {count === 1 ? "draft" : "drafts"}
       </RowAction>

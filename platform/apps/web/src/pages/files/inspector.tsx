@@ -1,3 +1,4 @@
+import { ExternalLink as JigExternalLink, X as JigX } from "@orbit/core/icons";
 import { IconAction, RowAction, InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { DriveItem } from "../../client/types";
@@ -14,7 +15,6 @@ import { SideReader } from "./side-reader";
 import { Tile } from "./browser/tile";
 import { Place } from "./place";
 import { useOrganizer } from "./organizer";
-import { SymbolIcon } from "./symbol";
 
 const sources = {
   workspace: "Workspace members",
@@ -44,7 +44,7 @@ export function Inspector({ d, onOpen }: { d: DriveItem; onOpen: (item: DriveIte
       <header>
         <h3 dir="auto">{tab === "preview" ? (activeTitle ?? "File preview") : d.name}</h3>
         <IconAction ref={close} className="files-glyph" aria-label="Close details" onClick={closeDetails}>
-          <SymbolIcon name="close" />
+          <JigX aria-hidden />
         </IconAction>
       </header>
       <div className="files-inspector-tabs">
@@ -133,7 +133,7 @@ function Information({
           <div className="files-inspect-tile">
             <Tile d={d} large />
             <RowAction className="files-inspect-open" aria-label={"Open " + d.name} onClick={() => onOpen(d)}>
-              Open <SymbolIcon name="external" size={13} />
+              Open <JigExternalLink aria-hidden size={13} />
             </RowAction>
           </div>
           <dl className="files-info-list">

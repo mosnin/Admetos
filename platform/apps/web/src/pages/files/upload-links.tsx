@@ -1,3 +1,4 @@
+import { Folder as JigFolder } from "@orbit/core/icons";
 import { InlineAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { ReceiptCursor, UploadLinkReview } from "@admetos/contracts";
@@ -263,7 +264,7 @@ export function UploadLinks({ folder, name, close, revoked }: Props) {
     <Modal open wide title="Upload history" onClose={close} footer={<Button onClick={close}>Done</Button>}>
       <section className="files-upload-history" aria-label="Folder upload history">
         <div className="files-request-heading">
-          <SymbolIcon name="folder" size={18} />
+          <JigFolder aria-hidden size={18} />
           <strong dir="auto">{name}</strong>
         </div>
         {id ? (

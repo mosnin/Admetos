@@ -7,7 +7,7 @@ import { useResource } from "../lib/data";
 import { fileLink } from "../pages/files/formats";
 import { Orb } from "./agent";
 import { FileArt, FolderArt } from "./file-art";
-import type { Icon } from "./icons";
+import type { OrbitIcon as Icon } from "@orbit/core/icons";
 
 export interface Place {
   to: string;
@@ -76,8 +76,8 @@ function WorkspaceCommands({ onClose, places, agents }: Omit<SearchProps, "open"
       onClose={onClose}
       onRun={(id, query) => {
         onClose();
-        if (id === "find-files" || id === "find-work") {
-          const path = id === "find-files" ? "/files" : "/work";
+        if (id === "ask") {
+          const path = "/files";
           navigate(path + "?" + new URLSearchParams({ q: query ?? "" }));
         } else if (fullPage(id)) {
           window.location.assign(id);

@@ -1,10 +1,10 @@
+import { Lock as JigLock } from "@orbit/core/icons";
 import { useState, useEffect } from "react";
 import type { DeviceCommand, FileDevicePolicy, FileDevices, DeviceScope } from "@admetos/contracts";
 import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
 import { useOfflineFiles } from "../../components/offline-provider";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
-import { SymbolIcon } from "./symbol";
 import "./devices.css";
 const date = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const scope: Record<DeviceScope, string> = { all: "All authorized sessions", approved: "Approved sessions only", none: "Blocked" };
@@ -117,7 +117,7 @@ export default function Devices({ close, refresh, desktop }: { close: () => void
               <div className="files-devices-row">
                 <h3>This session</h3>
                 <span>
-                  <SymbolIcon name="lock" size={14} />
+                  <JigLock aria-hidden size={14} />
                   {info.current?.approved ? "Approved" : info.current ? "Waiting for approval" : "Standard access"}
                 </span>
               </div>

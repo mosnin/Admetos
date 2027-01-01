@@ -1,3 +1,4 @@
+import { SkipBack, SkipForward } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import { sourcePosition } from "./citation";
@@ -20,23 +21,9 @@ import { useSelectedStream } from "./quality-picker";
 import type { MatchLink } from "./section-toolbar";
 import { PositionLink } from "./position-link";
 
-function SkipIcon({ back = false }: { back?: boolean }) {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path
-        d="M11 2L15 5.2 11 8.4M14.5 5.2H11.5a8.3 8.3 0 1 0 8.3 8.3 8.2 8.2 0 0 0-.8-3.6"
-        transform={back ? "translate(24 0) scale(-1 1)" : undefined}
-        stroke="currentColor"
-        strokeWidth="1.65"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
-      <text x="11.7" y="16.9" textAnchor="middle" fill="currentColor" fontSize="8.7" fontWeight="650">
-        10
-      </text>
-    </svg>
-  );
+function SkipIcon({ back = false }: {back?:boolean}) {
+  const Skip = back ? SkipBack : SkipForward;
+  return <Skip size={24} aria-hidden/>;
 }
 
 /** Sample at most eight frames on demand, through the regular checked range

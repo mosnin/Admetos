@@ -1,3 +1,4 @@
+import { Folder as JigFolder, Grid2x2 as JigGrid2x2, Link2 as JigLink2, PanelLeft as JigPanelLeft, Rows3 as JigRows3, Search as JigSearch } from "@orbit/core/icons";
 import { RowAction } from "../../../components/actions";
 import { InputField, Select } from "../../../components/ui";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -13,7 +14,6 @@ import { editing, setColor, list, insert, goTo, find, alignText } from "./editin
 import { wordFile } from "./word";
 import { AddToDocument, type Adding } from "./insert";
 import { InvalidSource, NativeFrame, type EditorProps } from "../native-editor";
-import { SymbolIcon } from "../symbol";
 import "prosemirror-view/style/prosemirror.css";
 import "prosemirror-tables/style/tables.css";
 import "prosemirror-gapcursor/style/gapcursor.css";
@@ -171,8 +171,8 @@ function Compose(props: EditorProps & { start: Doc }) {
           <div className="writer-bar" role="toolbar" aria-label="Document tools">
             {bar("Undo", "↶", () => run(undo), undefined, !state || !undoDepth(state), "writer-icon")}
             {bar("Redo", "↷", () => run(redo), undefined, !state || !redoDepth(state), "writer-icon")}
-            {bar("Outline", <SymbolIcon name="nav" size={16} />, () => route("outline"), side === "outline")}
-            {bar("Find and replace", <SymbolIcon name="search" size={16} />, () => route("find"), side === "find")}
+            {bar("Outline", <JigPanelLeft aria-hidden size={16} />, () => route("outline"), side === "outline")}
+            {bar("Find and replace", <JigSearch aria-hidden size={16} />, () => route("find"), side === "find")}
             <i />
             <Select value={scale} aria-label="Zoom" onValueChange={(nextValue) => zoom(Number(nextValue))}>
               {[75, 85, 100, 115, 125, 150, 175, 200].map((v) => (
@@ -227,14 +227,14 @@ function Compose(props: EditorProps & { start: Doc }) {
               <option value="right">Right</option>
               {!figure && <option value="justify">Justify</option>}
             </Select>
-            {bar("Bulleted list", <SymbolIcon name="list" size={17} />, () => run(list("bullet_list")))}
+            {bar("Bulleted list", <JigRows3 aria-hidden size={17} />, () => run(list("bullet_list")))}
             {bar("Numbered list", "1.", () => run(list("ordered_list")))}
             <i />
-            {bar("Insert link", <SymbolIcon name="link" size={17} />, () => add("link"), textStyle("link"))}
+            {bar("Insert link", <JigLink2 aria-hidden size={17} />, () => add("link"), textStyle("link"))}
             {!props.offline && bar(
               "Link to a file",
               <>
-                <SymbolIcon name="folder" size={15} />
+                <JigFolder aria-hidden size={15} />
                 Files
               </>,
               () => add("file"),
@@ -243,7 +243,7 @@ function Compose(props: EditorProps & { start: Doc }) {
             {bar(
               "Table",
               <>
-                <SymbolIcon name="grid" size={14} />
+                <JigGrid2x2 aria-hidden size={14} />
                 Table
               </>,
               () => add("table"),

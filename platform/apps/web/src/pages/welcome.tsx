@@ -1,14 +1,12 @@
+import { Avatar } from "../../.apollo/build/controls";
 import { RowAction } from "../components/actions";
 // The workspace is saved once, at the end of setup, through Accounts (ADR 0051).
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import claudeMark from "@admetos/site-kit/marks/claude.svg?url";
-import codexMark from "@admetos/site-kit/marks/codex.svg?url";
-import grokMark from "@admetos/site-kit/marks/grok.svg?url";
 import type { AiClient, SetupLedgerEntry, SetupState } from "../client/types";
 import { Orb, ORB_CHOICES } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
-import { ArrowRight, Check, ChevronLeft, Copy } from "../components/icons";
+import { ArrowRight, Check, ChevronLeft, Copy } from "@orbit/core/icons";
 import { Choice, StepHead, StepProgress, Steps } from "../components/steps";
 import { Button, cx, Empty, ErrorText, Field, FieldGroup, Input } from "../components/ui";
 import { intentKey, useClient, useResource } from "../lib/data";
@@ -18,11 +16,10 @@ import { SETUP_STEPS, type SetupStepId } from "../lib/onboarding/steps";
 
 type Step = SetupStepId | "done";
 const ORDER: Step[] = [...SETUP_STEPS.map((s) => s.id), "done"];
-// Claude's and Grok's marks are one colour and take the text colour; Codex's is its own tile, drawn as it is.
-const CLIENTS: { id: AiClient; name: string; mark: string; tile?: boolean }[] = [
-  { id: "claude", name: "Claude", mark: claudeMark },
-  { id: "codex", name: "Codex", mark: codexMark, tile: true },
-  { id: "grok", name: "Grok", mark: grokMark },
+const CLIENTS: { id: AiClient; name: string }[] = [
+  { id: "claude", name: "Claude" },
+  { id: "codex", name: "Codex" },
+  { id: "grok", name: "Grok" },
 ];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME_MAX = 60;
@@ -204,7 +201,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
                           aria-label={`Colour ${c.index + 1}`}
                           onClick={() => patch({ orb: c.index })}
                           className={cx(
-                            "press grid aspect-square place-items-center rounded-[14px] border transition-colors duration-[var(--duration-quick)]",
+                            "press grid aspect-square place-items-center rounded-[14px] border transition-colors duration-(--orbit-duration-fast)",
                             draft.orb === c.index ? "border-foreground bg-subtle" : "border-border bg-card hover:bg-subtle",
                           )}
                         >
@@ -228,7 +225,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
               <StepHead title="Connect an AI client">Your workspace has one address. Run this where the client lives.</StepHead>
               <div role="radiogroup" aria-label="AI client" className="space-y-2.5">
                 {CLIENTS.map((c) => (
-                  <Choice key={c.id} selected={draft.client === c.id} icon={<VendorMark src={c.mark} tile={c.tile} />} title={c.name} onClick={() => patch({ client: c.id })} />
+                  <Choice key={c.id} selected={draft.client === c.id} icon={<Avatar name={c.name} size={32}/>} title={c.name} onClick={() => patch({ client: c.id })} />
                 ))}
               </div>
               {draft.client ? <CopyBox value={installFor(draft.client, state.mcpUrl).command} /> : null}
@@ -331,15 +328,5 @@ function CopyBox({ value }: { value: string }) {
         {done ? <Check className="size-4 text-floor" /> : <Copy className="size-4" />}
       </RowAction>
     </div>
-  );
-}
-
-/** A vendor's mark on a 36px tile: a one-colour mark in the text colour, or the vendor's own tile as it is. */
-function VendorMark({ src, tile }: { src: string; tile?: boolean }) {
-  if (tile) return <img src={src} alt="" width={36} height={36} className="shrink-0 rounded-lg" />;
-  return (
-    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted">
-      <span aria-hidden className="block size-[18px] bg-foreground [mask:var(--mark)_center/contain_no-repeat]" style={{ "--mark": `url("${src}")` } as React.CSSProperties} />
-    </span>
   );
 }

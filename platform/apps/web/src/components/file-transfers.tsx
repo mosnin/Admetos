@@ -1,5 +1,5 @@
 import { RowAction } from "./actions";
-import { TransferProgress, ChevronDown, ChevronUp } from "../../.apollo/build/controls";
+import { ChevronDown, ChevronUp } from "../../.apollo/build/controls";
 import { FileArt, FolderArt } from "./file-art";
 import { createViewChoices, FilesViewChoices } from "./file-preferences";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -503,9 +503,6 @@ function Meter({ row }: { row: Progress }) {
         <progress aria-label={name} aria-valuetext={held} value={sent} max={Math.max(1, size)} />
       </div>
       <small className="files-transfer-speed">
-        <span className="apollo-progress" data-orbit-bencho="upload-dropzone" aria-hidden="true">
-          <TransferProgress value={Math.min(100, through / Math.max(1, size) * 100)} />
-        </span>{" "}
         {sent >= size && sending
           ? "Saving…"
           : through >= size && sending

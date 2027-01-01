@@ -1,3 +1,4 @@
+import { FileText as JigFileText, Paperclip as JigPaperclip, X as JigX } from "@orbit/core/icons";
 import { InlineAction, RowAction } from "./actions";
 // A record's discussion: threads, mentions, reactions, resolve. Its own chunk, loaded the first time a record
 // with a discussion opens (or while the browser is idle); components/collab.tsx draws it through a lazy wrapper.
@@ -13,7 +14,6 @@ import { Button, TextControl, cx } from "./ui";
 import {useFileReview} from "../lib/file-review";
 import { commentParts, DiscussionError } from "../pages/files/comment-links";
 import type { Attachment } from "../pages/files/attachments";
-import { SymbolIcon } from "../pages/files/symbol";
 import "../pages/files/comment-attachments.css";
 const FileChooser = lazy(()=>import("../pages/files/comment-attachments"));
 const CommentCards = lazy(()=>import("../pages/files/comment-attachments").then(m=>({default:m.CommentCards})));
@@ -320,9 +320,9 @@ function Composer({
                 aria-label={"Remove " + item.name}
                 onClick={() => attach((list) => list.filter((f) => f.item.id !== item.id))}
               >
-                <SymbolIcon name="file" size={16} />
+                <JigFileText aria-hidden size={16} />
                 <span>{item.name}</span>
-                <SymbolIcon name="close" size={14} />
+                <JigX aria-hidden size={14} />
               </RowAction>
             ))}
           </div>
@@ -408,7 +408,7 @@ function Composer({
               show("picker");
             }}
           >
-            <SymbolIcon name="attach" />
+            <JigPaperclip aria-hidden />
           </RowAction>
         )}
         <Button type="submit" size="md" variant="primary" disabled={!online || busy || (!draft.trim() && !files.length)}>

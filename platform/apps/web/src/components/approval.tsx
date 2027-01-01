@@ -9,7 +9,7 @@ import { intentKey, useClient, useOnline } from "../lib/data";
 import { appName, left, money, now, reachesOutTo, relative, short } from "../lib/format";
 import { Orb } from "./agent";
 import { BrandLogo } from "./brand-logo";
-import { Hourglass } from "./icons";
+import { WorkspaceHourglass as Hourglass } from "@orbit/core/icons";
 import { Discussion, PresenceStack } from "./collab";
 import { Badge, type BadgeTone, Button } from "./ui";
 import { GroupRow, MetaPill } from "./group-list";

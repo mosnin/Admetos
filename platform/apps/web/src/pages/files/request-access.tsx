@@ -1,3 +1,4 @@
+import { Lock as JigLock } from "@orbit/core/icons";
 import { useState } from "react";
 import type { DriveRole } from "@admetos/contracts";
 import { useClient } from "../../lib/data";
@@ -5,7 +6,6 @@ import { Button, TextControl } from "../../components/ui";
 import { useOrganizer } from "./organizer";
 import { issuerHint, RoleChoice } from "./access-decision";
 import { failed } from "./actions/feedback";
-import { SymbolIcon } from "./symbol";
 
 export function AskForAccess({ id, refresh }: { id: string; refresh: () => void }) {
   const client = useClient();
@@ -18,7 +18,7 @@ export function AskForAccess({ id, refresh }: { id: string; refresh: () => void 
   return (
     <div className="files-access-blocked">
       <div className="files-form-stack">
-        <SymbolIcon name="lock" size={32} />
+        <JigLock aria-hidden size={32} />
         <h2>Item unavailable</h2>
         <p>Check the link or switch to an account with access.</p>
         {success ? (

@@ -14,7 +14,7 @@ import { PersonPicker } from "../people";
 import { FileArt, FolderArt } from "../../../components/file-art";
 import { Calendar, ChevronDown, Mail, ShieldCheck, SegmentedControl } from "../../../../.apollo/build/controls";
 import "./share-sheet.css";
-import { Copy } from "../../../components/icons";
+import { Copy } from "@orbit/core/icons";
 
 const Attendees = lazy(() => import("../attendees"));
 

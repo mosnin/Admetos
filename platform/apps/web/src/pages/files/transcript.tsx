@@ -1,3 +1,4 @@
+import { X as JigX } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import { useClient, useResource } from "../../lib/data";
@@ -8,7 +9,6 @@ import { ClientError } from "../../client/port";
 import { duration } from "./comment-position";
 import { importLimit, parseVtt, writeVtt, vttLanguage } from "./captions";
 import { ExportPreview } from "./export-preview";
-import { SymbolIcon } from "./symbol";
 
 export type Publish = (
   language: string,
@@ -290,7 +290,7 @@ export function Transcript({ tracks, choice, select, ms, seek, close, publish, r
         <header>
           <h3>Transcript</h3>
           <RowAction aria-label="Close transcript" onClick={close}>
-            <SymbolIcon name="close" />
+            <JigX aria-hidden />
           </RowAction>
         </header>
       )}

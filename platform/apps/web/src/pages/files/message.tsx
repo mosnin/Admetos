@@ -1,10 +1,10 @@
+import { Lock as JigLock } from "@orbit/core/icons";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "../../components/ui";
 import { displayBytes } from "./formats";
 import { SectionFind, useTextFind } from "./section-toolbar";
 import { sourceOffsets } from "./text-section";
 import type { SavedMessage } from "./message-data";
-import { SymbolIcon } from "./symbol";
 import "./message.css";
 
 export default function Message({ message: m, children }: { message: SavedMessage; children?: ReactNode }) {
@@ -89,7 +89,7 @@ export default function Message({ message: m, children }: { message: SavedMessag
               </details>
             )}
             <p className="files-message-security">
-              <SymbolIcon name="lock" size={15} />
+              <JigLock aria-hidden size={15} />
               <span>{m.converted ? "Converted to plain text. " : ""}Sender unverified. Remote images and links are disabled.</span>
             </p>
             <div dir="auto" className="files-message-body">

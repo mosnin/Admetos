@@ -1,5 +1,6 @@
+import { Copy as JigCopy, Download as JigDownload, Star as JigStar, Trash2 as JigTrash2, User as JigUser, WorkspaceFolderExport as JigWorkspaceFolderExport, WorkspaceLayout3Column as JigWorkspaceLayout3Column } from "@orbit/core/icons";
 import { IconAction, InlineAction } from "../../../components/actions";
-import { SegmentedControl } from "../../../../.apollo/build/controls";
+import { SectionHead } from "../../../../.apollo/build/controls";
 import type { DriveItem } from "../../../client/types";
 import { type SortKey, names } from "../formats";
 import { mayPurge } from "../team-rights";
@@ -24,13 +25,12 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
     offline,
     trash,
     arrow,
-    listing: { layout },
     access: { restricted, canRemove, canArrange, canShare, sameSpace },
     picker: { picking, pickItem, appBlocked },
     selection: { anyone, clear, chosen, everyone, selectAll },
     actions: { open, batch, inspectHere, removeRefs },
   } = state;
-  const { busy, items, view, display } = props;
+  const { busy, items, view } = props;
   const {
     chips: { kind, author, product, days, label, value: labelValue },
     change,
@@ -42,7 +42,7 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
   } = props.controls;
   const products = [...new Set(["drive", ...distinct(items, (d) => d.app), ...(product ? [product] : [])])];
   return (
-    <div ref={selectionTools} className="files-tools" data-active={anyone}>
+    <div ref={selectionTools}>
       {anyone ? (
         <div className="files-bulk" data-picker={picking} role="group" aria-label="Selection actions">
           <IconAction className="files-glyph" aria-label="Clear selection" onClick={clear}>
@@ -74,7 +74,7 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
                     disabled={busy}
                     onClick={() => batch(chosen.every((d) => d.starred) ? "unstar" : "star")}
                   >
-                    <SymbolIcon name="star" size={18} />
+                    <JigStar aria-hidden size={18} />
                     <span>{chosen.every((d) => d.starred) ? "Unstar" : "Star"}</span>
                   </Button>
                   <Options
@@ -130,19 +130,19 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
                       disabled={busy || chosen.some((i) => restricted[i.id]?.denied.includes("copy"))}
                       onClick={() => batch("copy")}
                     >
-                      <SymbolIcon name="copy" size={18} />
+                      <JigCopy aria-hidden size={18} />
                       <span>Copy</span>
                     </Button>
                   )}
                   {canArrange && sameSpace && (
                     <Button variant="ghost" className="files-selected-action" size="sm" disabled={busy} onClick={() => batch("move")}>
-                      <SymbolIcon name="move" size={18} />
+                      <JigWorkspaceFolderExport aria-hidden size={18} />
                       <span>Move</span>
                     </Button>
                   )}
                   {canShare && (chosen.length === 1 || !props.personal) && (
                     <Button variant="ghost" className="files-selected-action" size="sm" onClick={() => batch("share")}>
-                      <SymbolIcon name="person" size={18} />
+                      <JigUser aria-hidden size={18} />
                       <span>Share</span>
                     </Button>
                   )}
@@ -153,7 +153,7 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
                     disabled={busy || chosen.some((i) => restricted[i.id]?.denied.includes("download"))}
                     onClick={() => batch("download")}
                   >
-                    <SymbolIcon name="download" size={18} />
+                    <JigDownload aria-hidden size={18} />
                     <span>Download</span>
                   </Button>
                 </>
@@ -181,7 +181,7 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
               )}
               {trash && chosen.every(mayPurge) && (
                 <Button size="sm" className="files-selected-action" variant="ghost" disabled={busy} onClick={() => batch("purge")}>
-                  <SymbolIcon name="bin" size={18} />
+                  <JigTrash2 aria-hidden size={18} />
                   <span>Delete forever</span>
                 </Button>
               )}
@@ -189,8 +189,8 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
           )}
         </div>
       ) : (
-        <>
-          <div className="files-filters">
+        <SectionHead title={view === "trash" ? "Trash" : "Files"} count={props.total ?? items.length}
+          left={<>
             <Filter label="Type" value={kind} options={kindChoices} onChange={(value) => change({ kind: value })} />
             {(!props.personal || authors.length > 1 || author) && (
               <Filter label="Added by" value={author} options={authors} onChange={(value) => change({ author: value })} />
@@ -233,8 +233,8 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
                 Clear
               </InlineAction>
             )}
-          </div>
-          <div className="files-mode">
+          </>}
+          right={<>
             <Options
               label="Sort files"
               items={Object.entries(sortLabels).map(([key, label]) => ({
@@ -254,17 +254,10 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
               aria-haspopup="dialog"
               onClick={() => org.show("appearance")}
             >
-              <SymbolIcon name="columns" size={17} />
+              <JigWorkspaceLayout3Column aria-hidden size={17} />
             </IconAction>
-            <SegmentedControl<"list"|"grid"> className="files-view-control" size="sm" variant="tray"
-              value={layout} aria-label="Layout" onChange={(next) => display.change({layout:next})}
-              options={[
-                {value:"list", ariaLabel:"List", icon:<SymbolIcon name="list" size={16}/>},
-                {value:"grid", ariaLabel:"Grid", icon:<SymbolIcon name="grid" size={16}/>},
-              ]}
-            />
-          </div>
-        </>
+          </>}
+        />
       )}
     </div>
   );

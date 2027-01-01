@@ -26,6 +26,7 @@ export type Action =
   | "color";
 
 export interface Destination {
+  manage?: boolean;
   inbox?: boolean;
   overview?: boolean;
   collection?: string;

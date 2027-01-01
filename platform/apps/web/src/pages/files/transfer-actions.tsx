@@ -1,3 +1,4 @@
+import { Check as JigCheck, X as JigX } from "@orbit/core/icons";
 import { IconAction, InlineAction } from "../../components/actions";
 import { canUseFileKeys } from "./browser/keyboard";
 import type { DropReplies, MoveReview } from "@admetos/contracts";
@@ -7,7 +8,6 @@ import { useState, useRef, useLayoutEffect, useEffect } from "react";
 import { ClientError } from "../../client/port";
 import { audienceCount, NewFileAudience, Changes } from "./save-audience";
 import { Button, CheckField, Modal, Select } from "../../components/ui";
-import { SymbolIcon } from "./symbol";
 import type { Delivery, Role } from "./actions/requests";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
@@ -115,7 +115,7 @@ export function ClipboardBar({
         <small>Open a writable folder to paste</small>
       )}
       <IconAction className="files-glyph" type="button" aria-label="Clear clipboard" onClick={() => commands.setClip(undefined)}>
-        <SymbolIcon name="close" size={16} />
+        <JigX aria-hidden size={16} />
       </IconAction>
       {issue && <p className="files-clipboard-error" role="alert">{issue}</p>}
     </div>
@@ -453,7 +453,7 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
                         <p>{result?.text ?? reason ?? note}</p>
                       )}
                     </div>
-                    {result?.ok && <SymbolIcon name="check" />}
+                    {result?.ok && <JigCheck aria-hidden />}
                   </li>
                 );
               })}

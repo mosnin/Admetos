@@ -1,10 +1,10 @@
+import { ExternalLink as JigExternalLink } from "@orbit/core/icons";
 import { RowAction, InlineAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { LinkedDetails } from "@admetos/contracts";
 import { useShell } from "../../shell";
 import { Button, Input, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
-import { SymbolIcon } from "./symbol";
 import "./linked.css";
 
 function useActor() {
@@ -14,7 +14,7 @@ function useActor() {
 function Card({ target }: { target: LinkedDetails }) {
   return (
     <div className="linked-card">
-      <SymbolIcon name="external" size={22} />
+      <JigExternalLink aria-hidden size={22} />
       <div>
         <strong dir="auto">{target.name}</strong>
         <p>
@@ -203,7 +203,7 @@ export function LinkedItems({ location, tick, changed }: { location?: string; ti
               review(entry);
             }}
           >
-            <SymbolIcon name="external" size={16} />
+            <JigExternalLink aria-hidden size={16} />
             <span>
               <strong dir="auto">{entry.target?.name ?? "Item unavailable"}</strong>
               <small>{entry.target ? entry.target.provider + " · " + entry.target.kind : "Check or remove shortcut"}</small>

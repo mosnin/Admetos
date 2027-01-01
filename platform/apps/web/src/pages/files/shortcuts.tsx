@@ -1,10 +1,10 @@
+import { Pencil as JigPencil, WorkspaceArrowTurnForward as JigWorkspaceArrowTurnForward, X as JigX } from "@orbit/core/icons";
 import { RowAction, IconAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { FileShortcut } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
 import { Button, Input, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
-import { SymbolIcon } from "./symbol";
 import { useOrganizer } from "./organizer";
 
 type Change = { row: FileShortcut; change: "remove" | "rename" };
@@ -96,7 +96,7 @@ export function Shortcuts({
                   title={row.label ? label + " · " + original : label}
                   onClick={() => void follow(row)}
                 >
-                  <SymbolIcon name="shortcut" size={15} />
+                  <JigWorkspaceArrowTurnForward aria-hidden size={15} />
                   <span dir="auto">
                     {label ?? "Original unavailable"}
                     {row.label && <small dir="auto">{original}</small>}
@@ -113,7 +113,7 @@ export function Shortcuts({
                         disabled={busy}
                         onClick={() => start(row, "rename")}
                       >
-                        <SymbolIcon name="edit" size={14} />
+                        <JigPencil aria-hidden size={14} />
                       </IconAction>
                     )}
                     <IconAction
@@ -124,7 +124,7 @@ export function Shortcuts({
                       disabled={busy}
                       onClick={() => start(row, "remove")}
                     >
-                      <SymbolIcon name="close" size={14} />
+                      <JigX aria-hidden size={14} />
                     </IconAction>
                   </>
                 )}

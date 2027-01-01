@@ -1,3 +1,4 @@
+import { Search as JigSearch, SlidersHorizontal as JigSlidersHorizontal } from "@orbit/core/icons";
 import { IconAction, RowAction } from "../../components/actions";
 import { InputField } from "../../components/ui";
 import { useEffect, useId, useRef, useState } from "react";
@@ -127,7 +128,7 @@ export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: s
           if (!composing) apply(selected !== -1 ? hints[selected]!.next : full);
         }}
       >
-        <SymbolIcon name="search" size={20} />
+        <JigSearch aria-hidden size={20} />
         <InputField
           type="search"
           aria-label="Search in Files"
@@ -188,7 +189,7 @@ export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: s
           className="files-open-advanced"
           onClick={() => showAdvanced(true)}
         >
-          <SymbolIcon name="filters" size={18} />
+          <JigSlidersHorizontal aria-hidden size={18} />
           <span>Filters</span>
         </RowAction>
         {hints.length > 0 && (

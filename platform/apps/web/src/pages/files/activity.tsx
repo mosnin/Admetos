@@ -1,3 +1,4 @@
+import { ExternalLink as JigExternalLink, FileText as JigFileText, Inbox as JigInbox, X as JigX } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link } from "react-router";
@@ -141,7 +142,7 @@ function InlineThread({ alert, refresh, failed }: { failed: (s: string) => void;
     <div className="files-activity-discussion">
       {location && <span className="files-thread-location">{location}</span>}
       <Link to={link}>
-        Open in Files <SymbolIcon name="external" size={14} />
+        Open in Files <JigExternalLink aria-hidden size={14} />
       </Link>
       {comments.length ? (
         <ol>
@@ -219,7 +220,7 @@ export function CommentAlerts({ alerts, compact, showAll }: { alerts: Activity; 
                   report("");
                 }}
               >
-                <SymbolIcon name="file" />
+                <JigFileText aria-hidden />
                 <span>
                   <b>{t.file.name}</b>
                   <small>
@@ -245,10 +246,10 @@ export function FileActivity() {
   return (
     <>
       <Button size="sm" onClick={() => set(true)}>
-        <SymbolIcon name="inbox" size={16} />
+        <JigInbox aria-hidden size={16} />
         File activity
       </Button>
-      <Sheet open={open} closeIcon={<SymbolIcon name="close" />} title="File activity" onClose={() => set(false)}>
+      <Sheet open={open} closeIcon={<JigX aria-hidden />} title="File activity" onClose={() => set(false)}>
         {open && <ActivityPanel />}
       </Sheet>
     </>

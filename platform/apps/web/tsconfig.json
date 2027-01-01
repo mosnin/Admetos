@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "jsx": "react-jsx", "types": ["vite/client"] },
+  "compilerOptions": { "jsx": "react-jsx", "types": ["vite/client"], "paths": { "@orbit/core/icons": ["./.apollo/build/packages/orbit/src/icons/index.d.ts"] } },
   "include": ["src", "test", "vite.config.ts", "vitest.config.ts"],
   "exclude": ["test/worker-*.test.ts"]
 }

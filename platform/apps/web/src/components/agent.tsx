@@ -3,7 +3,7 @@ import { RowAction } from "./actions";
 import type { Agent, AgentState } from "../client/types";
 import { Avatar } from "../../.apollo/build/controls";
 import { ORB_PALETTE, orbIdentity, type OrbSize } from "./orb/palette";
-import { Clock, type Icon, Pause, Play, Stopped } from "./icons";
+import { Clock, type OrbitIcon as Icon, Pause, Play, CircleSubtract as Stopped } from "@orbit/core/icons";
 import { Badge, type BadgeTone } from "./ui";
 
 export const STATE_WORD: Record<AgentState, string> = { working: "Working", idle: "Idle", paused: "Paused", offline: "Offline" };

@@ -7,7 +7,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useShell } from "../lib/shell-context";
 import { InboxBell } from "./collab";
-import { PanelLeft } from "./icons";
+import { PanelLeft } from "@orbit/core/icons";
 import { cx } from "./ui";
 
 export { cx };

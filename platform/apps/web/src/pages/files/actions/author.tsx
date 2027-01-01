@@ -1,7 +1,7 @@
 import type { DriveItem } from "../../../client/types";
 import { authorOf } from "./people";
 import { Avatar } from "../../../components/ui";
-import { Person, Bot, Upload } from "../../../components/icons";
+import { User as Person, Bot, Upload } from "@orbit/core/icons";
 import { BrandLogo } from "../../../components/brand-logo";
 
 export function Author({ d, compact = false }: { d: DriveItem; compact?: boolean }) {

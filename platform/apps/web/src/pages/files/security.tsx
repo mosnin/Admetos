@@ -1,3 +1,4 @@
+import { ExternalLink as JigExternalLink } from "@orbit/core/icons";
 import { useEffect, useRef, useState } from "react";
 import type { AdminReplies, ExposureChannel, ExposureBadge, ExternalRecord, AuditFilter, AuditEvent } from "@admetos/contracts";
 import { Button, Modal, Select, Input } from "../../components/ui";
@@ -226,7 +227,7 @@ function Register({ manager, who, workspace, changed }: People & { changed: () =
               rel="noopener noreferrer"
               href={r.folder ? "/files?" + new URLSearchParams({ folder: r.target, workspace }) : linkPath({ workspace, id: r.target })}
             >
-              {r.name} <SymbolIcon name="external" size={13} />
+              {r.name} <JigExternalLink aria-hidden size={13} />
             </a>
             {details(r)}
           </div>

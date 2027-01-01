@@ -9,7 +9,7 @@ import { Link, useSearchParams } from "react-router";
 import type { WorkFilter } from "../client/port";
 import type { Agent, LiveWork, WorkItem } from "../client/types";
 import { actorName, FeedRow } from "../components/feed";
-import { CheckCircle, Hourglass, Play, Wallet } from "../components/icons";
+import { CircleCheck as CheckCircle, WorkspaceHourglass as Hourglass, Play, Wallet } from "@orbit/core/icons";
 import { FilterMenu, PageHead, SearchField, Section, Sparkbars, StatTile, TickMeter } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";

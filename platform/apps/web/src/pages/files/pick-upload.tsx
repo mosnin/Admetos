@@ -1,3 +1,4 @@
+import { Check as JigCheck, Lock as JigLock, Upload as JigUpload } from "@orbit/core/icons";
 import { rootName, personalAudience } from "../../lib/files-destination";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { DriveItem } from "../../client/types";
@@ -9,7 +10,6 @@ import { useShell } from "../../lib/shell-context";
 import { currentUploads, type PickerAccount, type FileFilter, privatePlan, readPickerDrop, selectionError } from "./picker-plan";
 import { dollars } from "./pricing";
 import { audienceCount } from "./save-audience";
-import { SymbolIcon } from "./symbol";
 import { useDevicePaste, usePastedSelection } from "./paste-files";
 import type { SourceFile } from "../../lib/file-drop";
 
@@ -112,7 +112,7 @@ function PickerSession(props: Session) {
           }}
         />
         <Button size="sm" title="Choose files or paste a screenshot here" disabled={!slots} onClick={() => input.current?.click()}>
-          <SymbolIcon name="upload" />
+          <JigUpload aria-hidden />
           Upload from device
         </Button>
         <p>
@@ -122,7 +122,7 @@ function PickerSession(props: Session) {
             "Drop to review"
           ) : (
             <>
-              <SymbolIcon name="lock" size={14} />
+              <JigLock aria-hidden size={14} />
               {rootName(props.actor.personal)} · Add up to {slots}
             </>
           )}
@@ -249,7 +249,7 @@ function ReviewUpload({
     >
       <div className="embed-browser embed-upload">
         <div className="embed-private">
-          <SymbolIcon name="lock" size={18} />
+          <JigLock aria-hidden size={18} />
           <strong>
             {rootName(actor.personal)} · <bdi>{workspace}</bdi>
           </strong>
@@ -417,7 +417,7 @@ function Progress({ keys, queue, actor, accept, onUse, close }: Session & { keys
                       {r.state === "failed" ? "Dismiss" : "Cancel"}
                     </Button>
                   )}
-                  {r.state === "done" && <SymbolIcon name="check" size={18} />}
+                  {r.state === "done" && <JigCheck aria-hidden size={18} />}
                 </div>
               </li>
             );

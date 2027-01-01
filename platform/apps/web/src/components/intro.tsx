@@ -1,21 +1,16 @@
+import { CircleDashed, CircleHalf } from "@orbit/core/icons";
 import type { RefObject } from "react";
 import { Popover } from "../../.apollo/build/controls";
 import { Link } from "react-router";
 import type { SetupState } from "../client/types";
 import { SETUP_STEPS, stepsDone } from "../lib/onboarding/steps";
-import { CheckCircle } from "./icons";
+import { CircleCheck as CheckCircle } from "@orbit/core/icons";
 import { cx } from "./ui";
 
 /** A small progress ring for the Get started row. */
 export function ProgressRing({ value, total }: { value: number; total: number }) {
-  const r = 6;
-  const c = 2 * Math.PI * r;
-  return (
-    <svg viewBox="0 0 16 16" className="size-4 -rotate-90" aria-label={`${value} of ${total} done`} role="img">
-      <circle cx="8" cy="8" r={r} fill="none" stroke="color-mix(in srgb, var(--foreground) 12%, transparent)" strokeWidth="2.25" />
-      <circle cx="8" cy="8" r={r} fill="none" stroke="var(--primary)" strokeWidth="2.25" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0.12, value / total))} style={{ transition: "stroke-dashoffset 500ms var(--ease-out)" }} />
-    </svg>
-  );
+  const Progress = value >= total ? CheckCircle : value ? CircleHalf : CircleDashed;
+  return <Progress size={16} aria-label={`${value} of ${total} done`}/>;
 }
 
 /** The Get started list, beside its row (under it on a phone). */

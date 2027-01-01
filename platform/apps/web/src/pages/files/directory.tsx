@@ -1,3 +1,5 @@
+import { EmptyState, SectionHead, WorkspaceButton } from "../../../.apollo/build/controls";
+import { ChevronDown as JigChevronDown } from "@orbit/core/icons";
 import { RowAction, InlineAction } from "../../components/actions";
 import type { RefObject } from "react";
 import { FolderArt } from "../../components/file-art";
@@ -8,13 +10,13 @@ import {mayPurge,allowed} from "./team-rights";
 import {useOfflinePanel} from "./offline";
 import {useRestrictions} from "./delivery";
 import {LibraryAllowance} from "./budgets";
-import {lazy,Suspense, useCallback, useEffect, useRef, useState } from "react";
+import {lazy,Suspense, useEffect, useRef, useState } from "react";
 import type { DriveAt } from "../../client/port";
 import type { DriveFolderView, DriveItem, DrivePlace, DriveSpaceChoice, DriveUsageView } from "../../client/types";
-import { Add, Folder, Upload } from "../../components/icons";
+import { Plus as Add, Folder, Upload } from "@orbit/core/icons";
 import { Load } from "../../components/load";
 import { dashboardPilot, workspacePage } from "../../lib/dashboard";
-import { Button, InputField, Modal, inputCls, buttonCls } from "../../components/ui";
+import { Button, InputField, Modal, inputCls } from "../../components/ui";
 import { useClient, type Resource } from "../../lib/data";
 import { appName, now } from "../../lib/format";
 import { useShell } from "../../shell";
@@ -39,9 +41,7 @@ import { useDevicePaste } from "./paste-files";
 import { Quarantine } from "./inspection";
 import { useOrganizer } from "./organizer";
 import {LinkedItems,LinkRecord} from "./linked";
-import { Suggestions } from "./navigation";
 import { Shortcuts } from "./shortcuts";
-import { SymbolIcon } from "./symbol";
 import {CollectionCheck} from "./source-check";
 import { CatchUp } from "./catch-up";
 import { Recovery } from "./recovery";
@@ -130,26 +130,14 @@ export function Directory(props: Props) {
   const browseAt = { ...at, browse: controls.browse };
   const pages = usePages(driveKey(controls.defaults ? at : browseAt), browseAt);
   const { resource } = pages;
+  const reload = resource.reload;
   const prev = useRef(tick);
   useEffect(() => {
     if (prev.current !== tick) {
       prev.current = tick;
-      resource.reload();
+      reload();
     }
-  }, [tick, resource.reload]);
-  // Recently published files can reach this page before their previews
-  // finish. Refresh only the first visible page, with a finite retry budget.
-  const newestMissingCover=!org.iconsOnly && usage.data?.renderer && view!=="trash" && resource.data && !resource.error && resource.data.items.length<=100
-    ? resource.data.items.filter(item=>!item.thumbnail && item.versionId && (item.sizeBytes??Infinity)<=20*1024**2 &&
-      /\.(?:pdf|docx|pptx|xlsx|odt|ods|odp|mp4|mov|webm|ogv|m4v|avi|mkv|png|jpe?g|gif|webp|heic|heif|avif|tiff?|psd)$/i.test(item.name))
-      .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0] : undefined;
-  useEffect(()=>{
-    if(!newestMissingCover || !props.uploads.available || pages.loading || Math.abs(Date.now()-Date.parse(newestMissingCover.updatedAt))>60000)return;
-    const timers=[2400,8000,23000].map(delay=>setTimeout(()=>{
-      if(document.visibilityState==="visible"&&navigator.onLine)resource.reload();
-    },delay));
-    return ()=>timers.forEach(clearTimeout);
-  },[newestMissingCover?.versionId,props.uploads.available,pages.loading,resource.reload]);
+  }, [tick, reload]);
   const home = resource.data?.folder?.space ?? space;
   const folder = resource.data?.folder;
   const outside = folder?.app ? "apps" : folder?.sharedSpace ? "shared" : undefined;
@@ -181,10 +169,9 @@ export function Directory(props: Props) {
         : (teamLabel ?? "Team") + " members have access by role";
   return (
     <>
-      <div className="files-heading" data-pick-folder={!!offerFolder}>
-        <div className="files-context">
+
           {at.folder && (
-            <nav className="files-path" aria-label="Folder path">
+            <nav className="ui-as-crumbs" aria-label="Folder path">
               {outside ? (
                 <RowAction onClick={() => go({ view: outside })}>{outside === "apps" ? "Apps" : "Shared with me"}</RowAction>
               ) : (
@@ -210,8 +197,9 @@ export function Directory(props: Props) {
               ))}
             </nav>
           )}
-          <div className="files-title" data-current-folder={folderItem?.id} data-space-heading={switchAtRoot && !overview}>
-            <h2 title={title} dir="auto">{title}</h2>
+      <h1 className="ui-as-page-title" dir="auto">{title}</h1>
+      {view === "home" && <p className="ui-as-page-sub">{folder?.limited ? "Only invited people and groups have access." : audience}</p>}
+      <SectionHead title={view === "home" ? "Location" : title} right={<>
             {folderItem && (
               <Options
                 buttonClass="files-glyph files-folder-actions"
@@ -234,7 +222,7 @@ export function Directory(props: Props) {
                   { label:"Folder color…", onSelect:() => props.commands.run("color",[folderItem],here) },
                 ]}
               >
-                <SymbolIcon name="down" size={16} />
+                <JigChevronDown aria-hidden size={16} />
               </Options>
             )}
             {switchAtRoot && (
@@ -254,8 +242,6 @@ export function Directory(props: Props) {
                 onChange={(v) => go(v === "apps" ? { view, appTrash: true } : { view, space: v as DriveSpaceChoice })}
               />
             )}
-          </div>
-        </div>
         {!!offerFolder && currentChoice && (
           <Button variant="primary" size="sm" onClick={() => props.chooseFolder?.(currentChoice)}>Choose this folder</Button>
         )}
@@ -279,30 +265,8 @@ export function Directory(props: Props) {
             here={{ space: home, folder: at.folder ?? null }}
           />
         )}
-      </div>
-      {folder?.limited && view === "home" && (
-        <div className="files-audience">
-          <span>
-            <SymbolIcon name="lock" size={15} />
-            Limited access · Only invited members and teams can open this folder.
-          </span>
-          {!personal&&<InlineAction className="files-link" onClick={()=>go({ view:"home",space:"private" })}>Switch to Only me</InlineAction>}
-        </div>
-      )}
-      {!outside && !folder?.limited && view === "home" && resource.data && (
-        <div className="files-audience">
-          <span>
-            <SymbolIcon name={home === "private" ? "lock" : "people"} size={15} />
-            {audience}{at.folder && home!=="private" ? " Folder grants also apply." : ""}
-          </span>
-          {!personal&&home!=="private"&&!props.choose&&!props.chooseFolder&&<LibraryAllowance area={home} tick={tick}/>}
-          {!personal && (home !== "private"||!!at.folder) && (
-            <InlineAction className="files-link" onClick={() => go({ view: "home", space: "private", overview })}>
-              {home==="private" ? "Go to private root" : "Switch to Only me"}
-            </InlineAction>
-          )}
-        </div>
-      )}
+      </>} />
+      {!personal && view === "home" && home !== "private" && !folder?.limited && <LibraryAllowance area={home} tick={tick}/>}
       {view === "collection" && (
         <CollectionCheck collection={at.collection} tick={tick} refresh={props.commands.refresh}/>
       )}
@@ -313,19 +277,12 @@ export function Directory(props: Props) {
       )}
       {!props.choose&&!props.chooseFolder&&view==="search"&&!controls.trashSearch&&at.query&&resource.data&&!resource.error&&<SearchAnswers key={JSON.stringify([at,controls.browse,tick])} items={resource.data.items} question={at.query} ask={props.commands.ask}/>}
       {overview&&!props.choose&&!props.chooseFolder&&<CatchUp tick={tick}/>}
-      {overview && org.canSuggest && !props.choose && !props.chooseFolder && <Suggestions display={props.display} open={(d, all) => props.onOpen(d, all, false, true)} />}
       {view==="home"&&resource.data?.folder?.meeting&&at.folder&&!props.choose&&!props.chooseFolder&&<Suspense fallback={null}><MeetingLinks key={at.folder} folder={at.folder} tick={tick} open={props.onOpen}/></Suspense>}
       {view === "home" && resource.data && !props.choose && !props.chooseFolder && (
         <LinkedItems key={"linked:" + (at.folder ?? home)} tick={tick} location={at.folder ?? home} changed={props.commands.refresh} />
       )}
       {view === "home" && resource.data && (
         <Shortcuts picker={!!(props.choose||props.chooseFolder)} key={"shortcuts:" + (at.folder ?? home)} location={at.folder ?? home} open={props.onOpen} />
-      )}
-      {overview && (
-        <div className="files-suggest-title files-home-heading">
-          <h3>{personal ? "My files" : org.spaceName(home) + (home === "workspace" ? " workspace" : "")}</h3>
-          <RowAction onClick={() => go({ space: home })}>Open location</RowAction>
-        </div>
       )}
       {view === "storage" && (
         <StorageSummary
@@ -431,20 +388,16 @@ function CreateButtons({ input, go, choose:picker, chooseFolder, commands, here,
     });
   };
   const { files, directory } = input;
-  const attachDirectory = useCallback((el: HTMLInputElement | null) => {
-    directory.current = el;
-    el?.setAttribute("webkitdirectory", "");
-  }, [directory]);
   const choose = (el: HTMLInputElement) => {
     if (el.files?.length) uploads.add(sourceFiles(Array.from(el.files)), here);
     el.value = "";
   };
   const makeFolder = () => commands.edit(NEW_FOLDER);
   return (
-    <div className="files-create">
+    <>
       <input ref={files} type="file" multiple hidden aria-label="Upload files" onChange={(e) => choose(e.currentTarget)} />
       <input
-        ref={attachDirectory}
+        ref={directory} {...{ webkitdirectory: "" }}
         type="file"
         multiple
         hidden
@@ -486,14 +439,9 @@ function CreateButtons({ input, go, choose:picker, chooseFolder, commands, here,
       >
         <Add size={16} /> New
       </Options>
-      <Button className="files-new-folder" onClick={makeFolder}>
-        <Folder size={16} />
-        New folder
-      </Button>
-      <Button variant="primary" disabled={!!usage.data?.writesHeld && usage.data.bytes+(usage.data.reservedBytes??0)>=(usage.data.freeBytes??0)} onClick={() => files.current?.click()}>
-        <Upload size={16} />
-        Upload
-      </Button>
+      <WorkspaceButton variant="secondary" size="sm" onClick={makeFolder} icon={<Folder size={15}/>}>New folder</WorkspaceButton>
+      <WorkspaceButton size="sm" disabled={!!usage.data?.writesHeld && usage.data.bytes+(usage.data.reservedBytes??0)>=(usage.data.freeBytes??0)}
+        onClick={() => files.current?.click()} icon={<Upload size={15}/>}>Upload</WorkspaceButton>
       {linking&&<LinkRecord location={here.folder??here.space} close={()=>link(false)} added={()=>{link(false);commands.refresh();commands.setStatus({text:"App shortcut added for you."});}}/>}
       {template&&<Suspense fallback={<p role="status">Loading templates…</p>}><Templates here={here} name={scanLabel} close={()=>offer(false)} draft={d=>{offer(false);onCreate(d,here)}}/></Suspense>}
       {privacy&&<Suspense fallback={<p role="status">Opening local encryption…</p>}><Encryption close={()=>encrypt(false)} saved={commands.refresh}/></Suspense>}
@@ -539,7 +487,7 @@ function CreateButtons({ input, go, choose:picker, chooseFolder, commands, here,
           </div>
         </Modal>
       )}
-    </div>
+    </>
   );
 }
 
@@ -614,35 +562,19 @@ function Contents(
   const label = data.folder?.name ?? (personal ? "My files" : (spaceLabel ?? "My files"));
   const [heading, body] = states[view];
   const empty = cursor ? (
-    <div className="files-empty">
-      <h2 tabIndex={-1}>More files available</h2>
-      <p>Load the next page to continue browsing.</p>
-    </div>
+    <EmptyState title="More files available" text="Load the next page to continue browsing." />
   ) : (
-    <div className="files-empty" data-directory={view==="home"}>
-      <div className="files-empty-art" aria-hidden>
-        <FolderArt large />
-      </div>
-      <h2 tabIndex={-1}>
-        {view==="home" && <span className="files-only-links">No files stored here</span>}
-        <span className="files-no-links">{data.folder ? "This folder is empty" : heading}</span>
-      </h2>
-      <p>{view === "home" && !canDrop ? "Files added to this folder will appear here." : body}</p>
-      {canDrop && (
-        <div className="files-first-upload">
-          <Button variant="primary" disabled={commands.busy} onClick={() => props.input.files.current?.click()}>
-            <Upload size={15} /> Choose files
-          </Button>
-          <Button disabled={commands.busy} onClick={() => props.input.directory.current?.click()}>
-            <Folder size={15} /> Upload folder
-          </Button>
-        </div>
-      )}
-      {canDrop && !!usage.data?.maxFileBytes && <small>Up to {displayBytes(usage.data.maxFileBytes)} per file</small>}
-      {view === "apps" && !props.choose && !props.chooseFolder && dashboardPilot && viewer ? (
-        <a className={buttonCls("primary")} href={workspacePage(viewer.workspace.slug, "products")}>Browse products</a>
-      ) : view !== "home" && <Button onClick={() => go({ space: home })}>Go to My files</Button>}
-    </div>
+    <EmptyState icon={<FolderArt large/>} title={data.folder ? "This folder is empty" : heading}
+      text={view === "home" && !canDrop ? "Files added to this folder will appear here."
+        : body + (canDrop && usage.data?.maxFileBytes ? " Up to " + displayBytes(usage.data.maxFileBytes) + " per file." : "")}
+      action={canDrop ? <>
+        <WorkspaceButton variant="secondary" size="sm" disabled={commands.busy}
+          icon={<Upload size={15}/>} onClick={() => props.input.files.current?.click()}>Choose files</WorkspaceButton>
+        <WorkspaceButton variant="secondary" size="sm" disabled={commands.busy}
+          icon={<Folder size={15}/>} onClick={() => props.input.directory.current?.click()}>Upload folder</WorkspaceButton>
+        </> : view === "apps" && !props.choose && !props.chooseFolder && dashboardPilot && viewer ?
+          <WorkspaceButton asChild><a href={workspacePage(viewer.workspace.slug, "products")}>Browse products</a></WorkspaceButton>
+          : view !== "home" && <WorkspaceButton onClick={() => go({space:home})}>Go to My files</WorkspaceButton>}/>
   );
   return (
     <div

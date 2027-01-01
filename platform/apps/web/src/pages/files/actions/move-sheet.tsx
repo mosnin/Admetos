@@ -10,7 +10,7 @@ import { Button, ERROR_COPY, InputField, Modal, Select, inputCls } from "../../.
 import { usePages } from "../paging";
 import { Destinations } from "../destinations";
 import { Load } from "../../../components/load";
-import { Folder } from "../../../components/icons";
+import { Folder } from "@orbit/core/icons";
 import { EmptyNote } from "../../../components/page";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

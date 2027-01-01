@@ -1,9 +1,9 @@
+import { Link2 as JigLink2 } from "@orbit/core/icons";
 import { useEffect, useRef, useState } from "react";
 import { Button, InputField } from "../../components/ui";
 import { linkPath } from "./attachments";
 import type { SourcePosition } from "./citation";
 import type { MatchLink } from "./section-toolbar";
-import { SymbolIcon } from "./symbol";
 import "./position-link.css";
 
 type Target = { at: SourcePosition; label: string };
@@ -55,7 +55,7 @@ export function PositionLink({ link, kind, target }: Props) {
         aria-label={"Copy link to this " + kind + (result && !result.manual ? ". Copied · " + result.label : "")}
         title="Copy a link to this version. Recipients still need access."
       >
-        <SymbolIcon size={15} name="link" />
+        <JigLink2 aria-hidden size={15} />
         {result && !result.manual ? "Copied · " + result.label : "Link to this " + kind}
       </Button>
       <span role="status" className="sr-only">

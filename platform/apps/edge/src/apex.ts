@@ -39,6 +39,11 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
   if (read && /^\/l\/urn(?::|%3a)admetos(?::|%3a)drive(?::|%3a)(file|folder)(?::|%3a)[\w.~-]+$/i.test(p)) {
     return go("/dashboard" + p + url.search);
   }
+  if (/^\/(?:sounds\/[a-z0-9-]+\.wav|fonts\/[a-z0-9_-]+\.woff2)$/i.test(p)) {
+    if (!read) return closed(405);
+    if ((!env.WEB || (env.FILES_READY !== "true" && env.DASHBOARD_READY !== "true"))) return closed(404);
+    return env.WEB.fetch(new Request(origin + p, { method: request.method }));
+  }
   if (p === "/helpcenter" || p === "/helpcenter/") return read ? go("https://help.admetos.si/", 308) : closed(405);
   if (p === "/app") return read ? go("/dashboard") : closed(405);
   if (p === "/orgs" && read) return go("/dashboard/workspaces");
@@ -83,7 +88,7 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
       url.pathname = "/dashboard";
       return env.ACCOUNTS.fetch(new Request(url.href, request));
     }
-    const filesRoute = /^\/dashboard\/(?:files$|drive$|assets\/|theme-init\.js$|brand-mark-96\.png$|favicon\.svg$|admetos\.webmanifest$|files-(?:archive-notices|mail-license)\.txt$|l\/urn(?::|%3a)admetos(?::|%3a)drive(?::|%3a)(file|folder)(?::|%3a))/i.test(p)
+    const filesRoute = /^\/dashboard\/(?:files$|drive$|assets\/|fonts\/|sounds\/|theme-init\.js$|brand-mark-96\.png$|favicon\.svg$|admetos\.webmanifest$|files-(?:archive-notices|mail-license)\.txt$|l\/urn(?::|%3a)admetos(?::|%3a)drive(?::|%3a)(file|folder)(?::|%3a))/i.test(p)
       || (p === "/dashboard/work" && url.searchParams.get("fileWork") === "open")
       || /^\/(?:auth|r|files-readers|files-notifications)(?:\/|$)/.test(p)
       || /^\/api\/(?:drive|files-desktop|requests|session|members|setup|connections|collab|realtime)(?:\/|$)/.test(p);
@@ -109,7 +114,7 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
       if (suffix.startsWith("//")) return closed(400);
       if (suffix.startsWith("/r/")) return go(suffix + url.search);
       if (suffix === "/drive") return go("/dashboard/files" + url.search);
-      if (/^\/(assets\/|admetos\.webmanifest$|files-(?:archive-notices|mail-license)\.txt$|theme-init\.js$|brand-mark-96\.png$|favicon\.svg$)/.test(suffix)) return env.WEB.fetch(new Request(origin + suffix, { method: request.method }));
+      if (/^\/(assets\/|fonts\/|sounds\/|admetos\.webmanifest$|files-(?:archive-notices|mail-license)\.txt$|theme-init\.js$|brand-mark-96\.png$|favicon\.svg$)/.test(suffix)) return env.WEB.fetch(new Request(origin + suffix, { method: request.method }));
       return env.WEB.fetch(new Request(origin + "/", { method: request.method }));
     }
     return env.WEB.fetch(request);

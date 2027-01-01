@@ -1,3 +1,4 @@
+import { WorkspaceFitToScreen as JigWorkspaceFitToScreen } from "@orbit/core/icons";
 import { RowAction } from "../../components/actions";
 import { personalReaders } from "../../lib/files-destination";
 import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
@@ -9,7 +10,6 @@ import { useShell } from "../../lib/shell-context";
 import { uploadFile } from "../../lib/upload";
 import type { Review } from "./intake";
 import { isValidName } from "./formats";
-import { SymbolIcon } from "./symbol";
 import { pageLimit, preparePage, preparePdf, renderPage, full, type Crop, type ScanPage } from "./capture-pages";
 import "./capture.css";
 
@@ -309,7 +309,7 @@ export default function Capture({ destination, label, audience, ocr, review, clo
         <input hidden aria-label="Choose scan photos" type="file" multiple accept="image/*" ref={photos} onChange={receive} />
         {!active && (
           <div className="files-camera-empty">
-            <SymbolIcon name="scan" size={34} />
+            <JigWorkspaceFitToScreen aria-hidden size={34} />
             <strong>Photograph a document or receipt</strong>
             <p>Up to eight pages. Photos stay in this tab until you choose Save PDF.</p>
           </div>
