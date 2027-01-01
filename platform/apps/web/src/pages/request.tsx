@@ -1,195 +1,208 @@
-// Screen: a file request's link (/r/<token>, ADR 0053 decision 18). Whoever holds it, signed in or not, sees
-// the folder's name and the maker's note, drops files in, and sees what they sent. Nothing else in the
-// folder is shown, because Drive tells the holder nothing else. Uploads go through the same resumable
-// client as the Drive page, with the request's own routes. An edit link (ADR 0053 decision 24) opens here too:
-// its heading is the file's name, and what is sent becomes the file's new version.
-import { useEffect, useRef, useState } from "react";
+// A public Drive link has no workspace session. Show only the request's own
+// metadata, the visitor's selection and the receipts returned for this tab.
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { useParams } from "react-router";
+import {
+  ArrowUp, CircleAlert, CircleCheck, CloudUpload, FileText, FileUp, FolderOpen,
+  Link2Off, LockKeyhole, Plus, X,
+} from "lucide-react";
 import { ClientError } from "../client/port";
+import type { DriveRequestView } from "../client/types";
 import { BrandLogo } from "../components/brand-logo";
-import { Section, TickMeter } from "../components/data";
-import { Load } from "../components/load";
-import { Button, Empty, ERROR_COPY } from "../components/ui";
+import { TickMeter } from "../components/data";
+import { GroupSkeleton } from "../components/group-list";
+import { Badge, Button, Empty, ERROR_COPY } from "../components/ui";
 import { useClient, useResource } from "../lib/data";
 import { bytes } from "../lib/format";
 import { uploadToRequest } from "../lib/upload";
+import "../styles/request.css";
 
-interface Row {
-  key: string;
+type Row = {
+  id: number;
   file: File;
   sent: number;
-  state: "sending" | "sent" | "blocked" | "failed";
+  state: "selected" | "waiting" | "sending" | "sent" | "blocked" | "failed";
   error?: string;
   handle?: string;
-}
+  retry?: boolean;
+};
 
-const failure = (e: unknown) =>
-  e instanceof ClientError && e.code === "not_found"
-    ? "This link no longer works."
-    : e instanceof ClientError && e.code === "full"
-      ? "This link takes no more files."
-      : e instanceof ClientError && e.code === "too_large"
-        ? ERROR_COPY.too_large
-        : "This file did not send. Try again.";
+function failure(error: unknown) {
+  if (error instanceof ClientError) {
+    switch (error.code) {
+      case "not_found":
+      case "forbidden": return "This link no longer works. Ask for a new one.";
+      case "full": return "This request can’t take more files. Contact the sender.";
+      case "unpaid": return "The sender needs to check their Drive storage.";
+      case "too_large": return ERROR_COPY.too_large;
+      case "invalid": return "Check the file name, size and type.";
+      case "conflict": return "Ask the sender to check the current version before trying again.";
+    }
+  }
+  return "Delivery unconfirmed. Check with the sender before starting over.";
+}
 
 export function RequestPage() {
   const token = useParams().token ?? "";
+  // Never carry files or feedback across two different requests.
+  return <main className="drive-intake">
+    <header><BrandLogo brand="admetos" size={34}/>Admetos <span>Drive</span></header>
+    {token ? <Request key={token} token={token}/> : <Closed/>}
+  </main>;
+}
+
+function Closed() {
+  return <Empty title="This link no longer works" icon={<Link2Off size={28}/>}>
+    Ask the person who sent the link for a new one. Keep the replacement link private.
+  </Empty>;
+}
+
+function Request({ token }: { token: string }) {
+  const resource = useResource("request:" + token, c => c.fileRequest(token));
+  useEffect(() => { document.title = "File request · Admetos Drive"; }, []);
+  if (resource.error && ["not_found", "forbidden"].includes(resource.error.code)) return <Closed/>;
+  if (resource.status === "error") return <Empty title="Couldn’t open the request"
+    action={<Button onClick={resource.reload}>Try again</Button>}>
+    Check your connection. If this continues, contact the person who shared the link.
+  </Empty>;
+  if (resource.status === "loading") return <GroupSkeleton rows={3}/>;
+  return <Intake token={token} request={resource.data} stale={!!resource.error} refresh={resource.reload}/>;
+}
+
+function Intake({ token, request, stale, refresh }: {
+  token: string; request: DriveRequestView; stale: boolean; refresh: () => void;
+}) {
   const client = useClient();
-  const request = useResource(`request:${token}`, (c) => c.fileRequest(token));
   const [rows, setRows] = useState<Row[]>([]);
-  const [dragging, setDragging] = useState(false);
+  const [issue, warn] = useState("");
+  const [dragging, drag] = useState(false);
+  const [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
-  const folder = request.status === "ready" ? request.data.folder : null;
-  useEffect(() => {
-    document.title = folder ? `${folder} · Admetos` : "Admetos";
-  }, [folder]);
+  const key = useRef(0);
+  const active = useRef(false);
+  const edit = !!request.edit;
+  const selected = rows.filter(row => row.state === "selected");
+  const previous = rows.filter(row => row.state !== "selected");
+  const count = selected.length;
+  const amount = selected.reduce((sum, row) => sum + row.file.size, 0);
+  const expires = new Date(request.expiresAt);
+  const complete = rows.filter(row => row.state === "sent").length;
+  const locked = busy || stale;
 
-  const patch = (key: string, p: Partial<Row>) =>
-    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
-  const run = (row: Row) => {
-    patch(row.key, { state: "sending", error: undefined });
-    uploadToRequest(client, token, row.file, {
-      handle: row.handle,
-      onHandle: (handle) => patch(row.key, { handle }),
-      onProgress: (sent) => patch(row.key, { sent }),
-    }).then(
-      (r) =>
-        patch(row.key, {
-          state: r.blocked ? "blocked" : "sent",
-          sent: row.file.size,
-        }),
-      (e: unknown) => {
-        // A handle Drive no longer knows cannot resume: the next try begins again.
-        const gone =
-          e instanceof ClientError &&
-          (e.code === "not_found" || e.code === "conflict");
-        patch(row.key, {
-          state: "failed",
-          error: failure(e),
-          ...(gone ? { handle: undefined } : {}),
-        });
-      },
-    );
-  };
-  const add = (list: FileList | null) => {
-    if (!list?.length) return;
-    const fresh = [...list].map(
-      (file, i): Row => ({
-        key: `${Date.now()}-${i}-${file.name}`,
-        file,
-        sent: 0,
-        state: "sending",
-      }),
-    );
-    setRows((rs) => [...rs, ...fresh]);
-    for (const row of fresh) run(row);
-  };
+  function add(list: FileList | null) {
+    if (!list?.length || active.current || stale) return;
+    if (edit && (list.length !== 1 || count)) {
+      warn("Only one file can become the new version. Remove your selection before choosing another.");
+      return;
+    }
+    warn("");
+    const fresh = Array.from(list, file => ({ id: ++key.current, file, sent: 0, state: "selected" as const }));
+    setRows(current => [...current, ...fresh]);
+  }
 
-  return (
-    <main
-      className="mx-auto flex min-h-svh w-full max-w-xl flex-col gap-6 px-5 py-12"
-      onDragOver={(e) => {
-        if (!folder || !e.dataTransfer.types.includes("Files")) return;
-        e.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={(e) => e.currentTarget === e.target && setDragging(false)}
-      onDrop={(e) => {
-        if (!folder) return;
-        e.preventDefault();
-        setDragging(false);
-        add(e.dataTransfer.files);
-      }}
-    >
-      <BrandLogo brand="admetos" size={28} />
-      {request.status === "error" && request.error.code === "not_found" ? (
-        <Empty title="This link no longer works" />
-      ) : (
-        <Load r={request} rows={3}>
-          {(r) => (
-            <>
-              <div className="flex flex-col gap-1.5">
-                <h1 className="t-heading">{r.folder}</h1>
-                {r.note ? (
-                  <p className="text-[0.8125rem] text-muted-foreground">
-                    {r.note}
-                  </p>
-                ) : null}
-              </div>
-              <div
-                className="flex flex-col items-center gap-3 rounded-[14px] border border-dashed border-border bg-card px-6 py-10 text-center data-[active]:border-accent data-[active]:bg-accent/5"
-                data-active={dragging || undefined}
-              >
-                <Button
-                  variant="primary"
-                  onClick={() => picker.current?.click()}
-                >
-                  {r.edit ? "Choose a new version" : "Choose files"}
-                </Button>
-                <span className="t-meta text-faint">
-                  {dragging ? "Drop to send" : "or drop them here"}
-                </span>
-                <input
-                  ref={picker}
-                  type="file"
-                  multiple={!r.edit}
-                  hidden
-                  onChange={(e) => (
-                    add(e.currentTarget.files),
-                    (e.currentTarget.value = "")
-                  )}
-                />
-              </div>
-              {rows.length ? (
-                <Section title="Sent" flush>
-                  <ul className="divide-y divide-border">
-                    {rows.map((row) => (
-                      <li
-                        key={row.key}
-                        className="flex items-center gap-3 px-6 py-2.5 max-sm:px-4"
-                      >
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[0.8125rem]">
-                            {row.file.name}
-                          </span>
-                          <span
-                            className={`t-meta block ${row.state === "failed" || row.state === "blocked" ? "text-destructive" : "text-faint"}`}
-                            role={row.state === "failed" ? "alert" : undefined}
-                          >
-                            {row.state === "failed"
-                              ? row.error
-                              : row.state === "blocked"
-                                ? "Refused by the virus scan"
-                                : row.state === "sent"
-                                  ? `Sent · ${bytes(row.file.size) || "0 B"}`
-                                  : `${bytes(row.sent) || "0 B"} of ${bytes(row.file.size) || "0 B"}`}
-                          </span>
-                        </span>
-                        {row.state === "sending" ? (
-                          <span className="w-32 max-sm:w-20">
-                            <TickMeter
-                              value={row.sent}
-                              max={Math.max(1, row.file.size)}
-                              ticks={16}
-                              label={`${row.file.name}: ${bytes(row.sent) || "0 B"} sent`}
-                              tone="accent"
-                            />
-                          </span>
-                        ) : null}
-                        {row.state === "failed" ? (
-                          <Button size="sm" onClick={() => run(row)}>
-                            Retry
-                          </Button>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                </Section>
-              ) : null}
-            </>
-          )}
-        </Load>
-      )}
-    </main>
-  );
+  function drop(event: DragEvent) {
+    event.preventDefault();
+    drag(false);
+    add(event.dataTransfer.files);
+  }
+
+  function change(id: number, patch: Partial<Row>) {
+    setRows(current => current.map(r => r.id === id ? { ...r, ...patch } : r));
+  }
+
+  async function send(batch: Row[]) {
+    if (active.current || stale || !batch.length || (edit && batch.length > 1)) return;
+    active.current = true;
+    setBusy(true);
+    warn("");
+    const queue = new Set(batch.map(r => r.id));
+    setRows(current => current.map(r => queue.has(r.id) ? { ...r, state: "waiting" } : r));
+    try {
+      // The existing resumable uploader already transfers parts in parallel.
+      for (const row of batch) {
+        change(row.id, { state: "sending" });
+        try {
+          const receipt = await uploadToRequest(client, token, row.file, {
+            handle: row.handle,
+            onHandle: handle => change(row.id, { handle }),
+            onProgress: sent => change(row.id, { sent }),
+          });
+          change(row.id, { state: receipt.blocked ? "blocked" : "sent", sent: receipt.bytes });
+        } catch (error) {
+          const retry = error instanceof ClientError && ["offline", "unavailable"].includes(error.code);
+          change(row.id, { state: "failed", error: failure(error), retry });
+          if (error instanceof ClientError && ["not_found", "forbidden", "full", "unpaid", "offline"].includes(error.code)) {
+            setRows(current => current.map(r => r.state === "waiting" ? { ...r, state: "selected" } : r));
+            break;
+          }
+        }
+      }
+    } finally {
+      active.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <section className="intake-content" onDrop={drop}
+    onDragOver={e => { e.preventDefault(); drag(!locked && e.dataTransfer.types.includes("Files")); }}
+    onDragLeave={e => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) drag(false); }}>
+    <div className="intake-heading">
+      <Badge tone="accent" icon={edit ? FileUp : FolderOpen}>{edit ? "New file version" : "File request"}</Badge>
+      <h1><bdi>{request.folder}</bdi></h1>
+      <p>Link expires <time dateTime={request.expiresAt}>{expires.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time></p>
+    </div>
+    {request.note && <div className="intake-note">
+      <span>Note from the sender</span><blockquote dir="auto">{request.note}</blockquote>
+    </div>}
+    <div className="intake-drop" data-active={dragging || undefined} data-empty={!count && !previous.length || undefined}>
+      {!count && !previous.length && <div className="intake-mark" aria-hidden><CloudUpload size={31}/></div>}
+      <input ref={picker} type="file" multiple={!edit} hidden disabled={locked}
+        onChange={e => { add(e.currentTarget.files); e.currentTarget.value = ""; }}/>
+      <Button variant={count || previous.length ? "secondary" : "primary"} disabled={locked || (edit && count > 0)}
+        onClick={() => picker.current?.click()}>
+        {!edit && count > 0 && <Plus size={15}/>}
+        {edit ? "Choose a new version" : count ? "Add files" : "Choose files"}
+      </Button>
+      <p>{dragging ? "Drop to review" : count ? "Review your selection below." :
+        edit ? "Drop one file here to review it." : "Or drop files here. Review them before sending."}</p>
+    </div>
+    {issue && <p className="intake-error" role="alert">{issue}</p>}
+    {stale && <p className="intake-error" role="alert">Refresh the request before sending. <button className="orbit-link" onClick={refresh}>Refresh</button></p>}
+    {count > 0 && <section className="intake-list" aria-label="Review selection">
+      <header><h2>Ready to review</h2><span>{bytes(amount)}</span></header>
+      <ul>{selected.map(row => <li key={row.id}>
+        <FileText aria-hidden size={20}/><div><bdi>{row.file.name}</bdi><small>{bytes(row.file.size)}</small></div>
+        <Button variant="ghost" size="icon" aria-label={"Remove " + row.file.name} disabled={busy}
+          onClick={() => { setRows(current => current.filter(r => r.id !== row.id)); warn(""); }}><X size={18}/></Button>
+      </li>)}</ul>
+      <footer>
+        <p>{edit ? "Sending replaces the current version of " : "Send to "}<bdi>{request.folder}</bdi>.</p>
+        <Button variant="primary" disabled={locked} onClick={() => void send(selected)}>
+          {edit ? "Send new version" : "Send " + count + (count === 1 ? " file" : " files")}<ArrowUp size={17}/>
+        </Button>
+      </footer>
+    </section>}
+    <div role="status" className="sr-only">{busy ? "Sending files" : previous.length ? complete + " of " + previous.length + " sent" : count + " selected"}</div>
+    {previous.length > 0 && <section className="intake-list" aria-label="Upload results">
+      <header><h2>{busy ? "Sending" : "Transfers"}</h2><span>{complete} of {previous.length} sent</span></header>
+      <ul>{previous.map(row => <li key={row.id} data-state={row.state}>
+        {row.state === "sent" ? <CircleCheck size={20}/> :
+          row.state === "blocked" || row.state === "failed" ? <CircleAlert size={20}/> : <FileUp size={20}/>}
+        <div><bdi>{row.file.name}</bdi>
+          <small>{row.state === "failed" ? row.error : row.state === "blocked" ? "Refused by the virus scan" :
+            row.state === "waiting" ? "Waiting" : row.state === "sent" ? "Sent · " + bytes(row.sent) :
+              row.sent === row.file.size ? "Confirming delivery…" : bytes(row.sent) + " of " + bytes(row.file.size)}</small>
+        </div>
+        {row.state === "sending" && <span className="intake-meter">
+          <TickMeter label={"Sending " + row.file.name} value={row.sent} max={Math.max(row.file.size, 1)} ticks={16} tone="accent"/>
+        </span>}
+        {row.state === "failed" && row.retry && <Button disabled={locked || (edit && count > 0)} size="sm"
+          onClick={() => void send([row])}>{row.handle ? "Resume" : "Retry"}</Button>}
+      </li>)}</ul>
+    </section>}
+    <div className="intake-privacy"><LockKeyhole aria-hidden size={17}/><p>
+      Only send files if you recognize the request. Confirm the destination with the sender first.
+      {!edit && " This link does not show you the other files in the folder."}
+    </p></div>
+  </section>;
 }

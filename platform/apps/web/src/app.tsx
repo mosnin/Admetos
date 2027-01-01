@@ -59,7 +59,7 @@ export function App({ connect }: OptionalCollab = {}) {
   const location = useLocation();
   // A file request is a private bearer link. It has no session, workspace navigation or identity probes.
   if (location.pathname.startsWith("/r/")) return <Suspense fallback={<Opening/>}>
-    <Routes><Route path="/r/:token" element={<RequestPage/>}/></Routes>
+    <Routes><Route path="/r/:token" element={<RequestPage/>}/><Route path="*" element={<RequestPage/>}/></Routes>
   </Suspense>;
   return <SignedIn connect={connect}/>;
 }

@@ -1,0 +1,50 @@
+/* Orbit · a private handoff to Drive, outside the signed-in shell. */
+.drive-intake {
+  width: min(100%, 606px); margin-inline: auto; padding: clamp(22px, 5vh, 48px) 20px 64px;
+  font-size: 14px; background: var(--orbit-page); color: var(--orbit-ink);
+}
+.drive-intake > header { display: flex; align-items: center; font-size: 19px; letter-spacing: -.047em; font-weight: 640; }
+.drive-intake > header img { margin-right: 8px; }
+.drive-intake > header span { margin-left: 5px; font-weight: 470; color: var(--orbit-secondary); }
+.intake-content { display: flex; flex-direction: column; gap: 18px; margin-top: clamp(32px, 6vh, 72px); overflow-wrap: anywhere; }
+.intake-heading h1 {
+  font-size: clamp(32px, 6vw, 42px); font-weight: 560; letter-spacing: -.05em; line-height: 1.13;
+  margin-block: 12px 8px;
+}
+.intake-heading p, .intake-drop p, .intake-privacy, .intake-list header span, .intake-list small, .intake-note span {
+  font-size: 13px; color: var(--orbit-secondary); line-height: 1.5;
+}
+.intake-note { padding-left: 14px; border-left: 2px solid var(--orbit-edge); }
+.intake-note blockquote { margin: 4px 0 0; font-size: 16px; }
+.intake-drop {
+  display: flex; align-items: center; justify-content: center; gap: 12px; padding: 18px;
+  background: var(--orbit-canvas); border: 1px dashed var(--orbit-edge); border-radius: 22px; flex-wrap: wrap; text-align: center;
+  transition: background var(--orbit-duration-base) var(--orbit-ease-out-quart);
+}
+.intake-drop[data-empty] { padding: 32px 20px; flex-direction: column; }
+.intake-drop[data-active] { background: var(--orbit-tint); border-color: var(--orbit-accent); }
+.intake-mark {
+  margin-bottom: 5px; display: grid; place-items: center; width: 62px; height: 62px; border-radius: 19px;
+  background: var(--orbit-card); border: 1px solid var(--orbit-line); color: var(--orbit-accent); box-shadow: 0 6px 14px #1714350b;
+}
+.intake-privacy { display: flex; align-items: flex-start; gap: 10px; padding-inline: 4px; }
+.intake-privacy svg { margin-top: 2px; flex: none; }
+.intake-list { border: 1px solid var(--orbit-line); border-radius: 21px; overflow: hidden; }
+.intake-list :is(header,li,footer) { display: flex; gap: 14px; align-items: center; padding: 14px 18px; }
+.intake-list :is(header,footer) { justify-content: space-between; flex-wrap: wrap; }
+.intake-list h2 { font-size: 15px; font-weight: 560; letter-spacing: -.025em; }
+.intake-list :is(li,footer) { border-top: 1px solid var(--orbit-line); }
+.intake-list li div { flex: 1; min-width: 0; }
+.intake-list li svg { color: var(--orbit-secondary); flex: none; }
+.intake-list small { display: block; margin-top: 2px; }
+.intake-list [data-state=sent] svg { color: var(--orbit-success); }
+.intake-list [data-state]:is([data-state=blocked],[data-state=failed]) :is(svg,small), .intake-error { color: var(--orbit-danger); }
+.intake-meter { width: min(110px, 23vw); }
+.intake-list footer { background: var(--orbit-canvas); }
+.intake-list footer p { flex: 1 1 200px; font-size: 13px; color: var(--orbit-secondary); }
+.intake-list footer bdi { color: var(--orbit-ink); font-weight: 540; }
+@media (max-width: 520px) {
+  .intake-list :is(header,li,footer) { padding: 12px 14px; gap: 10px; }
+  .intake-drop:not([data-empty]) { gap: 8px; padding: 14px; }
+  .intake-list footer button { width: 100%; }
+}
