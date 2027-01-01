@@ -7,7 +7,7 @@ import { defineConfig } from "vite";
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
   server: { port: 5180, proxy: { "/api": "http://localhost:8788", "/auth": "http://localhost:8788" } },
-  // React and the router, and the number and motion libraries, are their own chunks: they change least,
+  // React and the router, and the motion libraries, are their own chunks: they change least,
   // so a release that touches only the app leaves them cached. Screens are split in src/app.tsx.
   build: {
     outDir: "dist",
@@ -21,7 +21,7 @@ export default defineConfig(() => ({
         manualChunks: (id) =>
           /node_modules\/(\.pnpm\/[^/]+\/node_modules\/)?(react|react-dom|react-router|scheduler)\//.test(id)
             ? "react"
-            : /node_modules\/(\.pnpm\/[^/]+\/node_modules\/)?(number-flow|@number-flow\/react|motion|motion-dom|motion-utils|framer-motion)\//.test(id)
+            : /node_modules\/(\.pnpm\/[^/]+\/node_modules\/)?(motion|motion-dom|motion-utils|framer-motion)\//.test(id)
               ? "kit"
               : undefined,
       },

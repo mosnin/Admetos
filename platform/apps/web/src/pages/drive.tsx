@@ -17,7 +17,7 @@ import { BrandLogo } from "../components/brand-logo";
 import { Discussion, PresenceStack } from "../components/collab";
 import { Add, Bot, ChevronDown, ChevronLeft, Code, Document, Drive as DriveIcon, Folder, Gauge, type Icon, More, Person, Upload } from "../components/icons";
 import { type Column, DataTable, Facts, FilterMenu, Menu, type MenuItem, PageHead, RowMenu, type RowProps, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
-import { LiveNumber } from "../components/live-number";
+import { RollingCounter } from "../apollo/bencho/rolling-counter";
 import { Load } from "../components/load";
 import { Avatar, Button, cx, Empty, ERROR_COPY, inputCls, Modal, Segmented } from "../components/ui";
 import { useClient, useResource } from "../lib/data";
@@ -570,9 +570,11 @@ function Kpis({ items, solo, usage }: { items: DriveItem[]; solo: boolean; usage
   const week = files.filter((d) => Date.parse(d.updatedAt) >= now() - WEEK);
   const byAgents = files.filter((d) => d.by.kind === "agent").length;
   const people = files.filter((d) => d.by.kind === "user").length;
+  const apps = files.filter((d) => d.by.kind === "app").length;
+  const requests = files.length - people - apps - byAgents;
   return (
     <div className="kpis">
-      <StatTile icon={DriveIcon} label="Files" value={<LiveNumber value={files.length} />} foot={`${items.length - files.length} ${items.length - files.length === 1 ? "folder" : "folders"} at the top`} />
+      <StatTile icon={DriveIcon} label="Files" value={<RollingCounter value={files.length} />} foot={`${items.length - files.length} ${items.length - files.length === 1 ? "folder" : "folders"} at the top`} />
       <StatTile
         icon={Gauge}
         label="Space used"
@@ -580,13 +582,13 @@ function Kpis({ items, solo, usage }: { items: DriveItem[]; solo: boolean; usage
         meter={usage && usage.quota ? <TickMeter value={usage.bytes} max={usage.quota} label={`${bytes(usage.bytes) || "0 B"} of ${bytes(usage.quota)} used`} tone={usage.bytes / usage.quota > 0.9 ? "warning" : "accent"} /> : null}
         foot={usage ? `of ${bytes(usage.quota)}` : "Nothing stored"}
       />
-      <StatTile icon={Document} label="Changed this week" value={<LiveNumber value={week.length} />} foot={week.length ? `Newest: ${[...week].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!.name}` : "Nothing new"} />
+      <StatTile icon={Document} label="Changed this week" value={<RollingCounter value={week.length} />} foot={week.length ? `Newest: ${[...week].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!.name}` : "Nothing new"} />
       <StatTile
         icon={Bot}
         label="Made by agents"
-        value={files.length ? <LiveNumber value={byAgents / files.length} format={{ style: "percent" }} /> : "None"}
+        value={files.length ? <RollingCounter value={byAgents / files.length} percent /> : "None"}
         meter={files.length ? <TickMeter value={byAgents} max={files.length} label={`${byAgents} of ${files.length} made by agents`} tone="accent" /> : null}
-        foot={`${byAgents} by agents, ${people} by ${solo ? "you" : "people"}`}
+        foot={[`${byAgents} by agents`, `${people} by ${solo ? "you" : "people"}`, apps && `${apps} by apps`, requests && `${requests} via requests`].filter(Boolean).join(", ")}
       />
     </div>
   );

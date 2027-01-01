@@ -15,7 +15,6 @@
     "@admetos/contracts": "workspace:*",
     "@admetos/sdk": "workspace:*",
     "@admetos/site-kit": "workspace:*",
-    "@number-flow/react": "0.6.0",
     "@outpacelabs/avatars": "0.6.0",
     "jose": "^6.3.0",
     "jszip": "3.10.2",

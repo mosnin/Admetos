@@ -1,0 +1,14 @@
+/* Keep the real number in the text layer. Only the digits move. */
+.rct-num { display: inline-block; position: relative; letter-spacing: 0; font-variant-numeric: tabular-nums; line-height: 1.22; }
+.rct-wheels { display: none; }
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .rct-value { color: transparent; }
+  .rct-wheels, .rct-pair { display: flex; }
+  .rct-wheels {
+    position: absolute; inset: 0; pointer-events: none; user-select: none;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .rct-col { height: 1lh; width: 1ch; letter-spacing: 0; overflow: hidden; }
+  .rct-strip { display: block; height: 100%; }
+  .rct-strip::before { content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9\A 0"; white-space: pre; }
+}

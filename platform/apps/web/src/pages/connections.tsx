@@ -11,7 +11,7 @@ import { Orb } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
 import { Agents, CheckCircle, Clock, Connections as Plug, ErrorCircle, Stopped, Warning } from "../components/icons";
 import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
-import { LiveNumber } from "../components/live-number";
+import { RollingCounter } from "../apollo/bencho/rolling-counter";
 import { Load } from "../components/load";
 import { Avatar, Badge, type BadgeTone, Button, Empty, Segmented } from "../components/ui";
 import { useClient, useOnline, useResource } from "../lib/data";
@@ -104,16 +104,16 @@ function Kpis({ list }: { list: Connection[] }) {
         label="Working"
         value={
           <>
-            <LiveNumber value={working.length} />
+            <RollingCounter value={working.length} />
             <span className="st-of"> of {list.length}</span>
           </>
         }
         meter={<TickMeter value={working.length} max={list.length} label={`${working.length} of ${list.length} working`} tone="success" />}
         foot={list.length - working.length ? `${list.length - working.length} not working` : "All of them"}
       />
-      <StatTile icon={Warning} label="Needs a look" tone={attention.length ? "danger" : undefined} value={<LiveNumber value={attention.length} />} foot={attention.length ? attention.map((c) => `${c.label} ${STATUS[c.status].word.toLowerCase()}`).join(", ") : "Nothing is broken"} />
-      <StatTile icon={Agents} label="Agents with access" value={<LiveNumber value={agentIds.size} />} foot={everyone ? `${everyone} open to everyone in the workspace` : "Each one granted by name"} />
-      <StatTile icon={Clock} label="Not used by anyone" value={<LiveNumber value={idle.length} />} foot={idle.length ? `${idle.map((c) => c.label).join(", ")}: grant it or remove it` : "Every working connection is granted"} />
+      <StatTile icon={Warning} label="Needs a look" tone={attention.length ? "danger" : undefined} value={<RollingCounter value={attention.length} />} foot={attention.length ? attention.map((c) => `${c.label} ${STATUS[c.status].word.toLowerCase()}`).join(", ") : "Nothing is broken"} />
+      <StatTile icon={Agents} label="Agents with access" value={<RollingCounter value={agentIds.size} />} foot={everyone ? `${everyone} open to everyone in the workspace` : "Each one granted by name"} />
+      <StatTile icon={Clock} label="Not used by anyone" value={<RollingCounter value={idle.length} />} foot={idle.length ? `${idle.map((c) => c.label).join(", ")}: grant it or remove it` : "Every working connection is granted"} />
     </div>
   );
 }

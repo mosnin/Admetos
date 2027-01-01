@@ -1,5 +1,4 @@
-// Plain formatting for values that do not change in view. Numbers that change while someone looks at them
-// go through <LiveNumber> instead (motion kit).
+// Plain formatting for dates and money. Drive and Integrations use the Bencho counter for live totals.
 export const dollars = (micros: number) => micros / 1_000_000;
 
 /** The app's clock. Previews pin it to the fixtures' instant so "6 minutes ago" reads the same every run. */
