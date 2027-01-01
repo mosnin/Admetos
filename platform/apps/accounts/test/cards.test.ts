@@ -52,7 +52,12 @@ async function agent(env: Env, orgId: string, agentId: string, name: string) {
   await bindAgent((await env.auth.$context).adapter, { orgId, agentId, name, appId: "govern" });
 }
 
-const grantForm = (over: Record<string, string> = {}) => ({ card: "crd_test000000000001", currency: "USD", perPayment: "50", periodLimit: "200.00", period: "week", merchants: "", ends: "2026-12-31", ...over });
+// Route tests use the real clock. Give them a future UTC date even across a year boundary.
+const grantForm = (over: Record<string, string> = {}) => ({
+  card: "crd_test000000000001", currency: "USD", perPayment: "50", periodLimit: "200.00", period: "week", merchants: "",
+  ends: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10),
+  ...over,
+});
 
 describe("a person's cards", () => {
   it("shows their cards, who may pay with each and the latest payments, and links from the account page", async () => {
@@ -197,7 +202,7 @@ describe("amounts on the page", () => {
 
 describe("the grant form", () => {
   it("reads amounts into minor units and refuses what does not make sense", () => {
-    const f = (over: Record<string, string>) => readGrantForm({ agent: "org_1/agt_1", ...grantForm(over) }, NOW);
+    const f = (over: Record<string, string>) => readGrantForm({ agent: "org_1/agt_1", ...grantForm({ ends: "2026-12-31", ...over }) }, NOW);
     expect(f({})).toMatchObject({ orgId: "org_1", agentId: "agt_1", limits: { perPayment: 5_000, periodLimit: 20_000, expiresAt: "2026-12-31T23:59:59.000Z" } });
     expect(f({ merchants: "Shop.Example.com, books.example.org shop.example.com" })).toMatchObject({ limits: { merchants: ["shop.example.com", "books.example.org"] } });
     expect(f({ perPayment: "500", periodLimit: "200" })).toBe("A payment can't be more than the period allows");
